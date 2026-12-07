@@ -936,6 +936,15 @@ std::unique_ptr<IBackupTransport> createBackupTransport(
     const ResolvedBackupConfig& config,
     std::string& outError) {
     outError.clear();
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建：禁用真正联网的 WebDAV / S3 云备份后端；
+    // 纯本地文件夹（Folder）备份不发起网络请求，予以保留。
+    if (config.settings.provider == BackupProviderType::WebDav ||
+        config.settings.provider == BackupProviderType::S3) {
+        outError = "offline_mode";
+        return nullptr;
+    }
+#endif
     switch (config.settings.provider) {
         case BackupProviderType::Folder: {
             const std::string path = trimStr(config.settings.folderPath);

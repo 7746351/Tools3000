@@ -37,6 +37,8 @@ export default defineConfig({
   define: {
     __TOOLS3000_VERSION__: JSON.stringify(tools3000Version),
     __TOOLS3000_BUILD_DATE__: JSON.stringify(tools3000BuildDate),
+    // 离线构建：设置环境变量 TOOLS3000_OFFLINE_BUILD=1 时启用，前端隐藏在线相关选项。
+    __TOOLS3000_OFFLINE_BUILD__: process.env.TOOLS3000_OFFLINE_BUILD === '1',
   },
   plugins: [react(), writeDevServerUrl()],
   build: {
