@@ -31,6 +31,18 @@ namespace TranslationConstants {
     inline constexpr const char* kIndexTranslateBaseUrl = "https://index-translate.bilibili.com/v1";
     inline constexpr const char* kIndexTranslateDefaultModel = "Index-Translate-9B";
 
+    // 离线构建：默认翻译端点指向本机 Ollama 回环地址，模型留一个常见的轻量本地模型名。
+    // 正常构建保持 Bilibili Index-Translate 免 Key 公网端点开箱即用。
+#ifdef TOOLS3000_OFFLINE_BUILD
+    inline constexpr const char* kLocalOllamaBaseUrl = "http://127.0.0.1:11434";
+    inline constexpr const char* kLocalOllamaDefaultModel = "qwen2.5:3b";
+    inline constexpr const char* kEffectiveDefaultOpenAiBaseUrl = kLocalOllamaBaseUrl;
+    inline constexpr const char* kEffectiveDefaultOpenAiModel = kLocalOllamaDefaultModel;
+#else
+    inline constexpr const char* kEffectiveDefaultOpenAiBaseUrl = kIndexTranslateBaseUrl;
+    inline constexpr const char* kEffectiveDefaultOpenAiModel = kIndexTranslateDefaultModel;
+#endif
+
     inline constexpr int kDefaultTimeoutMs = 15000;
     inline constexpr int kMinTimeoutMs = 3000;
     inline constexpr int kMaxTimeoutMs = 60000;
@@ -55,10 +67,10 @@ struct TranslationSettings {
     std::string targetLang = TranslationConstants::kTargetLangAuto;
     std::string secondaryTargetLang = TranslationConstants::kDefaultSecondaryTargetLang;
 
-    // 默认开箱即用：Bilibili Index-Translate 免费免 Key 公网端点（同时完整兼容 OpenAI / DeepSeek / 本地 Ollama）
-    std::string openaiBaseUrl = TranslationConstants::kIndexTranslateBaseUrl;
+    // 默认端点：正常构建为 Bilibili Index-Translate 免 Key 公网端点；离线构建为本机 Ollama 回环。
+    std::string openaiBaseUrl = TranslationConstants::kEffectiveDefaultOpenAiBaseUrl;
     std::string openaiApiKey; // 内存态明文；持久化自动经 Windows DPAPI 加密
-    std::string openaiModel = TranslationConstants::kIndexTranslateDefaultModel;
+    std::string openaiModel = TranslationConstants::kEffectiveDefaultOpenAiModel;
 
     // BYOK: DeepL
     std::string deeplBaseUrl;

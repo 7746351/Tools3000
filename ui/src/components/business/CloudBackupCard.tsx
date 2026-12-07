@@ -24,6 +24,7 @@ import {
 } from '../UIKit';
 import { toast } from 'sonner';
 import { bridgeRequest } from '../../hooks/useBridge';
+import { IS_OFFLINE_BUILD } from '../../utils/offlineBuild';
 import './CloudBackupCard.css';
 
 export type BackupProvider = 'folder' | 'webdav' | 's3';
@@ -142,7 +143,12 @@ export const CloudBackupCard: FC<CloudBackupCardProps> = ({ onConfigRestored }) 
         const res = await bridgeRequest<BackupSettingsResponse>('backup.getSettings', undefined, { silent: true });
         if (cancelled) return;
         if (res?.success && res.settings) {
-          setSettings({ ...DEFAULT_BACKUP_SETTINGS, ...res.settings });
+          const loaded = { ...DEFAULT_BACKUP_SETTINGS, ...res.settings };
+          // 离线构建：仅保留本地文件夹备份，忽略任何已存储的 WebDAV / S3 配置
+          if (IS_OFFLINE_BUILD && loaded.provider !== 'folder') {
+            loaded.provider = 'folder';
+          }
+          setSettings(loaded);
         }
         if (Array.isArray(res?.detectedFolders)) {
           setDetectedFolders(res.detectedFolders);
@@ -360,6 +366,8 @@ export const CloudBackupCard: FC<CloudBackupCardProps> = ({ onConfigRestored }) 
           <FolderSync size={15} aria-hidden="true" />
           <span>{t('backup.providerFolder', 'Sync Folder (OneDrive / Google Drive)')}</span>
         </button>
+        {!IS_OFFLINE_BUILD && (
+          <>
         <button
           type="button"
           role="tab"
@@ -380,6 +388,8 @@ export const CloudBackupCard: FC<CloudBackupCardProps> = ({ onConfigRestored }) 
           <HardDrive size={15} aria-hidden="true" />
           <span>{t('backup.providerS3', 'S3 Compatible (R2 / OSS / MinIO)')}</span>
         </button>
+          </>
+        )}
       </div>
 
       {/* ── 各协议专属配置表单 ── */}

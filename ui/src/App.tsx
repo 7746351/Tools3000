@@ -13,7 +13,6 @@
  * ───────────────────────────────────────────────────────────────────────────── */
 
 import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Download, RotateCw, CheckCircle2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar, type NavId } from './components/Sidebar';
@@ -70,7 +69,6 @@ const PicasaViewerPage = lazy(() => import('./pages/PicasaViewerPage').then((mod
 const FileLocksmithPage = lazy(() => import('./pages/FileLocksmithPage').then((module) => ({ default: module.FileLocksmithPage })));
 const WindowManagerPage = lazy(() => import('./pages/WindowManagerPage').then((module) => ({ default: module.WindowManagerPage })));
 const KeyboardRemapperPage = lazy(() => import('./pages/KeyboardRemapperPage').then((module) => ({ default: module.KeyboardRemapperPage })));
-const FeedbackModal = lazy(() => import('./components/FeedbackModal').then((module) => ({ default: module.FeedbackModal })));
 const WhatsNewModal = lazy(() => import('./components/WhatsNewModal').then((module) => ({ default: module.WhatsNewModal })));
 
 interface AppChangelogState {
@@ -78,60 +76,6 @@ interface AppChangelogState {
   previousVersion: string;
   shouldShow: boolean;
   showChangelogOnUpdate: boolean;
-}
-
-interface AppUpdateState {
-  hasUpdate: boolean;
-  badgeVisible: boolean;
-  dismissed: boolean;
-  isPortable: boolean;
-  status: string;
-  latestVersion: string;
-  progress: number;
-  readyToInstall: boolean;
-}
-
-const DEFAULT_APP_UPDATE_STATE: AppUpdateState = {
-  hasUpdate: false,
-  badgeVisible: false,
-  dismissed: false,
-  isPortable: false,
-  status: 'idle',
-  latestVersion: '',
-  progress: 0,
-  readyToInstall: false,
-};
-
-function normalizeAppUpdateState(raw: unknown): AppUpdateState | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const st = raw as {
-    hasUpdate?: boolean;
-    badgeVisible?: boolean;
-    dismissed?: boolean;
-    isPortable?: boolean;
-    status?: string;
-    latestVersion?: string;
-    progress?: number;
-    readyToInstall?: boolean;
-  };
-  if (typeof st.hasUpdate !== 'boolean' && typeof st.badgeVisible !== 'boolean') {
-    return null;
-  }
-  const hasUpdate = Boolean(st.hasUpdate);
-  const dismissed = Boolean(st.dismissed);
-  const badgeVisible = typeof st.badgeVisible === 'boolean'
-    ? st.badgeVisible
-    : (hasUpdate && !dismissed);
-  return {
-    hasUpdate,
-    badgeVisible,
-    dismissed,
-    isPortable: Boolean(st.isPortable),
-    status: st.status ?? 'idle',
-    latestVersion: st.latestVersion ?? '',
-    progress: typeof st.progress === 'number' ? st.progress : 0,
-    readyToInstall: Boolean(st.readyToInstall),
-  };
 }
 
 function resolveNavFromHash(rawHash: string): NavId | null {
@@ -183,9 +127,6 @@ function App() {
     }
     return 'general';
   });
-  const [updateState, setUpdateState] = useState<AppUpdateState>(DEFAULT_APP_UPDATE_STATE);
-  const [installingUpdate, setInstallingUpdate] = useState(false);
-  const [dismissingUpdate, setDismissingUpdate] = useState(false);
   const getSystemTheme = (): Theme =>
     window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 
@@ -194,7 +135,6 @@ function App() {
   const [accent, setAccent] = useState<string>(() => readStoredAccent('blue'));
   const theme: Theme = themePreference === 'system' ? systemTheme : themePreference;
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [changelogMode, setChangelogMode] = useState<'upgrade' | 'manual'>('manual');
   const [changelogState, setChangelogState] = useState<AppChangelogState>({
@@ -262,69 +202,6 @@ function App() {
       }
     }
   });
-
-  useEffect(() => {
-    void bridgeRequest<unknown>('app.getUpdateState', undefined, { silent: true })
-      .then((st) => {
-        const normalized = normalizeAppUpdateState(st);
-        if (normalized) {
-          setUpdateState(normalized);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  useBridgeEvent('update.state', (raw: unknown) => {
-    const normalized = normalizeAppUpdateState(raw);
-    if (normalized) {
-      setUpdateState(normalized);
-    }
-  });
-
-  const handleStripDownloadOrInstall = useCallback(async () => {
-    if (updateState.status === 'downloading' || installingUpdate) return;
-    if (updateState.readyToInstall) {
-      setInstallingUpdate(true);
-      try {
-        const res = await bridgeRequest<{ success?: boolean; cancelled?: boolean; error?: string }>('app.installUpdate');
-        if (res?.cancelled || res?.error === 'cancelled') {
-          setInstallingUpdate(false);
-          return;
-        }
-        if (!res?.success) {
-          setInstallingUpdate(false);
-          toast.error(t('about.installUpdateFailed', 'Failed to launch update installer'));
-          return;
-        }
-      } catch {
-        setInstallingUpdate(false);
-        toast.error(t('about.installUpdateFailed', 'Failed to launch update installer'));
-      }
-      return;
-    }
-    try {
-      const res = await bridgeRequest<unknown>('app.downloadUpdate');
-      const normalized = normalizeAppUpdateState(res);
-      if (normalized) {
-        setUpdateState(normalized);
-      }
-    } catch {
-      toast.error(t('about.updateFailed'));
-    }
-  }, [installingUpdate, t, updateState.readyToInstall, updateState.status]);
-
-  const handleStripDismissUpdate = useCallback(async () => {
-    if (dismissingUpdate) return;
-    setDismissingUpdate(true);
-    setUpdateState((prev) => ({ ...prev, badgeVisible: false, dismissed: true }));
-    try {
-      await bridgeRequest('app.dismissUpdate');
-    } catch {
-      // 若宿主尚未接通 IPC 或短暂失败，保留本地关闭体验并在下次推送时自动对齐
-    } finally {
-      setDismissingUpdate(false);
-    }
-  }, [dismissingUpdate]);
 
   const applyPluginsSnapshot = useCallback((items: PluginStatus[]) => {
     const safeItems = Array.isArray(items) ? items : [];
@@ -578,7 +455,6 @@ function App() {
         pollTimer = setTimeout(() => locateTargetInContent(detail.targetText!), 60);
       }
     };
-    const onOpenFeedback = () => setShowFeedbackModal(true);
     const onOpenChangelog = () => handleOpenManualChangelog();
     const onChangelogPrefChanged = (e: Event) => {
       const enabled = (e as CustomEvent<boolean>).detail;
@@ -587,12 +463,10 @@ function App() {
       }
     };
     window.addEventListener('tools3000:navigate-deep', onDeepNav);
-    window.addEventListener('tools3000:open-feedback', onOpenFeedback);
     window.addEventListener('tools3000:open-changelog', onOpenChangelog);
     window.addEventListener('tools3000:changelog-pref-changed', onChangelogPrefChanged);
     return () => {
       window.removeEventListener('tools3000:navigate-deep', onDeepNav);
-      window.removeEventListener('tools3000:open-feedback', onOpenFeedback);
       window.removeEventListener('tools3000:open-changelog', onOpenChangelog);
       window.removeEventListener('tools3000:changelog-pref-changed', onChangelogPrefChanged);
       if (highlightTimer) clearTimeout(highlightTimer);
@@ -635,7 +509,7 @@ function App() {
   useEffect(() => {
     const handleWindowEscape = (e: KeyboardEvent) => {
       if (!isEscapeKeyEvent(e)) return;
-      const explicitModalOpen = showOnboarding || showFeedbackModal || changelogOpen;
+      const explicitModalOpen = showOnboarding || changelogOpen;
       const blockedBeforeDispatch = hasBlockingSettingsOverlay(
         document,
         explicitModalOpen,
@@ -659,7 +533,7 @@ function App() {
     };
     window.addEventListener('keydown', handleWindowEscape);
     return () => window.removeEventListener('keydown', handleWindowEscape);
-  }, [showOnboarding, showFeedbackModal, changelogOpen]);
+  }, [showOnboarding, changelogOpen]);
 
   const installedExtensions = useMemo(() => {
     // 单一事实源：仅真正标记为外部扩展且不在内置模块集合中的插件，才自动挂载动态扩展侧边栏入口，
@@ -765,79 +639,11 @@ function App() {
         <Sidebar
           activeNav={activeNav}
           onNavigate={handleNavSelect}
-          onOpenFeedback={() => setShowFeedbackModal(true)}
           activePlugins={activePlugins}
           installedExtensionIds={installedExtensionIds}
           installedExtensions={installedExtensions}
         />
         <main className="app__main" aria-labelledby="app-page-title">
-          {/* ── 顶部更新轻提示条（红点全链路语义承接：进入设置即刻看清更新版本并可一键操作/忽略） ── */}
-          {updateState.badgeVisible && activeNav !== 'about' && (
-            <div
-              className={`app-update-strip${updateState.readyToInstall ? ' app-update-strip--ready' : ''}`}
-              role="status"
-              aria-live="polite"
-            >
-              <div className="app-update-strip__left">
-                <span className="app-update-strip__dot" aria-hidden="true" />
-                {updateState.status === 'downloading' ? (
-                  <RotateCw size={14} className="app-update-strip__icon app-update-strip__icon--spin" aria-hidden="true" />
-                ) : updateState.readyToInstall ? (
-                  <CheckCircle2 size={14} className="app-update-strip__icon" aria-hidden="true" />
-                ) : (
-                  <Download size={14} className="app-update-strip__icon" aria-hidden="true" />
-                )}
-                <span className="app-update-strip__text">
-                  {updateState.status === 'downloading'
-                    ? t('about.downloadingDetail', {
-                        version: updateState.latestVersion,
-                        progress: updateState.progress,
-                        defaultValue: `Downloading ${updateState.latestVersion} (${updateState.progress}%)`,
-                      })
-                    : updateState.readyToInstall
-                      ? String(t('about.stripReadyMessage' as never, {
-                          version: updateState.latestVersion,
-                          defaultValue: `${updateState.latestVersion} is ready to install — restart to complete the update`,
-                        } as never))
-                      : String(t('about.stripAvailableMessage' as never, {
-                          version: updateState.latestVersion,
-                          defaultValue: `New version ${updateState.latestVersion} is available`,
-                        } as never))}
-                </span>
-              </div>
-              <div className="app-update-strip__actions">
-                <button
-                  type="button"
-                  className="app-update-strip__btn app-update-strip__btn--ghost"
-                  onClick={() => handleNavSelect('about')}
-                >
-                  {t('about.viewUpdate' as never, 'View Update')}
-                </button>
-                <button
-                  type="button"
-                  className="app-update-strip__btn app-update-strip__btn--primary"
-                  disabled={updateState.status === 'downloading' || installingUpdate}
-                  onClick={() => void handleStripDownloadOrInstall()}
-                >
-                  {updateState.status === 'downloading'
-                    ? `${updateState.progress}%`
-                    : updateState.readyToInstall
-                      ? t('about.installNowBtn' as never, 'Install Now')
-                      : t('about.downloadNowBtn' as never, 'Download Now')}
-                </button>
-                <button
-                  type="button"
-                  className="app-update-strip__close"
-                  disabled={dismissingUpdate}
-                  onClick={() => void handleStripDismissUpdate()}
-                  title={t('about.dismissVersion' as never, 'Dismiss this version')}
-                  aria-label={t('about.dismissVersion' as never, 'Dismiss this version')}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          )}
 
           {/* ── 页面滚动流 (流体自适应双阶画布：表单 960px / 工作台 1280px + @container 感知) ── */}
           <div
@@ -873,11 +679,6 @@ function App() {
         </main>
       </div>
       {showOnboarding && <OnboardingModal onComplete={handleOnboardingComplete} />}
-      {showFeedbackModal && (
-        <Suspense fallback={null}>
-          <FeedbackModal open={showFeedbackModal} onClose={() => setShowFeedbackModal(false)} />
-        </Suspense>
-      )}
       {changelogOpen && (
         <Suspense fallback={null}>
           <WhatsNewModal
