@@ -31,9 +31,23 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(TOOLS3000_ENABLE_MSVC_ANALYSIS "Run MSVC static analysis on security-sensitive targets" OFF)
 option(TOOLS3000_SKIP_POSTBUILD_UI_SYNC "Skip copying ui/dist in Tools3000 POST_BUILD (parallel pipeline syncs after join)" OFF)
+# ── 离线构建开关 ──────────────────────────────────────────────────────────────
+# 开启后定义 TOOLS3000_OFFLINE_BUILD 宏，所有会发起外网请求的入口都会被短路：
+#   - 版本更新检查与匿名统计 ping
+#   - 在线翻译通道（Edge / Google / DeepL / 公共 OpenAI 兼容端点）
+#   - OCR / AI 修图模型的远程下载（仅保留本地模型加载）
+#   - 云备份（WebDAV / S3 / 同步盘）
+#   - 问题反馈上送
+# 本地 OCR 推理、本地回环（127.0.0.1 / localhost）Ollama 翻译仍可使用。
+option(TOOLS3000_OFFLINE_BUILD "Build an offline-only variant with all outbound-network features disabled" OFF)
 
 if(MSVC)
     add_compile_options(/FS /utf-8)
+endif()
+
+if(TOOLS3000_OFFLINE_BUILD)
+    message(STATUS "Tools3000: OFFLINE_BUILD enabled — all outbound network features are disabled")
+    add_compile_definitions(TOOLS3000_OFFLINE_BUILD=1)
 endif()
 
 string(TIMESTAMP TOOLS3000_BUILD_DATE "%Y-%m-%d")
