@@ -27,10 +27,18 @@ param (
     [switch]$Install = $false,           # 构建完成后立即通过 CLI 执行静默安装与启动
     [switch]$RequireSigning = $false,    # 正式发布门禁：所有自有二进制与安装包必须签名
     [switch]$RequirePublicTrust = $false,# 公网发布门禁：严禁自签名证书，必须由微软信任根 CA 签发（Azure Trusted Signing / EV / SignPath）
-    [string]$BinaryCacheDir = ""         # 自定义 vcpkg 二进制包缓存目录
+    [string]$BinaryCacheDir = "",        # 自定义 vcpkg 二进制包缓存目录
+    [switch]$OfflineBuild = $false       # 纯离线构建：禁用一切联网功能（更新/OCR 模型下载/云备份/反馈/在线翻译），仅保留本地 OCR + 本机回环 Ollama
 )
 
 $ErrorActionPreference = "Stop"
+
+# 离线构建：把标志注入子进程环境，供 Vite (process.env.TOOLS3000_OFFLINE_BUILD) 与前端门禁继承。
+# C++ 侧则通过下方 CMake 显式传入 -DTOOLS3000_OFFLINE_BUILD=ON。
+if ($OfflineBuild) {
+    $env:TOOLS3000_OFFLINE_BUILD = "1"
+}
+
 $DeployTotalSw = [System.Diagnostics.Stopwatch]::StartNew()
 $PhaseTimings = [System.Collections.Generic.List[object]]::new()
 function Record-PhaseTiming {
@@ -414,6 +422,10 @@ if (Get-Command "sccache" -ErrorAction SilentlyContinue) {
     $CMakeExtraArgs += "-DCMAKE_C_COMPILER_LAUNCHER=sccache"
     $CMakeExtraArgs += "-DCMAKE_CXX_COMPILER_LAUNCHER=sccache"
 }
+if ($OfflineBuild) {
+    $CMakeExtraArgs += "-DTOOLS3000_OFFLINE_BUILD=ON"
+    Write-Log "[INFO] 离线构建开关已启用：CMake -DTOOLS3000_OFFLINE_BUILD=ON + 前端 TOOLS3000_OFFLINE_BUILD=1" "SUCCESS"
+}
 
 function Assert-PeMachineArchitecture {
     param(
@@ -500,6 +512,7 @@ try {
         if ($CleanBuild) { $FrontendArgs += "-CleanBuild" }
         if ($UseNoTestCache) { $FrontendArgs += "-NoTestCache" }
         if ($SkipTests) { $FrontendArgs += "-SkipTests" }
+        if ($OfflineBuild) { $FrontendArgs += "-OfflineBuild" }
         Write-Log "[PARALLEL] 启动轨道 1/3 (后台): 前端 UI CAT-TIA 门禁 + Vite 打包..." "INFO"
         $FrontendTrackTask = Start-BackgroundPwshTask -Name "Frontend-UI" -Arguments $FrontendArgs -WorkingDir $ScriptDir
     }

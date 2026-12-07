@@ -1508,6 +1508,15 @@ DeepOcrModelStatus DeepOcrEngine::getModelStatus() const {
 }
 
 bool DeepOcrEngine::startModelDownload(const std::string& tier) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    (void)tier;
+    {
+        std::lock_guard<std::mutex> lock(m_downloadMutex);
+        m_lastDownloadError =
+            "离线构建已禁用模型远程下载，请预先将 OCR 模型放入本地模型目录后再使用。";
+    }
+    return false;
+#else
     if (m_downloading.exchange(true, std::memory_order_acq_rel)) {
         return true;
     }
@@ -1546,9 +1555,19 @@ bool DeepOcrEngine::startModelDownload(const std::string& tier) {
         });
     }
     return true;
+#endif
 }
 
 bool DeepOcrEngine::startScriptPackDownload(const std::string& packId) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    (void)packId;
+    {
+        std::lock_guard<std::mutex> lock(m_downloadMutex);
+        m_lastDownloadError =
+            "离线构建已禁用模型远程下载，请预先将语言包模型放入本地模型目录后再使用。";
+    }
+    return false;
+#else
     if (packId != "all" && !findScriptPackMeta(packId)) {
         return false;
     }
@@ -1597,6 +1616,7 @@ bool DeepOcrEngine::startScriptPackDownload(const std::string& packId) {
         });
     }
     return true;
+#endif
 }
 
 bool DeepOcrEngine::deleteScriptPack(const std::string& packId) {

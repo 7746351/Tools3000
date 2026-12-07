@@ -75,8 +75,6 @@ export const DEEP_SETTINGS_INDEX: ReadonlyArray<DeepSettingEntry> = [
   { id: 'hk-exclusions', navId: 'hotkeys', labelKey: 'general.globalHotkeyExclusionsTitle', descKey: 'general.globalHotkeyExclusionsDesc', keywords: 'exclude app bypass yield conflict paichu chongtu ssms emacs vscode code miandarao birang rangwei' },
   { id: 'gen-portable', navId: 'general', labelKey: 'general.portableMode', descKey: 'general.portableModeDesc', keywords: 'portable appdata folder bianxie' },
   { id: 'gen-logs', navId: 'general', labelKey: 'general.exportLogs', descKey: 'general.exportLogsDesc', keywords: 'log diagnostic debug export rizhi' },
-  { id: 'gen-changelog', navId: 'general', labelKey: 'general.showChangelogOnUpdate', descKey: 'general.showChangelogOnUpdateDesc', keywords: 'changelog whats new release notes update history gengxin rizhi banben' },
-  { id: 'gen-privacy-ping', navId: 'general', labelKey: 'general.privacyGroup', descKey: 'general.anonymousUpdatePingDesc', keywords: 'privacy anonymous ping stats analytics telemetry update count data transparency yinsi niming tongji shuju kaiguan' },
   { id: 'gen-backup', navId: 'general', labelKey: 'general.exportConfig', descKey: 'general.exportConfigDesc', keywords: 'backup export import reset config beifen daochu' },
 
   // Search & Sub-tabs
