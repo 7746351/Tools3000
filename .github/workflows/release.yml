@@ -20,6 +20,16 @@ on:
         options:
           - 'x64'
           - 'arm64'
+      offline_build:
+        description: 'Build the fully offline variant (no update, cloud backup, feedback, or online translation)'
+        required: false
+        default: false
+        type: boolean
+      run_native_tests:
+        description: 'Run post-build native C++ unit tests (disable for offline artifact-only builds)'
+        required: false
+        default: true
+        type: boolean
       signing_policy:
         description: 'SignPath Signing Policy (test-signing for initial verification, release-signing for production)'
         required: false
@@ -287,10 +297,17 @@ jobs:
 
       - name: Build Frontend, C++ Core, Rust Modules & Stage deploy_dist (Pre-Installer)
         shell: pwsh
+        env:
+          OFFLINE_BUILD_INPUT: ${{ inputs.offline_build }}
         run: |
           $env:VCPKG_DEFAULT_BINARY_CACHE = Join-Path $env:RUNNER_TEMP "vcpkg-archives"
           New-Item -ItemType Directory -Path $env:VCPKG_DEFAULT_BINARY_CACHE -Force | Out-Null
-          pwsh -File .\deploy.ps1 -Configuration Release -Arch $env:TARGET_ARCH -SkipTests -SkipInstaller
+          $DeployArgs = @("-Configuration", "Release", "-Arch", $env:TARGET_ARCH, "-SkipTests", "-SkipInstaller")
+          if ($env:OFFLINE_BUILD_INPUT -eq 'true') {
+            $DeployArgs += "-OfflineBuild"
+            Write-Host "[INFO] Building the fully offline Tools3000 variant." -ForegroundColor Cyan
+          }
+          pwsh -File .\deploy.ps1 @DeployArgs
 
       - name: Verify Compiled Binary ProductVersion Gate
         shell: pwsh
@@ -322,7 +339,7 @@ jobs:
           Write-Host "[OK] All 7 Rust workspace test suites passed." -ForegroundColor Green
 
       - name: Run C++ Native Unit Tests (x64 Runner)
-        if: env.TARGET_ARCH == 'x64'
+        if: env.TARGET_ARCH == 'x64' && inputs.run_native_tests == true
         timeout-minutes: 15
         shell: pwsh
         run: |
@@ -649,7 +666,7 @@ jobs:
         if: inputs.publish_release != true
         uses: actions/upload-artifact@v4
         with:
-          name: Tools3000-${{ env.RELEASE_TAG }}-${{ env.TARGET_ARCH }}-${{ env.SIGNING_POLICY_MODE }}
+          name: Tools3000${{ inputs.offline_build == true && '-Offline' || '' }}-${{ env.RELEASE_TAG }}-${{ env.TARGET_ARCH }}-${{ env.SIGNING_POLICY_MODE }}
           path: |
             Output\${{ env.SETUP_FILENAME }}
             Output\${{ env.PORTABLE_FILENAME }}

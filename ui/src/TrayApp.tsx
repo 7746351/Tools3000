@@ -11,8 +11,6 @@ import {
   RotateCw,
   RotateCcw,
   Pin,
-  Download,
-  CheckCircle2,
 } from 'lucide-react';
 import { bridgeRequest, useBridgeEvent } from './hooks/useBridge';
 import { useTranslation } from 'react-i18next';
@@ -54,56 +52,6 @@ const EMPTY_SHORTCUTS: TrayShortcuts = {
 };
 
 
-interface TrayUpdateBannerState {
-  hasUpdate: boolean;
-  badgeVisible: boolean;
-  dismissed: boolean;
-  status: string;
-  latestVersion: string;
-  progress: number;
-  readyToInstall: boolean;
-}
-
-const DEFAULT_UPDATE_BANNER: TrayUpdateBannerState = {
-  hasUpdate: false,
-  badgeVisible: false,
-  dismissed: false,
-  status: 'idle',
-  latestVersion: '',
-  progress: 0,
-  readyToInstall: false,
-};
-
-function normalizeTrayUpdateBanner(raw: unknown): TrayUpdateBannerState | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const st = raw as {
-    hasUpdate?: boolean;
-    badgeVisible?: boolean;
-    dismissed?: boolean;
-    status?: string;
-    latestVersion?: string;
-    progress?: number;
-    readyToInstall?: boolean;
-  };
-  if (typeof st.hasUpdate !== 'boolean' && typeof st.badgeVisible !== 'boolean') {
-    return null;
-  }
-  const hasUpdate = Boolean(st.hasUpdate);
-  const dismissed = Boolean(st.dismissed);
-  const badgeVisible = typeof st.badgeVisible === 'boolean'
-    ? st.badgeVisible
-    : (hasUpdate && !dismissed);
-  return {
-    hasUpdate,
-    badgeVisible,
-    dismissed,
-    status: st.status ?? 'idle',
-    latestVersion: st.latestVersion ?? '',
-    progress: typeof st.progress === 'number' ? st.progress : 0,
-    readyToInstall: Boolean(st.readyToInstall),
-  };
-}
-
 export default function TrayApp() {
   useAppearance();
   const { t } = useTranslation();
@@ -121,7 +69,6 @@ export default function TrayApp() {
   const [shortcuts, setShortcuts] = useState<TrayShortcuts>(EMPTY_SHORTCUTS);
   const [pinPanelExpanded, setPinPanelExpanded] = useState(false);
   const [pinGroupState, setPinGroupState] = useState<TrayPinGroupState>(DEFAULT_TRAY_PIN_GROUP_STATE);
-  const [updateBanner, setUpdateBanner] = useState<TrayUpdateBannerState>(DEFAULT_UPDATE_BANNER);
   const pendingRestartRef = useRef(false);
   const lastReportedSizeRef = useRef({ width: 0, height: 0 });
   const sizeFrameRef = useRef<number | null>(null);
@@ -193,7 +140,7 @@ export default function TrayApp() {
         sizeFrameRef.current = null;
       }
     };
-  }, [reportSize, activePlugins, remoteBoostEnabled, pendingRestart, elevated, shortcuts, pinPanelExpanded, pinGroupState, updateBanner]);
+  }, [reportSize, activePlugins, remoteBoostEnabled, pendingRestart, elevated, shortcuts, pinPanelExpanded, pinGroupState]);
 
   const signalTrayFrameReady = useCallback(() => {
     reportSizeDirect(true);
@@ -322,26 +269,11 @@ export default function TrayApp() {
         }
       })
       .catch(() => {});
-    const updateRequest = bridgeRequest<unknown>('app.getUpdateState')
-      .then((st) => {
-        const normalized = normalizeTrayUpdateBanner(st);
-        if (normalized) {
-          setUpdateBanner(normalized);
-        }
-      })
-      .catch(() => {});
-    return Promise.allSettled([settingsRequest, pluginsRequest, remoteRequest, hotkeysRequest, updateRequest]).finally(() => {
+    return Promise.allSettled([settingsRequest, pluginsRequest, remoteRequest, hotkeysRequest]).finally(() => {
       refreshInFlightRef.current = false;
       reportSize();
     }).then(() => undefined);
   }, [reportSize]);
-
-  useBridgeEvent('update.state', (raw: unknown) => {
-    const normalized = normalizeTrayUpdateBanner(raw);
-    if (normalized) {
-      setUpdateBanner(normalized);
-    }
-  });
 
   useBridgeEvent('plugins:changed', (data: unknown) => {
     const payload = data && typeof data === 'object' ? (data as { id?: string; enabled?: boolean; restartRequired?: boolean }) : null;
@@ -882,77 +814,6 @@ export default function TrayApp() {
             })}
           </span>
         </div>
-
-        {/* 版本更新首屏横幅（置于 Bento 模块舱正上方第一视觉位，双交互区：左查详情 / 右直装） */}
-        {updateBanner.badgeVisible && (
-          <div
-            className={`tray-update-banner${updateBanner.readyToInstall ? ' tray-update-banner--ready' : ''}`}
-            role="region"
-            aria-label={
-              updateBanner.readyToInstall
-                ? t('about.updateReadyShort', { version: updateBanner.latestVersion, defaultValue: `${updateBanner.latestVersion} Ready` })
-                : t('about.updateAvailableShort', { version: updateBanner.latestVersion, defaultValue: `New ${updateBanner.latestVersion}` })
-            }
-          >
-            <button
-              type="button"
-              className="tray-update-banner__main"
-              disabled={busy}
-              onClick={() => void handleAction('openAbout')}
-            >
-              <span className="tray-update-banner__dot" aria-hidden="true" />
-              {updateBanner.status === 'downloading' ? (
-                <RotateCw size={13} className="tray-update-banner__icon tray-menu__icon--spinning" aria-hidden="true" />
-              ) : updateBanner.readyToInstall ? (
-                <CheckCircle2 size={13} className="tray-update-banner__icon" aria-hidden="true" />
-              ) : (
-                <Download size={13} className="tray-update-banner__icon" aria-hidden="true" />
-              )}
-              <span className="tray-update-banner__copy">
-                <span className="tray-update-banner__text">
-                  {updateBanner.status === 'downloading'
-                    ? t('about.downloadingProgress', { progress: updateBanner.progress, defaultValue: `Downloading ${updateBanner.progress}%` })
-                    : updateBanner.readyToInstall
-                      ? t('about.updateReadyShort', { version: updateBanner.latestVersion, defaultValue: `${updateBanner.latestVersion} Ready` })
-                      : t('about.updateAvailableShort', { version: updateBanner.latestVersion, defaultValue: `New ${updateBanner.latestVersion}` })}
-                </span>
-                <span className="tray-update-banner__sub">
-                  {t('about.viewChangelogShort' as never, 'View release notes')}
-                </span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="tray-update-banner__action"
-              disabled={busy || updateBanner.status === 'downloading'}
-              onClick={() => {
-                if (updateBanner.readyToInstall) {
-                  setBusy(true);
-                  void bridgeRequest('tray.hide').catch(() => {});
-                  void bridgeRequest('app.installUpdate')
-                    .catch(() => {})
-                    .finally(() => setBusy(false));
-                } else {
-                  void bridgeRequest('app.downloadUpdate').catch(() => {});
-                }
-              }}
-            >
-              {updateBanner.status === 'downloading'
-                ? `${updateBanner.progress}%`
-                : updateBanner.readyToInstall
-                  ? t('about.installNowShort', 'Install')
-                  : t('about.downloadShort', 'Download')}
-            </button>
-            {updateBanner.status === 'downloading' && (
-              <span className="tray-update-banner__progress" aria-hidden="true">
-                <span
-                  className="tray-update-banner__progress-fill"
-                  style={{ width: `${Math.min(100, Math.max(4, updateBanner.progress))}%` }}
-                />
-              </span>
-            )}
-          </div>
-        )}
 
         {/* 待生效智能提示条 */}
         {pendingRestart && (
