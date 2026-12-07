@@ -19,11 +19,9 @@ import {
   PageSkeleton,
   type SelectOption,
 } from '../components/UIKit';
-import { CloudBackupCard } from '../components/business/CloudBackupCard';
 import { CustomLanguagePackPanel } from '../components/business/CustomLanguagePackPanel';
 import { FileManagerSettingsSection } from '../components/business/FileManagerSettingsSection';
 import { HotkeyAppExclusionBar } from '../components/business/HotkeyAppExclusionBar';
-import { PrivacyPingPreviewCard } from '../components/business/PrivacyPingPreviewCard';
 import type { NavId } from '../config/routes';
 import { bridgeRequest, useBridgeEvent } from '../hooks/useBridge';
 import {
@@ -103,9 +101,6 @@ interface GeneralSettings {
   runAsAdmin: boolean;
   elevated?: boolean;
   minimizeToTray: boolean;
-  checkUpdates: boolean;
-  autoDownloadUpdates?: boolean;
-  anonymousUpdatePing?: boolean;
   showChangelogOnUpdate?: boolean;
   autoReleaseSettingsMemory?: boolean;
   fullscreenMode?: string;
@@ -146,9 +141,6 @@ export const GeneralPage: FC<GeneralPageProps> = ({ onNavigate, onOpenOnboarding
     runAsAdmin: true,
     elevated: false,
     minimizeToTray: true,
-    checkUpdates: true,
-    autoDownloadUpdates: true,
-    anonymousUpdatePing: true,
     showChangelogOnUpdate: true,
     autoReleaseSettingsMemory: true,
     fullscreenMode: 'smart',
@@ -539,7 +531,6 @@ export const GeneralPage: FC<GeneralPageProps> = ({ onNavigate, onOpenOnboarding
       // 忽略静默刷新异常
     }
   }, [applyLanguagePreference, refreshGlobalExcludedApps]);
-
   const normalizedSelectedLanguage = normalizeLanguagePreference(settings.language);
 
   const languageSelectOptions = useMemo<SelectOption[]>(() => {
@@ -856,36 +847,9 @@ export const GeneralPage: FC<GeneralPageProps> = ({ onNavigate, onOpenOnboarding
         </Card>
       </SettingGroup>
 
-      {/* ── 3. 版本更新与新手引导 ───────────────────────────────────── */}
-      <SettingGroup title={t('general.updatesAndGuide')} icon={<Sparkles size={20} strokeWidth={2.5} />}>
+      {/* ── 3. 新手引导 ─────────────────────────────────────────────── */}
+      <SettingGroup title={t('general.showOnboarding')} icon={<Sparkles size={20} strokeWidth={2.5} />}>
         <Card>
-          <Toggle
-            id="checkUpdates"
-            label={t('general.checkUpdates')}
-            description={t('general.checkUpdatesDesc')}
-            checked={settings.checkUpdates}
-            onChange={(v) => updateSetting('checkUpdates', v)}
-          />
-          <SubSettingGroup disabled={!settings.checkUpdates}>
-            <Toggle
-              id="autoDownloadUpdates"
-              label={t('general.autoDownloadUpdates', 'Auto-download updates')}
-              description={t('general.autoDownloadUpdatesDesc', 'Automatically download and verify SHA-256 checksums in the background when a new version is found')}
-              checked={settings.autoDownloadUpdates ?? true}
-              onChange={(v) => updateSetting('autoDownloadUpdates', v)}
-              disabled={!settings.checkUpdates}
-            />
-          </SubSettingGroup>
-          <Toggle
-            id="showChangelogOnUpdate"
-            label={t('general.showChangelogOnUpdate')}
-            description={t('general.showChangelogOnUpdateDesc')}
-            checked={settings.showChangelogOnUpdate ?? true}
-            onChange={(v) => {
-              void updateSetting('showChangelogOnUpdate', v);
-              window.dispatchEvent(new CustomEvent<boolean>('tools3000:changelog-pref-changed', { detail: v }));
-            }}
-          />
           <SettingRow label={t('general.reopenOnboardingLabel')} description={t('general.reopenOnboardingDesc')}>
             <Button variant="secondary" onClick={handleReopenOnboarding}>
               <Sparkles size={15} style={{ marginInlineEnd: 6 }} />
@@ -910,22 +874,6 @@ export const GeneralPage: FC<GeneralPageProps> = ({ onNavigate, onOpenOnboarding
               )}
             </span>
           </div>
-          <Toggle
-            id="anonymousUpdatePing"
-            label={t('general.anonymousUpdatePing', 'Anonymous update count & coarse environment/module tiers')}
-            description={t(
-              'general.anonymousUpdatePingDesc',
-              'Send 3 physically decoupled requests covering version/OS, monthly fixed-disk/monitor/RAM buckets, and 72h steady-state built-in module adoption — zero device IDs, zero IP storage, opt-out in one click',
-            )}
-            checked={settings.anonymousUpdatePing ?? true}
-            onChange={(v) => updateSetting('anonymousUpdatePing', v)}
-          />
-          <PrivacyPingPreviewCard
-            checkUpdates={settings.checkUpdates}
-            anonymousUpdatePing={settings.anonymousUpdatePing ?? true}
-            theme={settings.theme}
-            language={settings.language}
-          />
         </Card>
       </SettingGroup>
 
@@ -968,8 +916,6 @@ export const GeneralPage: FC<GeneralPageProps> = ({ onNavigate, onOpenOnboarding
             </div>
           </SettingRow>
         </Card>
-
-        <CloudBackupCard onConfigRestored={() => void refreshAllAfterRestore()} />
 
         <Card>
           <SettingRow label={t('general.localConfigTransfer')} description={t('general.localConfigTransferDesc')}>

@@ -13,6 +13,7 @@
 import { useState, useEffect, useCallback, type FC } from 'react';
 import { Card, SettingRow, SettingGroup, Badge, Select, Button, TextInput, NumberInput, CodeBadge } from './UIKit';
 import { bridgeRequest } from '../hooks/useBridge';
+import { IS_OFFLINE_BUILD } from '../utils/offlineBuild';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import {
@@ -125,6 +126,15 @@ function isLocalOllamaUrl(url: string): boolean {
   return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(url.trim());
 }
 
+// 离线构建默认端点：仅允许本机回环 Ollama（与 C++ 侧 kEffectiveDefault* 对齐）
+const OFFLINE_DEFAULT_OPENAI_BASE_URL = 'http://127.0.0.1:11434/v1';
+const OFFLINE_DEFAULT_OPENAI_MODEL = 'qwen2.5:7b';
+
+// 离线构建下仅保留本地回环的 OpenAI 兼容预设（即 Ollama），剔除所有公网预设
+const VISIBLE_CUSTOM_PRESETS: readonly CustomPreset[] = IS_OFFLINE_BUILD
+  ? CUSTOM_PRESETS.filter((p) => p.kind === 'openai' && isLocalOllamaUrl(p.baseUrl))
+  : CUSTOM_PRESETS;
+
 function deriveChannelMode(provider: TranslateSettingsPayload['provider'], baseUrl: string): TranslateChannelMode {
   if (provider === 'free_auto') return 'free_dual';
   if (provider === 'openai' && isBilibiliIndexUrl(baseUrl)) return 'free_ai';
@@ -136,10 +146,14 @@ export const InPlaceTranslateCard: FC = () => {
   const [settings, setSettings] = useState<TranslateSettingsPayload>(DEFAULT_TRANSLATE_SETTINGS);
   const [loaded, setLoaded] = useState(false);
 
-  const [uiMode, setUiMode] = useState<TranslateChannelMode>('free_ai');
+  const [uiMode, setUiMode] = useState<TranslateChannelMode>(IS_OFFLINE_BUILD ? 'custom' : 'free_ai');
   const [customSubProvider, setCustomSubProvider] = useState<'openai' | 'deepl'>('openai');
-  const [openaiBaseUrlDraft, setOpenaiBaseUrlDraft] = useState(DEFAULT_TRANSLATE_SETTINGS.openaiBaseUrl);
-  const [openaiModelDraft, setOpenaiModelDraft] = useState(DEFAULT_TRANSLATE_SETTINGS.openaiModel);
+  const [openaiBaseUrlDraft, setOpenaiBaseUrlDraft] = useState(
+    IS_OFFLINE_BUILD ? OFFLINE_DEFAULT_OPENAI_BASE_URL : DEFAULT_TRANSLATE_SETTINGS.openaiBaseUrl,
+  );
+  const [openaiModelDraft, setOpenaiModelDraft] = useState(
+    IS_OFFLINE_BUILD ? OFFLINE_DEFAULT_OPENAI_MODEL : DEFAULT_TRANSLATE_SETTINGS.openaiModel,
+  );
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('');
   const [deeplEndpointDraft, setDeeplEndpointDraft] = useState('');
   const [deeplKeyDraft, setDeeplKeyDraft] = useState('');
@@ -157,6 +171,14 @@ export const InPlaceTranslateCard: FC = () => {
       freePrimary: data.freePrimary === 'google' ? 'google' : 'edge',
       timeoutSec: typeof data.timeoutSec === 'number' ? data.timeoutSec : 15,
     };
+    // 离线构建：强制通道为本地回环 OpenAI 兼容，忽略任何已存储的在线通道配置
+    if (IS_OFFLINE_BUILD) {
+      merged.provider = 'openai';
+      if (!isLocalOllamaUrl(merged.openaiBaseUrl)) {
+        merged.openaiBaseUrl = OFFLINE_DEFAULT_OPENAI_BASE_URL;
+        merged.openaiModel = OFFLINE_DEFAULT_OPENAI_MODEL;
+      }
+    }
     setSettings(merged);
     const derived = deriveChannelMode(merged.provider, merged.openaiBaseUrl);
     setUiMode(derived);
@@ -202,6 +224,8 @@ export const InPlaceTranslateCard: FC = () => {
 
   const handleSelectChannelMode = (nextMode: TranslateChannelMode) => {
     setProbeResult(null);
+    // 离线构建：仅允许「自有 API / 本地模型」通道，免费 AI / 双源等在线通道全部禁用
+    if (IS_OFFLINE_BUILD && nextMode !== 'custom') return;
     if (nextMode === 'free_ai') {
       const preferredModel = INDEX_TRANSLATE_MODELS.some((m) => m.id === openaiModelDraft.trim())
         ? openaiModelDraft.trim()
@@ -223,15 +247,20 @@ export const InPlaceTranslateCard: FC = () => {
       return;
     }
 
-    // 切换至「自有 API / 本地模型」：若草稿仍是免费公网地址，预填 OpenAI 模板等待用户确认/切换预设
+    // 切换至「自有 API / 本地模型」：若草稿仍是免费公网地址，预填模板等待用户确认/切换预设
     setUiMode('custom');
     if (settings.provider === 'deepl') {
       setCustomSubProvider('deepl');
     } else {
       setCustomSubProvider('openai');
       if (isBilibiliIndexUrl(openaiBaseUrlDraft) || !openaiBaseUrlDraft.trim()) {
-        setOpenaiBaseUrlDraft('https://api.openai.com/v1');
-        setOpenaiModelDraft('gpt-4o-mini');
+        if (IS_OFFLINE_BUILD) {
+          setOpenaiBaseUrlDraft(OFFLINE_DEFAULT_OPENAI_BASE_URL);
+          setOpenaiModelDraft(OFFLINE_DEFAULT_OPENAI_MODEL);
+        } else {
+          setOpenaiBaseUrlDraft('https://api.openai.com/v1');
+          setOpenaiModelDraft('gpt-4o-mini');
+        }
       }
     }
   };
@@ -449,41 +478,45 @@ export const InPlaceTranslateCard: FC = () => {
         <Card>
           <div className="translate-card">
             <div className="translate-card__mode-grid" role="radiogroup" aria-label={t('translate.providerTitle')}>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={uiMode === 'free_ai'}
-                className={`translate-card__mode-card ${uiMode === 'free_ai' ? 'is-active' : ''}`}
-                onClick={() => handleSelectChannelMode('free_ai')}
-              >
-                <div className="translate-card__mode-head">
-                  <Sparkles size={15} className="translate-card__mode-icon" aria-hidden="true" />
-                  <span className="translate-card__mode-title">
-                    {t('translate.modeFreeAiTitle', 'Free AI Translation')}
-                  </span>
-                </div>
-                <span className="translate-card__mode-desc">
-                  {t('translate.modeFreeAiDesc', 'Default & no key needed. Natural phrasing with automatic fallback on peak load.')}
-                </span>
-              </button>
+              {!IS_OFFLINE_BUILD && (
+                <>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={uiMode === 'free_ai'}
+                    className={`translate-card__mode-card ${uiMode === 'free_ai' ? 'is-active' : ''}`}
+                    onClick={() => handleSelectChannelMode('free_ai')}
+                  >
+                    <div className="translate-card__mode-head">
+                      <Sparkles size={15} className="translate-card__mode-icon" aria-hidden="true" />
+                      <span className="translate-card__mode-title">
+                        {t('translate.modeFreeAiTitle', 'Free AI Translation')}
+                      </span>
+                    </div>
+                    <span className="translate-card__mode-desc">
+                      {t('translate.modeFreeAiDesc', 'Default & no key needed. Natural phrasing with automatic fallback on peak load.')}
+                    </span>
+                  </button>
 
-              <button
-                type="button"
-                role="radio"
-                aria-checked={uiMode === 'free_dual'}
-                className={`translate-card__mode-card ${uiMode === 'free_dual' ? 'is-active' : ''}`}
-                onClick={() => handleSelectChannelMode('free_dual')}
-              >
-                <div className="translate-card__mode-head">
-                  <Zap size={15} className="translate-card__mode-icon" aria-hidden="true" />
-                  <span className="translate-card__mode-title">
-                    {t('translate.modeFreeDualTitle', 'Fast Dual Engine')}
-                  </span>
-                </div>
-                <span className="translate-card__mode-desc">
-                  {t('translate.modeFreeDualDesc', 'Free Bing / Google with automatic failover. Fast and steady for quick lookups.')}
-                </span>
-              </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={uiMode === 'free_dual'}
+                    className={`translate-card__mode-card ${uiMode === 'free_dual' ? 'is-active' : ''}`}
+                    onClick={() => handleSelectChannelMode('free_dual')}
+                  >
+                    <div className="translate-card__mode-head">
+                      <Zap size={15} className="translate-card__mode-icon" aria-hidden="true" />
+                      <span className="translate-card__mode-title">
+                        {t('translate.modeFreeDualTitle', 'Fast Dual Engine')}
+                      </span>
+                    </div>
+                    <span className="translate-card__mode-desc">
+                      {t('translate.modeFreeDualDesc', 'Free Bing / Google with automatic failover. Fast and steady for quick lookups.')}
+                    </span>
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -551,7 +584,7 @@ export const InPlaceTranslateCard: FC = () => {
             {uiMode === 'custom' && (
               <div className="translate-card__custom-panel">
                 <div className="translate-card__presets">
-                  {CUSTOM_PRESETS.map((preset) => {
+                  {VISIBLE_CUSTOM_PRESETS.map((preset) => {
                     const isActive =
                       preset.kind === 'deepl'
                         ? customSubProvider === 'deepl'
@@ -570,7 +603,7 @@ export const InPlaceTranslateCard: FC = () => {
                   })}
                 </div>
 
-                {customSubProvider === 'openai' ? (
+                {(customSubProvider === 'openai' || IS_OFFLINE_BUILD) ? (
                   <div className="translate-card__fields-grid">
                     <div className="translate-card__field">
                       <label htmlFor="translate-openai-base-url" className="translate-card__field-label">

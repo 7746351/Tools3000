@@ -17,12 +17,20 @@ param(
     [switch]$Quick = $false,
     [switch]$CleanBuild = $false,
     [switch]$NoTestCache = $false,
-    [switch]$SkipTests = $false
+    [switch]$SkipTests = $false,
+    [switch]$OfflineBuild = $false    # 纯离线构建：注入 TOOLS3000_OFFLINE_BUILD=1 供 Vite 隐藏在线选项
 )
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
+
+# 离线构建：把标志写入本进程环境，后续 npm / vite 子进程会继承，
+# vite.config.ts 据此把 __TOOLS3000_OFFLINE_BUILD__ 替换为 true。
+if ($OfflineBuild) {
+    $env:TOOLS3000_OFFLINE_BUILD = "1"
+    Write-Host "[UI] 离线构建标志已启用: TOOLS3000_OFFLINE_BUILD=1" -ForegroundColor Green
+}
 
 function Get-NpmDependencyTreeHash {
     param([Parameter(Mandatory = $true)][string]$LockFilePath)
