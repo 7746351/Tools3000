@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <type_traits>
 #include <vector>
 #include <optional>
 #include <atomic>
@@ -67,6 +68,18 @@ public:
         } catch (...) {
             // JSON Pointer 解析失败或类型不匹配，返回默认值
         }
+#ifdef TOOLS3000_OFFLINE_BUILD
+        // 离线构建：当 key 未显式设置时，强制联网相关开关默认关闭，
+        // 确保首次启动即为离线态，不依赖各调用方传入的默认值。
+        if constexpr (std::is_same_v<T, bool>) {
+            if (key == "/general/checkUpdates" ||
+                key == "/general/autoDownloadUpdates" ||
+                key == "/general/anonymousUpdatePing" ||
+                key == "/general/showChangelogOnUpdate") {
+                return false;
+            }
+        }
+#endif
         return defaultValue;
     }
 

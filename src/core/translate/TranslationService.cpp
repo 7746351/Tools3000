@@ -1553,12 +1553,16 @@ TranslationSettings TranslationService::loadSettings() const {
         "/translate/secondaryTargetLang", TranslationConstants::kDefaultSecondaryTargetLang);
     if (s.secondaryTargetLang.empty()) s.secondaryTargetLang = TranslationConstants::kDefaultSecondaryTargetLang;
 
-    s.openaiBaseUrl = cfg.get<std::string>("/translate/openaiBaseUrl", TranslationConstants::kIndexTranslateBaseUrl);
-    if (trimAscii(s.openaiBaseUrl).empty()) s.openaiBaseUrl = TranslationConstants::kIndexTranslateBaseUrl;
+    s.openaiBaseUrl = cfg.get<std::string>("/translate/openaiBaseUrl", TranslationConstants::kEffectiveDefaultOpenAiBaseUrl);
+    if (trimAscii(s.openaiBaseUrl).empty()) s.openaiBaseUrl = TranslationConstants::kEffectiveDefaultOpenAiBaseUrl;
     s.openaiApiKey = unprotectSecretFromStorage(cfg.get<std::string>("/translate/openaiApiKey", ""));
+#ifdef TOOLS3000_OFFLINE_BUILD
+    const char* fallbackModel = TranslationConstants::kEffectiveDefaultOpenAiModel;
+#else
     const char* fallbackModel = isKeylessPublicOpenAiUrl(s.openaiBaseUrl)
         ? TranslationConstants::kIndexTranslateDefaultModel
         : TranslationConstants::kDefaultOpenAiModel;
+#endif
     s.openaiModel = cfg.get<std::string>("/translate/openaiModel", fallbackModel);
     if (trimAscii(s.openaiModel).empty()) s.openaiModel = fallbackModel;
 
@@ -1589,13 +1593,19 @@ bool TranslationService::saveSettings(const TranslationSettings& settings) {
         ? std::string(TranslationConstants::kDefaultSecondaryTargetLang)
         : canonicalizeLanguageCode(settings.secondaryTargetLang);
     const std::string openaiBase = trimAscii(settings.openaiBaseUrl).empty()
-        ? std::string(TranslationConstants::kIndexTranslateBaseUrl)
+        ? std::string(TranslationConstants::kEffectiveDefaultOpenAiBaseUrl)
         : trimAscii(settings.openaiBaseUrl);
+#ifdef TOOLS3000_OFFLINE_BUILD
+    const std::string openaiModel = trimAscii(settings.openaiModel).empty()
+        ? std::string(TranslationConstants::kEffectiveDefaultOpenAiModel)
+        : trimAscii(settings.openaiModel);
+#else
     const std::string openaiModel = trimAscii(settings.openaiModel).empty()
         ? std::string(isKeylessPublicOpenAiUrl(openaiBase)
             ? TranslationConstants::kIndexTranslateDefaultModel
             : TranslationConstants::kDefaultOpenAiModel)
         : trimAscii(settings.openaiModel);
+#endif
     const int timeoutMs = std::clamp(
         settings.timeoutMs, TranslationConstants::kMinTimeoutMs, TranslationConstants::kMaxTimeoutMs);
 
@@ -1767,6 +1777,38 @@ TranslationBatchResult TranslationService::translateBatchWithSettings(
               request.texts, configuredTarget, settings.secondaryTargetLang, request.uiLanguageCode);
 
     const TranslationProviderKind kind = parseProviderKind(settings.provider);
+
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建硬守卫：在任何网络请求发出之前拦截。
+    // 仅允许本机回环（127.0.0.1 / localhost / ::1）的 OpenAI 兼容端点（如本机 Ollama）；
+    // 屏蔽 Edge / Google 免费通道、DeepL，以及任何公网 OpenAI 兼容端点。
+    {
+        bool blocked = false;
+        const char* blockReason = "";
+        if (kind == TranslationProviderKind::AutoFree) {
+            blocked = true;
+            blockReason = "离线构建已禁用 Edge / Google 在线翻译，请配置本机 Ollama (127.0.0.1)";
+        } else if (kind == TranslationProviderKind::DeepL) {
+            blocked = true;
+            blockReason = "离线构建已禁用 DeepL 在线翻译，请配置本机 Ollama (127.0.0.1)";
+        } else if (kind == TranslationProviderKind::OpenAiCompatible) {
+            if (!TranslationService::isLoopbackHttpUrl(settings.openaiBaseUrl)) {
+                blocked = true;
+                blockReason =
+                    "离线构建仅允许本机回环地址 (127.0.0.1 / localhost / ::1) 作为翻译端点";
+            }
+        } else {
+            blocked = true;
+            blockReason = "离线构建不支持该在线翻译提供方";
+        }
+        if (blocked) {
+            TranslationBatchResult blockedRes{};
+            blockedRes.errorCode = "offline_mode";
+            blockedRes.errorDetail = blockReason;
+            return stampElapsed(std::move(blockedRes));
+        }
+    }
+#endif
 
     // 透明预处理加速管线：
     // 1. 仅在自动模式（非显式锁定目标且未显式指定源语种）下跳过已属目标语种的混合标签（如 Postman "$batch-UDTs批量新增表"）；
