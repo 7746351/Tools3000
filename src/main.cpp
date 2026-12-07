@@ -2192,6 +2192,21 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
     });
     tools3000::core::MessageBridge::instance().markMethodAsync("feedback.submit");
     tools3000::core::MessageBridge::instance().registerHostHandler("feedback.submit", [](const nlohmann::json& params) -> nlohmann::json {
+#ifdef TOOLS3000_OFFLINE_BUILD
+        (void)params;
+        return {
+            {"ok", false},
+            {"mode", "offline"},
+            {"trackingId", ""},
+            {"issueUrl", ""},
+            {"exportedBundlePath", ""},
+            {"exportedScreenshotPath", ""},
+            {"copiedToClipboard", false},
+            {"markdownReport", ""},
+            {"errorMessage", "离线构建已禁用问题反馈上送（网络功能已关闭）。"},
+            {"totalRedactions", 0}
+        };
+#else
         if (tools3000::core::Logger::instance()) {
             tools3000::core::Logger::instance()->flush();
         }
@@ -2217,6 +2232,7 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
             {"errorMessage", res.errorMessage},
             {"totalRedactions", res.totalRedactions}
         };
+#endif
     });
     tools3000::core::MessageBridge::instance().registerHostHandler("feedback.revealBundle", [](const nlohmann::json& params) -> nlohmann::json {
         const std::string pathUtf8 = jsonStringOr(params, "path");

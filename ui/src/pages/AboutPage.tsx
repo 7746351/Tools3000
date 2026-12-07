@@ -4,12 +4,9 @@ import { useTranslation } from 'react-i18next';
 import {
   ExternalLink,
   Layers,
-  RefreshCw,
   User,
   ShieldCheck,
-  Download,
   GitBranch,
-  BellOff,
   MemoryStick,
   ChevronDown,
   ScrollText,
@@ -17,15 +14,10 @@ import {
   Sparkles,
   Users,
   SlidersHorizontal,
-  BarChart3,
   BookOpen,
-  Activity,
-  AlertCircle,
 } from 'lucide-react';
 import type { NavId } from '../config/routes';
-import { bridgeRequest, useBridgeEvent, openExternalUrl } from '../hooks/useBridge';
-import { buildPublicSiteUrl } from '../utils/siteLinks';
-import { toast } from 'sonner';
+import { bridgeRequest, openExternalUrl } from '../hooks/useBridge';
 import './AboutPage.css';
 
 export interface AboutPageProps {
@@ -111,68 +103,10 @@ const TECH_STACK: DependencyInfo[] = [
   { name: 'Inno Setup',                     version: '6.7',                            purpose: 'about.depPurpose.innoSetup' },
 ];
 
-interface UpdateResult {
-  status: 'idle' | 'checking' | 'available' | 'downloading' | 'readyToInstall' | 'upToDate' | 'unavailable' | 'error';
-  hasUpdate?: boolean;
-  badgeVisible?: boolean;
-  dismissed?: boolean;
-  isPortable?: boolean;
-  currentVersion?: string;
-  latestVersion?: string;
-  releaseUrl?: string;
-  releaseNotes?: string;
-  assetName?: string;
-  assetSize?: number;
-  downloadedBytes?: number;
-  progress?: number;
-  readyToInstall?: boolean;
-  error?: string;
-}
-
-function formatUpdateMB(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '0 MB';
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-const UPDATE_CHECK_TOAST_ID = 'about-update-check';
-
 export const AboutPage: FC<AboutPageProps> = ({ onNavigate, onOpenChangelog }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [version, setVersion] = useState(__TOOLS3000_VERSION__);
   const [buildDate, setBuildDate] = useState(__TOOLS3000_BUILD_DATE__);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [installingUpdate, setInstallingUpdate] = useState(false);
-  const [dismissingUpdate, setDismissingUpdate] = useState(false);
-  const [updateResult, setUpdateResult] = useState<UpdateResult | null>(null);
-
-  useBridgeEvent('update.result', (data) => {
-    if (!data || typeof data !== 'object') return;
-    const result = data as UpdateResult;
-    if (!['available', 'downloading', 'readyToInstall', 'upToDate', 'unavailable', 'error'].includes(result.status)) return;
-    setCheckingUpdate(false);
-    setUpdateResult((prev) => ({ ...prev, ...result }));
-    if (result.status === 'available' || result.status === 'readyToInstall') {
-      toast.success(t('about.updateAvailable', { version: result.latestVersion ?? '' }), { id: UPDATE_CHECK_TOAST_ID });
-    } else if (result.status === 'upToDate') {
-      toast.success(t('about.upToDate'), { id: UPDATE_CHECK_TOAST_ID });
-    } else if (result.status === 'unavailable') {
-      toast.info(t('about.noPublishedRelease'), { id: UPDATE_CHECK_TOAST_ID });
-    } else if (result.status === 'error') {
-      toast.error(
-        result.error === 'rateLimited' ? t('about.updateRateLimited') : t('about.updateFailed'),
-        { id: UPDATE_CHECK_TOAST_ID },
-      );
-    }
-  });
-
-  useBridgeEvent('update.state', (data) => {
-    if (!data || typeof data !== 'object') return;
-    const st = data as UpdateResult;
-    if (st.status !== 'checking') {
-      setCheckingUpdate(false);
-    }
-    setUpdateResult((prev) => ({ ...prev, ...st }));
-  });
 
   useEffect(() => {
     void bridgeRequest<{ version?: unknown; buildDate?: unknown }>('app.getSystemInfo')
@@ -181,131 +115,7 @@ export const AboutPage: FC<AboutPageProps> = ({ onNavigate, onOpenChangelog }) =
         if (typeof info.buildDate === 'string' && info.buildDate.trim()) setBuildDate(info.buildDate.trim());
       })
       .catch(() => undefined);
-    void bridgeRequest<UpdateResult>('app.getUpdateState', undefined, { silent: true })
-      .then((st) => {
-        if (st && typeof st.status === 'string' && st.status !== 'idle') {
-          setUpdateResult(st);
-          setCheckingUpdate(st.status === 'checking');
-        }
-      })
-      .catch(() => undefined);
   }, []);
-
-  const checkForUpdates = async () => {
-    if (checkingUpdate) return;
-    setCheckingUpdate(true);
-    try {
-      const response = await bridgeRequest<{ success: boolean; started?: boolean }>('app.checkForUpdates');
-      if (!response.success) throw new Error('check failed');
-      if (response.started === false) {
-        setCheckingUpdate(false);
-        toast.info(t('about.updateCheckBusy'), { id: UPDATE_CHECK_TOAST_ID });
-      }
-    } catch {
-      setCheckingUpdate(false);
-      toast.error(t('about.updateFailed'), { id: UPDATE_CHECK_TOAST_ID });
-    }
-  };
-
-  const handleDownloadUpdate = async () => {
-    setUpdateResult((prev) => (prev ? { ...prev, error: undefined } : prev));
-    try {
-      const res = await bridgeRequest<UpdateResult & { success?: boolean }>('app.downloadUpdate');
-      if (res && typeof res.status === 'string') {
-        setUpdateResult((prev) => ({ ...prev, ...res }));
-      }
-    } catch {
-      toast.error(t('about.updateFailed'), { id: UPDATE_CHECK_TOAST_ID });
-    }
-  };
-
-  const handleInstallUpdate = async () => {
-    if (installingUpdate) return;
-    setInstallingUpdate(true);
-    try {
-      const res = await bridgeRequest<{ success?: boolean; cancelled?: boolean; error?: string }>('app.installUpdate');
-      if (res?.cancelled || res?.error === 'cancelled') {
-        setInstallingUpdate(false);
-        return;
-      }
-      if (!res?.success) {
-        setInstallingUpdate(false);
-        toast.error(t('about.installUpdateFailed', 'Failed to launch update installer'));
-        return;
-      }
-    } catch {
-      setInstallingUpdate(false);
-      toast.error(t('about.installUpdateFailed', 'Failed to launch update installer'));
-    }
-  };
-
-  const handleDismissUpdate = async () => {
-    if (dismissingUpdate) return;
-    setDismissingUpdate(true);
-    try {
-      const res = await bridgeRequest<{ success?: boolean }>('app.dismissUpdate');
-      if (res?.success !== false) {
-        setUpdateResult((prev) => (prev ? { ...prev, dismissed: true, badgeVisible: false } : prev));
-        toast.info(String(t('about.versionDismissedToast' as never, {
-          version: updateResult?.latestVersion ?? '',
-          defaultValue: `Dismissed update badge for ${updateResult?.latestVersion ?? ''}`,
-        } as never)));
-      }
-    } catch {
-      toast.error(t('about.updateFailed'));
-    } finally {
-      setDismissingUpdate(false);
-    }
-  };
-
-  const openReleasePage = async () => {
-    const url = updateResult?.releaseUrl;
-    if (!url || !url.toLowerCase().startsWith('https://github.com/yuan278501381/tools3000/')) return;
-    const success = await openExternalUrl(url);
-    if (!success) toast.error(t('about.openReleaseFailed'));
-  };
-
-  const openCompareHub = async () => {
-    const url = buildPublicSiteUrl('compare.html', {
-      resolvedI18nLang: i18n.resolvedLanguage ?? i18n.language,
-    });
-    const success = await openExternalUrl(url);
-    if (!success) toast.error(t('about.openCompareFailed'));
-  };
-
-  const openPublicStats = async () => {
-    const url = buildPublicSiteUrl('stats.html', {
-      resolvedI18nLang: i18n.resolvedLanguage ?? i18n.language,
-    });
-    const success = await openExternalUrl(url);
-    if (!success) {
-      toast.error(t('about.openPublicStatsFailed', 'Unable to open the public stats page'));
-    }
-  };
-
-  const hasDownloadError = Boolean(
-    updateResult?.hasUpdate && updateResult.status === 'available' && updateResult.error,
-  );
-
-  const downloadErrorMessage = (() => {
-    if (!hasDownloadError || !updateResult?.error) return '';
-    if (updateResult.error === 'checksumMismatch') {
-      return t(
-        'about.downloadChecksumMismatch',
-        'Update package verification failed due to a checksum mismatch. Retry the download or grab the installer from the release page.',
-      );
-    }
-    if (updateResult.error === 'downloadFailed') {
-      return t(
-        'about.downloadFailedHint',
-        'Automatic update download failed. Check your network or proxy settings and retry, or open the release page to download manually.',
-      );
-    }
-    return t('about.downloadErrorDetail', {
-      reason: updateResult.error,
-      defaultValue: `Update download did not complete (${updateResult.error}). Click Retry Download or open the release page manually.`,
-    });
-  })();
 
   return (
     <div className="about-page" style={{ animation: 'fadeIn 0.3s ease' }}>
@@ -334,11 +144,6 @@ export const AboutPage: FC<AboutPageProps> = ({ onNavigate, onOpenChangelog }) =
           </div>
 
           <div className="about-hero__actions">
-            <Button variant="secondary" size="sm" onClick={() => void checkForUpdates()} disabled={checkingUpdate}>
-              <RefreshCw size={13} className={checkingUpdate ? 'about-update-spin' : undefined} />
-              <span>{checkingUpdate ? t('about.checkingUpdate') : t('about.checkUpdate')}</span>
-            </Button>
-
             <Button
               variant="secondary"
               size="sm"
@@ -360,123 +165,8 @@ export const AboutPage: FC<AboutPageProps> = ({ onNavigate, onOpenChangelog }) =
                 <span>{t('about.openPerformancePageBtn')}</span>
               </Button>
             )}
-
-            {updateResult?.readyToInstall ? (
-              <Button variant="primary" size="sm" onClick={() => void handleInstallUpdate()} disabled={installingUpdate}>
-                <Download size={13} className={installingUpdate ? 'about-update-spin' : undefined} />
-                <span>
-                  {t('about.installUpdateNow', { version: updateResult.latestVersion ?? '', defaultValue: `Install ${updateResult.latestVersion ?? ''}` })}
-                </span>
-              </Button>
-            ) : updateResult?.hasUpdate && updateResult.status !== 'downloading' ? (
-              <Button variant="primary" size="sm" onClick={() => void handleDownloadUpdate()}>
-                <Download size={13} />
-                <span>
-                  {hasDownloadError
-                    ? t('about.retryDownloadUpdate', {
-                        version: updateResult.latestVersion ?? '',
-                        defaultValue: `Retry Download ${updateResult.latestVersion ?? ''}`,
-                      })
-                    : t('about.downloadUpdateNow', {
-                        version: updateResult.latestVersion ?? '',
-                        defaultValue: `Download ${updateResult.latestVersion ?? ''}`,
-                      })}
-                </span>
-              </Button>
-            ) : null}
-
-            {updateResult?.hasUpdate && updateResult.releaseUrl && (
-              <Button variant="secondary" size="sm" onClick={() => void openReleasePage()}>
-                <ExternalLink size={13} />
-                <span>{t('about.openRelease')}</span>
-              </Button>
-            )}
           </div>
         </div>
-
-        {updateResult?.hasUpdate && (
-          <div
-            className={`about-update-panel${updateResult.readyToInstall ? ' about-update-panel--ready' : ''}${hasDownloadError ? ' about-update-panel--error' : ''}${updateResult.dismissed ? ' about-update-panel--dismissed' : ''}`}
-          >
-            <div className="about-update-panel__row">
-              <span className="about-update-panel__status">
-                <span className="about-update-panel__dot" aria-hidden="true" />
-                {updateResult.status === 'downloading'
-                  ? t('about.downloadingDetail', {
-                      version: updateResult.latestVersion ?? '',
-                      progress: updateResult.progress ?? 0,
-                      defaultValue: `Downloading ${updateResult.latestVersion ?? ''} (${updateResult.progress ?? 0}%)`,
-                    })
-                  : updateResult.readyToInstall
-                    ? t('about.updateReadyHint', {
-                        version: updateResult.latestVersion ?? '',
-                        defaultValue: `Version ${updateResult.latestVersion ?? ''} verified and ready to install`,
-                      })
-                    : t('about.updateAvailable', { version: updateResult.latestVersion ?? '' })}
-              </span>
-              {updateResult.status === 'downloading' && (
-                <span className="about-update-panel__bytes">
-                  {`${formatUpdateMB(updateResult.downloadedBytes)} / ${formatUpdateMB(updateResult.assetSize)}`}
-                </span>
-              )}
-            </div>
-            {updateResult.status === 'downloading' && (
-              <div className="about-update-panel__bar" role="progressbar" aria-valuenow={updateResult.progress ?? 0} aria-valuemin={0} aria-valuemax={100}>
-                <div className="about-update-panel__bar-fill" style={{ width: `${Math.min(100, Math.max(2, updateResult.progress ?? 0))}%` }} />
-              </div>
-            )}
-            {hasDownloadError && (
-              <div className="about-update-panel__error" role="alert" data-testid="about-update-download-error">
-                <AlertCircle size={14} className="about-update-panel__error-icon" aria-hidden="true" />
-                <span>{downloadErrorMessage}</span>
-              </div>
-            )}
-            {updateResult.dismissed ? (
-              <div className="about-update-panel__footer">
-                {hasDownloadError && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    data-testid="about-retry-download-btn"
-                    onClick={() => void handleDownloadUpdate()}
-                  >
-                    <Download size={13} aria-hidden="true" />
-                    <span>{t('about.retryDownloadBtn', 'Retry Download')}</span>
-                  </Button>
-                )}
-                <span className="about-update-panel__dismissed-note">
-                  <BellOff size={13} aria-hidden="true" />
-                  <span>
-                    {t('about.versionDismissedHint' as never, 'Badge reminder dismissed for this version. Check for updates or download anytime to resume.')}
-                  </span>
-                </span>
-              </div>
-            ) : updateResult.status !== 'downloading' ? (
-              <div className="about-update-panel__footer">
-                {hasDownloadError && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    data-testid="about-retry-download-btn"
-                    onClick={() => void handleDownloadUpdate()}
-                  >
-                    <Download size={13} aria-hidden="true" />
-                    <span>{t('about.retryDownloadBtn', 'Retry Download')}</span>
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void handleDismissUpdate()}
-                  disabled={dismissingUpdate}
-                >
-                  <BellOff size={13} aria-hidden="true" />
-                  <span>{t('about.dismissVersion' as never, 'Dismiss this version')}</span>
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        )}
 
         <p className="about-desc">{t('about.description')}</p>
 
@@ -591,83 +281,6 @@ export const AboutPage: FC<AboutPageProps> = ({ onNavigate, onOpenChangelog }) =
           </details>
         </div>
       </SettingGroup>
-
-      {/* ── 官网透明双卡（功能边界与实机内存实测 × 公开实时统计与零隐私看板） ── */}
-      <div className="about-portal-shell">
-        <div className="about-portal-grid">
-          <section className="about-portal-card about-compare-card" aria-label={t('about.compareTitle')}>
-            <div className="about-portal-card__main">
-              <div className="about-portal-card__head">
-                <span className="about-portal-card__icon" aria-hidden="true">
-                  <BarChart3 size={17} strokeWidth={2.2} />
-                </span>
-                <h3 className="about-portal-card__title">{t('about.compareTitle')}</h3>
-              </div>
-              <p className="about-portal-card__desc">{t('about.compareDesc')}</p>
-              <div className="about-portal-card__pills">
-                <span className="about-portal-pill">{t('about.compareStatRam')}</span>
-                <span className="about-portal-pill">{t('about.compareStatIsolated')}</span>
-                <span className="about-portal-pill">{t('about.compareStatHonest')}</span>
-              </div>
-            </div>
-            <div className="about-portal-card__action">
-              <Button
-                variant="primary"
-                size="sm"
-                data-testid="about-open-compare"
-                onClick={() => void openCompareHub()}
-              >
-                <span>{t('about.compareOpenBtn')}</span>
-                <ExternalLink size={13} aria-hidden="true" />
-              </Button>
-            </div>
-          </section>
-
-          <section
-            className="about-portal-card about-stats-card"
-            aria-label={t('about.publicStatsTitle', 'Public Live Stats & Zero-Privacy Board')}
-          >
-            <div className="about-portal-card__main">
-              <div className="about-portal-card__head">
-                <span className="about-portal-card__icon" aria-hidden="true">
-                  <Activity size={17} strokeWidth={2.2} />
-                </span>
-                <h3 className="about-portal-card__title">
-                  {t('about.publicStatsTitle', 'Public Live Stats & Zero-Privacy Board')}
-                </h3>
-              </div>
-              <p className="about-portal-card__desc">
-                {t(
-                  'about.publicStatsDesc',
-                  'Live public breakdown of global versions, OS environments, and module adoption — aggregated strictly from 3 decoupled identifier-free requests, open-source and packet-verifiable.',
-                )}
-              </p>
-              <div className="about-portal-card__pills">
-                <span className="about-portal-pill">
-                  {t('about.publicStatsPillNoDeviceId', 'Zero Device IDs')}
-                </span>
-                <span className="about-portal-pill">
-                  {t('about.publicStatsPillNoIpLog', 'Zero IP Logs')}
-                </span>
-                <span className="about-portal-pill">
-                  {t('about.publicStatsPillAuditable', 'Packet-Auditable')}
-                </span>
-              </div>
-            </div>
-            <div className="about-portal-card__action">
-              <Button
-                variant="primary"
-                size="sm"
-                data-testid="about-open-public-stats"
-                onClick={() => void openPublicStats()}
-              >
-                <span>{t('about.publicStatsOpenBtn', 'View Public Stats')}</span>
-                <ExternalLink size={13} aria-hidden="true" />
-              </Button>
-            </div>
-          </section>
-        </div>
-      </div>
 
       {/* ── 可折叠技术栈与开源组件矩阵（默认收起，保持首屏清爽） ── */}
       <SettingGroup title={t('about.techStack')} icon={<Layers size={20} strokeWidth={2.5} />}>

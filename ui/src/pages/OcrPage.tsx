@@ -33,6 +33,7 @@ import {
 } from '../config/settingsSearchIndex';
 import { bridgeRequest } from '../hooks/useBridge';
 import { localizeHotkeyConflictMessage } from '../utils/hotkeyConflictI18n';
+import { IS_OFFLINE_BUILD } from '../utils/offlineBuild';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import {
@@ -1199,7 +1200,7 @@ export const OcrPage: FC = () => {
                           <X size={15} strokeWidth={2.2} aria-hidden="true" />
                           <span>{t('ocr.cancelDownload')}</span>
                         </Button>
-                      ) : !modelStatus.installed || modelStatus.upgradeAvailable ? (
+                      ) : !IS_OFFLINE_BUILD && (!modelStatus.installed || modelStatus.upgradeAvailable) ? (
                         <Button
                           variant="primary"
                           size="sm"
@@ -1289,7 +1290,7 @@ export const OcrPage: FC = () => {
                           <Trash2 size={15} strokeWidth={2.2} aria-hidden="true" />
                           <span>{t('ocr.deleteServerTier')}</span>
                         </Button>
-                      ) : (
+                      ) : IS_OFFLINE_BUILD ? null : (
                         <Button
                           variant={settings.modelTier === 'server' ? 'primary' : 'secondary'}
                           size="sm"
@@ -1379,7 +1380,7 @@ export const OcrPage: FC = () => {
                           <Trash2 size={15} strokeWidth={2.2} aria-hidden="true" />
                           <span>{t('ocr.inpaintDeleteModel')}</span>
                         </Button>
-                      ) : (
+                      ) : IS_OFFLINE_BUILD ? null : (
                         <Button
                           variant="secondary"
                           size="sm"
@@ -1457,7 +1458,7 @@ export const OcrPage: FC = () => {
                           <X size={15} strokeWidth={2.2} aria-hidden="true" />
                           <span>{t('ocr.cancelDownload')}</span>
                         </Button>
-                      ) : installedScriptPackCount < scriptPacksList.length ? (
+                      ) : !IS_OFFLINE_BUILD && installedScriptPackCount < scriptPacksList.length ? (
                         <Button
                           variant="secondary"
                           size="sm"
@@ -1537,7 +1538,7 @@ export const OcrPage: FC = () => {
                                   <Trash2 size={14} strokeWidth={2.2} aria-hidden="true" />
                                 </Button>
                               </>
-                            ) : (
+                            ) : IS_OFFLINE_BUILD ? null : (
                               <Button
                                 variant={settings.scriptMode === meta.id ? 'primary' : 'secondary'}
                                 size="sm"
