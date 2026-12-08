@@ -4,6 +4,7 @@
 #include "core/logger/Logger.h"
 #include "core/stats/StatsManager.h"
 #include "core/utils/UiThreadJoin.h"
+#include "core/utils/HypervisorDetect.h"
 #include <cmath>
 
 namespace tools3000::core {
@@ -270,8 +271,19 @@ LRESULT CALLBACK MouseHook::lowLevelMouseProc(int nCode, WPARAM wParam, LPARAM l
     //     手势、统计采集、键盘热键等全局性失效。
     //   - AutoHotkey / macro recorder 等注入工具的输入也照常进入管线；自身补发事件靠 dwExtraInfo 排除。
     constexpr ULONG_PTR SELF_REINJECT_EXTRA_INFO = 0x54334B52; // "T3KR"
-    if ((data->flags & LLMHF_INJECTED) && data->dwExtraInfo == SELF_REINJECT_EXTRA_INFO) {
-        return CallNextHookEx(h, nCode, wParam, lParam);
+    if (data->flags & LLMHF_INJECTED) {
+        if (data->dwExtraInfo == SELF_REINJECT_EXTRA_INFO) {
+            return CallNextHookEx(h, nCode, wParam, lParam);
+        }
+        // 物理机保持原有严格过滤；虚拟机内放行 VMware/VirtualBox/Hyper-V 增强工具
+        // 通过 SendInput 桥接的鼠标输入，否则 guest 内鼠标手势会整体失效。
+        // TOOLS3000_ALLOW_INJECTED_MOUSE=1 仍可显式放行（调试/自动化场景）。
+        static const bool s_allowInjected = []() {
+            return GetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_MOUSE", nullptr, 0) > 0;
+        }();
+        if (!utils::isHypervisorPresent() && !s_allowInjected) {
+            return CallNextHookEx(h, nCode, wParam, lParam);
+        }
     }
 
     // 统计采集必须先于「暂停 / 全屏让位」判定与上层拦截器：鼠标点击数与移动距离属于核心统计，
