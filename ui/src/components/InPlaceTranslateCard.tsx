@@ -128,14 +128,8 @@ function isLocalOllamaUrl(url: string): boolean {
   return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(url.trim());
 }
 
-// 离线构建默认端点：仅允许本机回环 Ollama（与 C++ 侧 kEffectiveDefault* 对齐）
-const OFFLINE_DEFAULT_OPENAI_BASE_URL = 'http://127.0.0.1:11434/v1';
-const OFFLINE_DEFAULT_OPENAI_MODEL = 'qwen2.5:7b';
-
-// 离线构建下仅保留本地回环的 OpenAI 兼容预设（即 Ollama），剔除所有公网预设
-const VISIBLE_CUSTOM_PRESETS: readonly CustomPreset[] = IS_OFFLINE_BUILD
-  ? CUSTOM_PRESETS.filter((p) => p.kind === 'openai' && isLocalOllamaUrl(p.baseUrl))
-  : CUSTOM_PRESETS;
+// 定制版保留全部 BYOK 预设：OpenAI / DeepSeek / Gemini / DeepL / 本机 Ollama。
+// 仅隐藏免 Key 的「免费 AI / 双引擎」公共通道。
 
 function deriveChannelMode(provider: TranslateSettingsPayload['provider'], baseUrl: string): TranslateChannelMode {
   if (provider === 'free_auto') return 'free_dual';
@@ -150,12 +144,8 @@ export const InPlaceTranslateCard: FC = () => {
 
   const [uiMode, setUiMode] = useState<TranslateChannelMode>(IS_OFFLINE_BUILD ? 'custom' : 'free_ai');
   const [customSubProvider, setCustomSubProvider] = useState<'openai' | 'deepl'>('openai');
-  const [openaiBaseUrlDraft, setOpenaiBaseUrlDraft] = useState(
-    IS_OFFLINE_BUILD ? OFFLINE_DEFAULT_OPENAI_BASE_URL : DEFAULT_TRANSLATE_SETTINGS.openaiBaseUrl,
-  );
-  const [openaiModelDraft, setOpenaiModelDraft] = useState(
-    IS_OFFLINE_BUILD ? OFFLINE_DEFAULT_OPENAI_MODEL : DEFAULT_TRANSLATE_SETTINGS.openaiModel,
-  );
+  const [openaiBaseUrlDraft, setOpenaiBaseUrlDraft] = useState(DEFAULT_TRANSLATE_SETTINGS.openaiBaseUrl);
+  const [openaiModelDraft, setOpenaiModelDraft] = useState(DEFAULT_TRANSLATE_SETTINGS.openaiModel);
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('');
   const [deeplEndpointDraft, setDeeplEndpointDraft] = useState('');
   const [deeplKeyDraft, setDeeplKeyDraft] = useState('');
@@ -177,12 +167,15 @@ export const InPlaceTranslateCard: FC = () => {
           ? data.capturePresentation
           : 'ephemeral',
     };
-    // 离线构建：强制通道为本地回环 OpenAI 兼容，忽略任何已存储的在线通道配置
+    // 定制版：免费公共通道已关闭，历史 free_auto / Bilibili 公共端点配置迁移到自有 API；
+    // 用户已配置的 OpenAI / DeepSeek / Gemini / DeepL / Ollama 端点原样保留。
     if (IS_OFFLINE_BUILD) {
-      merged.provider = 'openai';
-      if (!isLocalOllamaUrl(merged.openaiBaseUrl)) {
-        merged.openaiBaseUrl = OFFLINE_DEFAULT_OPENAI_BASE_URL;
-        merged.openaiModel = OFFLINE_DEFAULT_OPENAI_MODEL;
+      if (merged.provider === 'free_auto') {
+        merged.provider = 'openai';
+      }
+      if (isBilibiliIndexUrl(merged.openaiBaseUrl)) {
+        merged.openaiBaseUrl = 'http://127.0.0.1:11434/v1';
+        merged.openaiModel = 'qwen2.5:7b';
       }
     }
     setSettings(merged);
@@ -260,13 +253,8 @@ export const InPlaceTranslateCard: FC = () => {
     } else {
       setCustomSubProvider('openai');
       if (isBilibiliIndexUrl(openaiBaseUrlDraft) || !openaiBaseUrlDraft.trim()) {
-        if (IS_OFFLINE_BUILD) {
-          setOpenaiBaseUrlDraft(OFFLINE_DEFAULT_OPENAI_BASE_URL);
-          setOpenaiModelDraft(OFFLINE_DEFAULT_OPENAI_MODEL);
-        } else {
-          setOpenaiBaseUrlDraft('https://api.openai.com/v1');
-          setOpenaiModelDraft('gpt-4o-mini');
-        }
+        setOpenaiBaseUrlDraft('https://api.openai.com/v1');
+        setOpenaiModelDraft('gpt-4o-mini');
       }
     }
   };
@@ -609,7 +597,7 @@ export const InPlaceTranslateCard: FC = () => {
             {uiMode === 'custom' && (
               <div className="translate-card__custom-panel">
                 <div className="translate-card__presets">
-                  {VISIBLE_CUSTOM_PRESETS.map((preset) => {
+                  {CUSTOM_PRESETS.map((preset) => {
                     const isActive =
                       preset.kind === 'deepl'
                         ? customSubProvider === 'deepl'
@@ -628,7 +616,7 @@ export const InPlaceTranslateCard: FC = () => {
                   })}
                 </div>
 
-                {(customSubProvider === 'openai' || IS_OFFLINE_BUILD) ? (
+                {customSubProvider === 'openai' ? (
                   <div className="translate-card__fields-grid">
                     <div className="translate-card__field">
                       <label htmlFor="translate-openai-base-url" className="translate-card__field-label">
