@@ -1542,6 +1542,12 @@ TranslationSettings TranslationService::loadSettings() const {
         s.provider != TranslationConstants::kProviderDeepL) {
         s.provider = TranslationConstants::kDefaultProvider;
     }
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 免费双源通道已关闭：老配置中的 free_auto 迁移到自有 API 通道。
+    if (s.provider == TranslationConstants::kProviderAutoFree) {
+        s.provider = TranslationConstants::kProviderOpenAiCompatible;
+    }
+#endif
     s.freePrimary = cfg.get<std::string>("/translate/freePrimary", TranslationConstants::kFreePrimaryEdge);
     if (s.freePrimary != TranslationConstants::kFreePrimaryEdge &&
         s.freePrimary != TranslationConstants::kFreePrimaryGoogle) {
@@ -1565,6 +1571,14 @@ TranslationSettings TranslationService::loadSettings() const {
 #endif
     s.openaiModel = cfg.get<std::string>("/translate/openaiModel", fallbackModel);
     if (trimAscii(s.openaiModel).empty()) s.openaiModel = fallbackModel;
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 免 Key 的 Bilibili 公共 AI 端点同样属于关闭的公共免费通道；
+    // 老配置命中时迁移到本机 Ollama 预设，用户仍可自行改为 OpenAI / DeepSeek / Gemini。
+    if (isKeylessPublicOpenAiUrl(s.openaiBaseUrl)) {
+        s.openaiBaseUrl = TranslationConstants::kEffectiveDefaultOpenAiBaseUrl;
+        s.openaiModel = TranslationConstants::kEffectiveDefaultOpenAiModel;
+    }
+#endif
 
     s.deeplBaseUrl = cfg.get<std::string>("/translate/deeplBaseUrl", "");
     s.deeplApiKey = unprotectSecretFromStorage(cfg.get<std::string>("/translate/deeplApiKey", ""));
@@ -1779,34 +1793,16 @@ TranslationBatchResult TranslationService::translateBatchWithSettings(
     const TranslationProviderKind kind = parseProviderKind(settings.provider);
 
 #ifdef TOOLS3000_OFFLINE_BUILD
-    // 离线构建硬守卫：在任何网络请求发出之前拦截。
-    // 仅允许本机回环（127.0.0.1 / localhost / ::1）的 OpenAI 兼容端点（如本机 Ollama）；
-    // 屏蔽 Edge / Google 免费通道、DeepL，以及任何公网 OpenAI 兼容端点。
-    {
-        bool blocked = false;
-        const char* blockReason = "";
-        if (kind == TranslationProviderKind::AutoFree) {
-            blocked = true;
-            blockReason = "离线构建已禁用 Edge / Google 在线翻译，请配置本机 Ollama (127.0.0.1)";
-        } else if (kind == TranslationProviderKind::DeepL) {
-            blocked = true;
-            blockReason = "离线构建已禁用 DeepL 在线翻译，请配置本机 Ollama (127.0.0.1)";
-        } else if (kind == TranslationProviderKind::OpenAiCompatible) {
-            if (!TranslationService::isLoopbackHttpUrl(settings.openaiBaseUrl)) {
-                blocked = true;
-                blockReason =
-                    "离线构建仅允许本机回环地址 (127.0.0.1 / localhost / ::1) 作为翻译端点";
-            }
-        } else {
-            blocked = true;
-            blockReason = "离线构建不支持该在线翻译提供方";
-        }
-        if (blocked) {
-            TranslationBatchResult blockedRes{};
-            blockedRes.errorCode = "offline_mode";
-            blockedRes.errorDetail = blockReason;
-            return stampElapsed(std::move(blockedRes));
-        }
+    // 定制版策略：保留用户自有的 BYOK 翻译通道（OpenAI / DeepSeek / Gemini / DeepL /
+    // 本地 Ollama 及任意 OpenAI 兼容端点），仅屏蔽免 Key 的 Edge / Google 公共免费通道，
+    // 避免匿名公共请求与统计；API Key 仍由用户自行配置并经 DPAPI 加密存储。
+    if (kind == TranslationProviderKind::AutoFree) {
+        TranslationBatchResult blockedRes{};
+        blockedRes.errorCode = "offline_mode";
+        blockedRes.errorDetail =
+            "此版本已禁用 Edge / Google 公共免费翻译，请使用 OpenAI / DeepSeek / Gemini / DeepL "
+            "或本机 Ollama（自有 API / 本地模型）";
+        return stampElapsed(std::move(blockedRes));
     }
 #endif
 
@@ -2463,7 +2459,9 @@ bool TranslationService::normalizeOpenAiChatUrl(std::string_view baseUrl, std::s
     }
     if (endsWithNoCase(url, "/chat/completions")) {
         outFullUrl = url;
-    } else if (endsWithNoCase(url, "/v1")) {
+    } else if (endsWithNoCase(url, "/v1") || endsWithNoCase(url, "/openai")) {
+        // OpenAI 标准端点以 /v1 结尾；Gemini 的 OpenAI 兼容端点为
+        // https://generativelanguage.googleapis.com/v1beta/openai，同样直接追加 /chat/completions。
         outFullUrl = url + "/chat/completions";
     } else {
         outFullUrl = url + "/v1/chat/completions";
