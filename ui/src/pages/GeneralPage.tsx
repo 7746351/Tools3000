@@ -516,21 +516,6 @@ export const GeneralPage: FC<GeneralPageProps> = ({ onNavigate, onOpenOnboarding
     }
   };
 
-  const refreshAllAfterRestore = useCallback(async () => {
-    try {
-      const res = await bridgeRequest<GeneralSettings>('general.getSettings');
-      setSettings(prev => ({ ...prev, ...res }));
-      if (isAccentColor(res.accentColor)) {
-        setAccent(res.accentColor);
-      }
-      applyLanguagePreference(res.language, res.rawSystemLanguage || res.systemLanguage);
-      applyLocalAppearance({ theme: res.theme, accentColor: res.accentColor });
-      void persistAppearanceToBackend({ theme: res.theme, accentColor: res.accentColor });
-      void refreshGlobalExcludedApps();
-    } catch {
-      // 忽略静默刷新异常
-    }
-  }, [applyLanguagePreference, refreshGlobalExcludedApps]);
   const normalizedSelectedLanguage = normalizeLanguagePreference(settings.language);
 
   const languageSelectOptions = useMemo<SelectOption[]>(() => {
