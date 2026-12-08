@@ -8,6 +8,7 @@
 #include "core/hotkey/MouseHook.h"
 #include "core/logger/Logger.h"
 #include "core/utils/DpiUtils.h"
+#include "core/utils/HypervisorDetect.h"
 
 namespace tools3000::gesture {
 
@@ -237,10 +238,17 @@ ScreenEdgeZone MouseHook::getActiveScreenEdgeZone(POINT pt, MouseEventType type)
 bool MouseHook::handleRawMouseEvent(int nCode, WPARAM wParam, const MSLLHOOKSTRUCT& data) {
     if (nCode < 0) return false;
     // 仅过滤手势引擎自身补发的 SendInput 脉冲（dwExtraInfo = 0x54334B52 / "T3KR"），切断自环递归死锁。
-    // 其它 LLMHF_INJECTED 事件（VMware/VirtualBox/Hyper-V 增强工具的 guest 桥接、AutoHotkey 等）
-    // 一律放行，否则虚拟机环境下鼠标手势会整体失效。
-    if ((data.flags & LLMHF_INJECTED) && data.dwExtraInfo == kSelfReinjectMouseExtraInfo) {
-        return false;
+    // 物理机保持原有严格过滤；虚拟机内放行增强工具桥接的注入鼠标事件，否则 VM 中手势整体失效。
+    if (data.flags & LLMHF_INJECTED) {
+        if (data.dwExtraInfo == kSelfReinjectMouseExtraInfo) {
+            return false;
+        }
+        static const bool s_allowInjected = []() {
+            return GetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_MOUSE", nullptr, 0) > 0;
+        }();
+        if (!tools3000::core::utils::isHypervisorPresent() && !s_allowInjected) {
+            return false;
+        }
     }
 
     // 实时同步物理/触控板按键真实按下掩码（不受 cancelTracking/resetTriggerState 重置影响），

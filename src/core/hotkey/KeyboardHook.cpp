@@ -8,6 +8,7 @@
 #include "core/stats/StatsManager.h"
 #include "core/config/ConfigManager.h"
 #include "core/utils/UiThreadJoin.h"
+#include "core/utils/HypervisorDetect.h"
 #include <vector>
 #include <string>
 #include <format>
@@ -27,6 +28,27 @@ constexpr uint8_t kPhysBitLWin   = KeyboardHook::kPhysBitLWin;
 constexpr uint8_t kPhysBitRWin   = KeyboardHook::kPhysBitRWin;
 constexpr ULONG_PTR kInternalRemapperInjectedTag = 0x54334B52u;
 constexpr ULONG_PTR kInternalPasteQueueInjectedTag = 0x54335051u;
+constexpr ULONG_PTR kInternalSyntheticFgUnlockTag = 0x54334647u; // "T3FG" window_kit 前台破锁脉冲
+constexpr ULONG_PTR kInternalMenuMaskInjectedTag = 0x54334D53u;  // "T3MS" 开始菜单/Alt 菜单抑制脉冲
+
+/// 是否忽略该注入键盘事件（自身补发的事件、或物理机上的外部注入）。
+/// 虚拟机内放行 VMware Tools / Guest Additions / Hyper-V Integration Services 通过
+/// SendInput 桥接的键盘输入，否则 guest 内全局热键与按键统计会整体失效。
+bool isIgnoredInjectedKeyboardEvent(const KBDLLHOOKSTRUCT& data) noexcept {
+    if ((data.flags & LLKHF_INJECTED) == 0) {
+        return false;
+    }
+    if (data.dwExtraInfo == kInternalRemapperInjectedTag ||
+        data.dwExtraInfo == kInternalPasteQueueInjectedTag ||
+        data.dwExtraInfo == kInternalSyntheticFgUnlockTag ||
+        data.dwExtraInfo == kInternalMenuMaskInjectedTag) {
+        return true;
+    }
+    static const bool s_allowInjected = []() {
+        return GetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", nullptr, 0) > 0;
+    }();
+    return !tools3000::core::utils::isHypervisorPresent() && !s_allowInjected;
+}
 constexpr uint64_t kSoftReleaseWindowMs = 30000;
 constexpr uint64_t kNativeCaptureConsumedKeyUpTtlMs = 2000;
 constexpr uint64_t kHookSlowCallbackWarnMs = 50;
@@ -196,6 +218,7 @@ void KeyboardHook::suppressWinStartMenu() noexcept {
     maskInput.type = INPUT_KEYBOARD;
     maskInput.ki.wVk = 0xE8;
     maskInput.ki.dwFlags = KEYEVENTF_KEYUP;
+    maskInput.ki.dwExtraInfo = kInternalMenuMaskInjectedTag;
     SendInput(1, &maskInput, sizeof(INPUT));
 }
 
@@ -208,9 +231,11 @@ void KeyboardHook::suppressAltMenuActivation() noexcept {
     maskInputs[0].type = INPUT_KEYBOARD;
     maskInputs[0].ki.wVk = kVkNoName;
     maskInputs[0].ki.dwFlags = 0;
+    maskInputs[0].ki.dwExtraInfo = kInternalMenuMaskInjectedTag;
     maskInputs[1].type = INPUT_KEYBOARD;
     maskInputs[1].ki.wVk = kVkNoName;
     maskInputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    maskInputs[1].ki.dwExtraInfo = kInternalMenuMaskInjectedTag;
     SendInput(2, maskInputs, sizeof(INPUT));
 }
 
@@ -890,6 +915,9 @@ void KeyboardHook::setDirectTypeInterceptor(std::function<bool(const KBDLLHOOKST
 
 LRESULT CALLBACK KeyboardHook::lowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
     auto& self = KeyboardHook::instance();
+    // 受控自动化测试开关（生产环境默认关闭）：仅在显式开启时把测试注入的修饰键位掩码并入判定。
+    static const bool s_allowInjectedKeyboard =
+        (GetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", nullptr, 0) > 0);
     const uint64_t entryTickMs = GetTickCount64();
     // 纯原子无锁刷新最后回调时间戳（~1ns），供 WM_HOTKEY 等外部触发检测 WH_KEYBOARD_LL 是否被内核静默摘除
     self.m_lastHookEventTickMs.store(entryTickMs, std::memory_order_release);
@@ -932,9 +960,7 @@ LRESULT CALLBACK KeyboardHook::lowLevelKeyboardProc(int nCode, WPARAM wParam, LP
         self.m_hasNativeCaptureConsumedVks.load(std::memory_order_acquire) &&
         !self.m_nativeCaptureActive.load(std::memory_order_acquire)) {
         auto* data = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
-        static const bool s_allowInjectedResidual =
-            (GetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", nullptr, 0) > 0);
-        if (data && (!(data->flags & LLKHF_INJECTED) || s_allowInjectedResidual)) {
+        if (data && !isIgnoredInjectedKeyboardEvent(*data)) {
             const uint64_t nowMs = GetTickCount64();
             bool consumed = false;
             {
@@ -976,9 +1002,7 @@ LRESULT CALLBACK KeyboardHook::lowLevelKeyboardProc(int nCode, WPARAM wParam, LP
         } capGuard{self.m_activeHookCalls};
 
         auto* data = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
-        static const bool s_allowInjectedCapture =
-            (GetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", nullptr, 0) > 0);
-        if (data && (!(data->flags & LLKHF_INJECTED) || s_allowInjectedCapture)) {
+        if (data && !isIgnoredInjectedKeyboardEvent(*data)) {
             const DWORD vk = data->vkCode;
             const bool isKeyDown = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
             const bool isKeyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
@@ -1000,7 +1024,7 @@ LRESULT CALLBACK KeyboardHook::lowLevelKeyboardProc(int nCode, WPARAM wParam, LP
                 }
             };
 
-            const uint8_t testMods = s_allowInjectedCapture
+            const uint8_t testMods = s_allowInjectedKeyboard
                 ? self.m_testModifierMask.load(std::memory_order_relaxed)
                 : 0;
             const bool hasCtrl  = ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) || ((testMods & 0x01) != 0);
@@ -1086,11 +1110,11 @@ LRESULT CALLBACK KeyboardHook::lowLevelKeyboardProc(int nCode, WPARAM wParam, LP
                             self.m_nativeCaptureConsumedVks[vk] = GetTickCount64();
                             self.m_hasNativeCaptureConsumedVks.store(true, std::memory_order_release);
                         }
-                        if (hasWin && (data->flags & LLKHF_INJECTED) == 0 &&
+                        if (hasWin && !isIgnoredInjectedKeyboardEvent(*data) &&
                             self.m_nativeCapturePendingSoloWinVk.load(std::memory_order_acquire) == 0) {
                             suppressWinStartMenu();
                         }
-                        if (hasAlt && !hasWin && (data->flags & LLKHF_INJECTED) == 0) {
+                        if (hasAlt && !hasWin && !isIgnoredInjectedKeyboardEvent(*data)) {
                             suppressAltMenuActivation();
                         }
                         dispatchCapturedCombo(captured.toString());
@@ -1115,11 +1139,9 @@ LRESULT CALLBACK KeyboardHook::lowLevelKeyboardProc(int nCode, WPARAM wParam, LP
         try {
             auto* data = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
 
-            // 忽略外部模拟注入按键，仅在当前进程显式开启受控测试环境变量时放行，
-            // 杜绝后台正式版进程被自动化 E2E 测试脚本误触发或抢占拦截。
-            static const bool s_allowInjectedKeyboard =
-                (GetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", nullptr, 0) > 0);
-            if (data && (!(data->flags & LLKHF_INJECTED) || s_allowInjectedKeyboard)) {
+            // 自身补发脉冲一律忽略；物理机上的第三方注入保持原有严格过滤，
+            // 虚拟机内放行增强工具桥接的键盘事件。
+            if (data && !isIgnoredInjectedKeyboardEvent(*data)) {
                 // 统一维护欧洲键盘布局 AltGr 合成 Left-Ctrl (scanCode 0x21D / 0x02xx) 与物理修饰键位图状态机，
                 // 消除 Keycast 插件在主线程重复安装第二条 WH_KEYBOARD_LL 的系统钩子开销，并支撑粘贴队列按住 Alt 连敲 Q 无缝连射。
                 {
@@ -1315,10 +1337,10 @@ LRESULT CALLBACK KeyboardHook::lowLevelKeyboardProc(int nCode, WPARAM wParam, LP
                                         self.m_consumedContextVks.insert(ctxVk);
                                         self.m_hasConsumedContextVk.store(true, std::memory_order_release);
                                     }
-                                    if (ctxWin && (data->flags & LLKHF_INJECTED) == 0) {
+                                    if (ctxWin && !isIgnoredInjectedKeyboardEvent(*data)) {
                                         suppressWinStartMenu();
                                     }
-                                    if (ctxAlt && (data->flags & LLKHF_INJECTED) == 0) {
+                                    if (ctxAlt && !isIgnoredInjectedKeyboardEvent(*data)) {
                                         suppressAltMenuActivation();
                                     }
                                     return 1;
@@ -1382,7 +1404,7 @@ LRESULT CALLBACK KeyboardHook::lowLevelKeyboardProc(int nCode, WPARAM wParam, LP
                             }
                             if (cbToFire) {
                                 if (triggeredMod == DoubleTapModifier::Alt &&
-                                    (data->flags & LLKHF_INJECTED) == 0) {
+                                    !isIgnoredInjectedKeyboardEvent(*data)) {
                                     suppressAltMenuActivation();
                                 }
                                 LOG_DEBUG("[HotkeyDoubleTap] Triggered hook double-tap hotkey: name={}", matchedName);
@@ -1509,10 +1531,10 @@ LRESULT CALLBACK KeyboardHook::lowLevelKeyboardProc(int nCode, WPARAM wParam, LP
                                         self.m_softReleasedTickMs.store(nowTick, std::memory_order_release);
                                     }
                                     LOG_DEBUG("底层键盘钩子快捷键触发: name={}", matchedName);
-                                    if (hasWin && (data->flags & LLKHF_INJECTED) == 0) {
+                                    if (hasWin && !isIgnoredInjectedKeyboardEvent(*data)) {
                                         suppressWinStartMenu();
                                     }
-                                    if (hasAlt && (logicalMask & kModMaskAlt) != 0 && (data->flags & LLKHF_INJECTED) == 0) {
+                                    if (hasAlt && (logicalMask & kModMaskAlt) != 0 && !isIgnoredInjectedKeyboardEvent(*data)) {
                                         suppressAltMenuActivation();
                                     }
                                     // 若开启了按键回显 (Keycast)，在消费钩子热键的同时准确回显完整组合键（如连续 Alt+Q）
