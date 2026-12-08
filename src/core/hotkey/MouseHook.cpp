@@ -263,17 +263,15 @@ LRESULT CALLBACK MouseHook::lowLevelMouseProc(int nCode, WPARAM wParam, LPARAM l
         return CallNextHookEx(h, nCode, wParam, lParam);
     }
 
-    // 严格过滤软件模拟注入脉冲 (SendInput / LLMHF_INJECTED)，彻底切断事件回路与钩子死锁；
-    // 仅在当前进程显式开启 TOOLS3000_ALLOW_INJECTED_MOUSE 测试环境变量时放行（仍排除自身补发脉冲），
-    // 杜绝后台常驻正式版实例与自动化 E2E 沙箱进程争抢钩子或误触发桌面手势。
-    if (data->flags & LLMHF_INJECTED) {
-        static const bool s_allowInjected = []() {
-            return GetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_MOUSE", nullptr, 0) > 0;
-        }();
-        constexpr ULONG_PTR SELF_REINJECT_EXTRA_INFO = 0x54334B52; // "T3KR"
-        if (!s_allowInjected || data->dwExtraInfo == SELF_REINJECT_EXTRA_INFO) {
-            return CallNextHookEx(h, nCode, wParam, lParam);
-        }
+    // 仅过滤自身补发的 SendInput 事件（0x54334B52 / "T3KR"），彻底切断手势引擎补发 DOWN/UP 脉冲触发
+    // 低级钩子后再次 SendInput 的自环递归死锁。其它带 LLMHF_INJECTED 的事件一律放行：
+    //   - VMware Tools / VirtualBox Guest Additions / Hyper-V Integration Services 在 guest 里用 SendInput 桥接
+    //     主机鼠标输入，USER32 对所有 SendInput 自动打上 LLMHF_INJECTED —— 一刀切过滤会让 VM 环境下鼠标
+    //     手势、统计采集、键盘热键等全局性失效。
+    //   - AutoHotkey / macro recorder 等注入工具的输入也照常进入管线；自身补发事件靠 dwExtraInfo 排除。
+    constexpr ULONG_PTR SELF_REINJECT_EXTRA_INFO = 0x54334B52; // "T3KR"
+    if ((data->flags & LLMHF_INJECTED) && data->dwExtraInfo == SELF_REINJECT_EXTRA_INFO) {
+        return CallNextHookEx(h, nCode, wParam, lParam);
     }
 
     // 统计采集必须先于「暂停 / 全屏让位」判定与上层拦截器：鼠标点击数与移动距离属于核心统计，
