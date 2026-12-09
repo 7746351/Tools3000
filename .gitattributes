@@ -1,0 +1,5 @@
+# lw.PPOCR.C 模型包内的文本资源由 manifest/SHA256SUMS 固定原始字节，禁止 checkout 时转换换行符
+third_party/lw_ppocr/models/ppocrv6-small-lw/*.lwm binary
+third_party/lw_ppocr/models/ppocrv6-small-lw/*.txt -text
+third_party/lw_ppocr/models/ppocrv6-small-lw/*.json -text
+third_party/lw_ppocr/models/ppocrv6-small-lw/SHA256SUMS -text
