@@ -7,6 +7,7 @@
 
 #include "ocr/OcrEngine.h"
 #include "ocr/DeepOcrEngine.h"
+#include "ocr/LwPpocrEngine.h"
 #include "core/config/ConfigManager.h"
 #include "core/i18n/UiI18n.h"
 #include "core/logger/Logger.h"
@@ -2849,18 +2850,26 @@ std::vector<OcrResult> OcrEngine::extractText(const cv::Mat& image, const std::s
     }
 
     const bool deepInstalled = DeepOcrEngine::instance().isModelInstalled();
+    const bool lwPreferred = LwPpocrEngine::instance().shouldUse(deepInstalled);
+    const bool effectiveDeep = deepInstalled || lwPreferred;
     const bool allowDeepOcr = (enginePref == "auto" || enginePref == "ppocr" || enginePref == "ppocr_v4" || enginePref == "deep");
     std::string langPref = "auto";
     try {
         langPref = tools3000::core::ConfigManager::instance().get<std::string>("/ocr/language", "auto");
     } catch (...) {
     }
-    const std::string tierTag = deepInstalled ? DeepOcrEngine::instance().effectiveModelTier() : "none";
-    const std::string scriptTag = deepInstalled
-        ? ((scriptModeOverride.empty() ? DeepOcrEngine::instance().configuredScriptMode() : scriptModeOverride) + "@" +
-           DeepOcrEngine::instance().installedScriptPacksSignature())
+    const std::string tierTag = effectiveDeep
+        ? (lwPreferred ? LwPpocrEngine::instance().activeTierName() : DeepOcrEngine::instance().effectiveModelTier())
         : "none";
-    const std::string routeTag = ((allowDeepOcr && deepInstalled) ? ("deep:" + tierTag + ":" + scriptTag + ":") : "win:") + enginePref + ":" + langPref;
+    const std::string scriptTag = effectiveDeep
+        ? (lwPreferred
+               ? "lw"
+               : ((scriptModeOverride.empty() ? DeepOcrEngine::instance().configuredScriptMode() : scriptModeOverride) + "@" +
+                  DeepOcrEngine::instance().installedScriptPacksSignature()))
+        : "none";
+    const std::string routeTag = ((allowDeepOcr && effectiveDeep)
+        ? ((lwPreferred ? "lw:" : "deep:") + tierTag + ":" + scriptTag + ":")
+        : "win:") + enginePref + ":" + langPref;
     const uint64_t cacheKey = computeImageOcrCacheKey(image, routeTag);
 
     const auto tStart = std::chrono::steady_clock::now();
@@ -2870,7 +2879,7 @@ std::vector<OcrResult> OcrEngine::extractText(const cv::Mat& image, const std::s
         return cached.lines;
     }
 
-    if (allowDeepOcr && deepInstalled) {
+    if (allowDeepOcr && effectiveDeep) {
         std::vector<OcrResult> deepResults;
         bool deepFailed = false;
         try {
@@ -2914,7 +2923,7 @@ std::vector<OcrResult> OcrEngine::extractText(const cv::Mat& image, const std::s
             storeRecentOcrCache(cacheKey, image.cols, image.rows, /*hasQrChecked=*/false, entry);
             return deepResults;
         }
-    } else if (allowDeepOcr && !deepInstalled) {
+    } else if (allowDeepOcr && !effectiveDeep) {
         LOG_INFO("OcrEngine: DeepOcr model not installed (enginePref={}, dir='{}'), routing to Windows OCR",
                  enginePref,
                  tools3000::core::WinUtils::pathToUtf8(DeepOcrEngine::instance().resolveModelDirectory()));
@@ -2951,19 +2960,26 @@ OcrPageExtraction OcrEngine::extractPage(const cv::Mat& image, const std::string
     }
 
     const bool deepInstalled = DeepOcrEngine::instance().isModelInstalled();
+    const bool lwPreferred = LwPpocrEngine::instance().shouldUse(deepInstalled);
     const bool preferDeep = (enginePref == "auto" || enginePref == "ppocr" || enginePref == "ppocr_v4" || enginePref == "deep") &&
-                            deepInstalled;
+                            (deepInstalled || lwPreferred);
     std::string langPref = "auto";
     try {
         langPref = tools3000::core::ConfigManager::instance().get<std::string>("/ocr/language", "auto");
     } catch (...) {
     }
-    const std::string tierTag = preferDeep ? DeepOcrEngine::instance().effectiveModelTier() : "none";
-    const std::string scriptTag = preferDeep
-        ? ((scriptModeOverride.empty() ? DeepOcrEngine::instance().configuredScriptMode() : scriptModeOverride) + "@" +
-           DeepOcrEngine::instance().installedScriptPacksSignature())
+    const std::string tierTag = preferDeep
+        ? (lwPreferred ? LwPpocrEngine::instance().activeTierName() : DeepOcrEngine::instance().effectiveModelTier())
         : "none";
-    const std::string routeTag = (preferDeep ? ("deep:" + tierTag + ":" + scriptTag + ":") : "win:") + enginePref + ":" + langPref;
+    const std::string scriptTag = preferDeep
+        ? (lwPreferred
+               ? "lw"
+               : ((scriptModeOverride.empty() ? DeepOcrEngine::instance().configuredScriptMode() : scriptModeOverride) + "@" +
+                  DeepOcrEngine::instance().installedScriptPacksSignature()))
+        : "none";
+    const std::string routeTag = (preferDeep
+        ? ((lwPreferred ? "lw:" : "deep:") + tierTag + ":" + scriptTag + ":")
+        : "win:") + enginePref + ":" + langPref;
     const uint64_t cacheKey = computeImageOcrCacheKey(image, routeTag);
 
     if (lookupRecentOcrCache(cacheKey, image.cols, image.rows, /*requireQr=*/true, page)) {

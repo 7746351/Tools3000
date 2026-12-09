@@ -25,6 +25,7 @@ src/clipboard/rust_clipboard/target/
 # 二进制目标与中间符号 (Binary Targets & Debug Symbols)
 *.exe
 *.dll
+!third_party/lw_ppocr/lw_ppocr_c.dll
 *.lib
 *.pdb
 *.ilk
