@@ -1018,6 +1018,27 @@ if (Test-Path "resources\locales") {
 }
 Write-Log "已通过白名单注入运行必需资源 (ico, png, scripts/, wallpapers/, sounds/, locales/)"
 
+# lw.PPOCR.C 纯 C 离线 OCR 运行时与随包 PP-OCRv6 Small 模型（仅离线构建注入）
+if ($OfflineBuild) {
+    $LwOcrRoot = Join-Path $ScriptDir "third_party\lw_ppocr"
+    $LwOcrDll = Join-Path $LwOcrRoot "lw_ppocr_c.dll"
+    $LwModelSrc = Join-Path $LwOcrRoot "models\ppocrv6-small-lw"
+    if (-not (Test-Path -LiteralPath $LwOcrDll)) {
+        throw "缺少 lw.PPOCR.C 运行时: $LwOcrDll"
+    }
+    Copy-Item -LiteralPath $LwOcrDll -Destination $StagingDir -Force
+    $LwModelDst = Join-Path $TargetResourcesDir "models\ppocrv6-small-lw"
+    New-Item -ItemType Directory -Path $LwModelDst -Force | Out-Null
+    foreach ($LwFile in @("det.lwm", "cls.lwm", "rec.lwm", "ppocr_keys.txt", "manifest.json", "SHA256SUMS")) {
+        $LwSrc = Join-Path $LwModelSrc $LwFile
+        if (-not (Test-Path -LiteralPath $LwSrc)) {
+            throw "缺少 lw.PPOCR.C 模型文件: $LwSrc"
+        }
+        Copy-Item -LiteralPath $LwSrc -Destination $LwModelDst -Force
+    }
+    Write-Log "已注入 lw.PPOCR.C 离线 OCR 运行时与 PP-OCRv6 Small 模型包"
+}
+
 if (Test-Path "ui/dist") {
     $UiDeployDir = Join-Path $StagingDir "ui"
     New-Item -ItemType Directory -Path $UiDeployDir | Out-Null

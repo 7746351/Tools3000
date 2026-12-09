@@ -23,6 +23,56 @@
       "sha256": "288dff1b0ff4d4ffe3cfa2758ec2173830555b81c7429982a91bb5a1048e8807",
       "license": "CC0-1.0",
       "licenseFile": "third_party/licenses/mmaruska-nice-camera-click-CC0-1.0.txt"
+    },
+    {
+      "name": "lw.PPOCR.C runtime",
+      "version": "1.2.2",
+      "path": "third_party/lw_ppocr/lw_ppocr_c.dll",
+      "sourcePath": "lw.PPOCR.C-1.2.2-windows-x64-msvc.zip",
+      "downloadLocation": "https://github.com/lxw112190/lw.PPOCR.C/releases/tag/v1.2.2",
+      "sha256": "a71d0b6a4a8ca19294771818c419366803e5db2dd3ed20705128a6af1525c6be",
+      "license": "MIT",
+      "licenseFile": "third_party/licenses/lw-PPOCR-C-1.2.2-MIT.txt"
+    },
+    {
+      "name": "PP-OCRv6 Small det LWM",
+      "version": "1.2.2",
+      "path": "third_party/lw_ppocr/models/ppocrv6-small-lw/det.lwm",
+      "sourcePath": "lw.PPOCR.C-1.2.2-ppocrv6-small-runtime.zip",
+      "downloadLocation": "https://github.com/lxw112190/lw.PPOCR.C/releases/tag/v1.2.2",
+      "sha256": "92a96c2c4f3316089b7486f8d2f809605f5a260ef71d1961106bb76a0537c9d0",
+      "license": "Apache-2.0",
+      "licenseFile": "third_party/licenses/lw-PPOCR-C-models-APACHE-2.0.txt"
+    },
+    {
+      "name": "PP-OCRv6 Small cls LWM",
+      "version": "1.2.2",
+      "path": "third_party/lw_ppocr/models/ppocrv6-small-lw/cls.lwm",
+      "sourcePath": "lw.PPOCR.C-1.2.2-ppocrv6-small-runtime.zip",
+      "downloadLocation": "https://github.com/lxw112190/lw.PPOCR.C/releases/tag/v1.2.2",
+      "sha256": "d426c23f4758c9f21c5cbd0550ea9b90f1e7c0dd0289e1541e9754dee2e6ed61",
+      "license": "Apache-2.0",
+      "licenseFile": "third_party/licenses/lw-PPOCR-C-models-APACHE-2.0.txt"
+    },
+    {
+      "name": "PP-OCRv6 Small rec LWM",
+      "version": "1.2.2",
+      "path": "third_party/lw_ppocr/models/ppocrv6-small-lw/rec.lwm",
+      "sourcePath": "lw.PPOCR.C-1.2.2-ppocrv6-small-runtime.zip",
+      "downloadLocation": "https://github.com/lxw112190/lw.PPOCR.C/releases/tag/v1.2.2",
+      "sha256": "e104c4b41b11b252f030b2f44b6bf859682086728960a1f444581e942a9c2ddd",
+      "license": "Apache-2.0",
+      "licenseFile": "third_party/licenses/lw-PPOCR-C-models-APACHE-2.0.txt"
+    },
+    {
+      "name": "PP-OCRv6 Small dictionary",
+      "version": "1.2.2",
+      "path": "third_party/lw_ppocr/models/ppocrv6-small-lw/ppocr_keys.txt",
+      "sourcePath": "lw.PPOCR.C-1.2.2-ppocrv6-small-runtime.zip",
+      "downloadLocation": "https://github.com/lxw112190/lw.PPOCR.C/releases/tag/v1.2.2",
+      "sha256": "118d0f0714ad2a37668c23d6541f2c3feb65b8214041265b567f7fd5b3365d8e",
+      "license": "Apache-2.0",
+      "licenseFile": "third_party/licenses/lw-PPOCR-C-models-APACHE-2.0.txt"
     }
   ]
 }

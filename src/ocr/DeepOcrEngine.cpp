@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 #include "ocr/DeepOcrEngineInternal.h"
+#include "ocr/LwPpocrEngine.h"
 #include "ocr/OcrWorkerClient.h"
 #include "core/logger/Logger.h"
 #include "core/utils/TraceId.h"
@@ -1647,14 +1648,36 @@ std::vector<OcrResult> DeepOcrEngine::extractText(const cv::Mat& image, const st
 
     bool installed = false;
     const std::filesystem::path modelDir = resolveModelDirectory(&installed);
+
+    cv::Mat bgr = ensureBgr3(image);
+    if (bgr.empty()) return {};
+
+    // lw.PPOCR.C 纯 C 运行时后端：默认仅在旧 DeepOCR 模型未安装时自动启用；
+    // 可通过 TOOLS3000_OCR_BACKEND=lw 强制启用。任何失败都安全回退旧引擎。
+    if (LwPpocrEngine::instance().shouldUse(installed)) {
+        std::vector<OcrResult> lwResults;
+        DeepOcrRunStats lwStats{};
+        if (LwPpocrEngine::instance().extractText(bgr, lwResults, lwStats)) {
+            m_activeBackendKind.store(4, std::memory_order_release);
+            {
+                std::lock_guard<std::mutex> statsLock(m_statsMutex);
+                m_lastRunStats = std::move(lwStats);
+            }
+            m_runSequence.fetch_add(1, std::memory_order_release);
+            return lwResults;
+        }
+        LOG_WARN("LwPpocr: backend failed, falling back to DeepOCR (installed={})", installed);
+        if (!installed) {
+            m_lastExtractFailed.store(true, std::memory_order_release);
+            return {};
+        }
+    }
+
     if (!installed) return {};
 
     const std::string effectiveScriptMode = scriptModeOverride.empty()
         ? configuredScriptMode()
         : normalizeScriptMode(scriptModeOverride);
-
-    cv::Mat bgr = ensureBgr3(image);
-    if (bgr.empty()) return {};
 
     // 生产宿主环境优先通过独立 OCR Worker 子进程 (--worker=ocr) 执行 DirectML GPU 推理：
     // 主进程 0 加载 DirectML/ONNX Runtime/显卡内核驱动，子进程采用两阶段智能热保活（60s 软修剪 + 15 分钟 OS 双归零退出）。
@@ -3792,6 +3815,7 @@ std::string DeepOcrEngine::lastActiveBackendName() const {
         case 1: return "winml_dml_gpu";
         case 2: return "winml_cpu";
         case 3: return "opencv_dnn_cpu";
+        case 4: return "lw_ppocr_c_cpu";
         default: return "none";
     }
 }

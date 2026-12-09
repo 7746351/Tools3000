@@ -442,6 +442,7 @@ set(OCR_OBJECT_SOURCES
     src/ocr/DeepOcrEngine.cpp
     src/ocr/DeepOcrEngineModel.cpp
     src/ocr/DeepOcrEnginePostprocess.cpp
+    src/ocr/LwPpocrEngine.cpp
     src/ocr/OcrWorkerClient.cpp
     src/ocr/OcrWorkerHost.cpp
     src/ocr/OcrTableReconstructor.cpp
@@ -449,7 +450,7 @@ set(OCR_OBJECT_SOURCES
     src/ocr/OcrResultWindowWorkbench.cpp
 )
 add_library(ocr_objects OBJECT ${OCR_OBJECT_SOURCES})
-target_include_directories(ocr_objects PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(ocr_objects PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/third_party/lw_ppocr/include)
 if(OpenCV_FOUND)
     target_include_directories(ocr_objects PUBLIC ${OpenCV_INCLUDE_DIRS})
 endif()
@@ -1069,11 +1070,12 @@ if(BUILD_TESTING)
         src/ocr/DeepOcrEngine.cpp
         src/ocr/DeepOcrEngineModel.cpp
         src/ocr/DeepOcrEnginePostprocess.cpp
+        src/ocr/LwPpocrEngine.cpp
         src/ocr/OcrWorkerClient.cpp
         src/ocr/OcrWorkerHost.cpp
         src/ocr/OcrTableReconstructor.cpp
     )
-    target_include_directories(Tools3000OcrBench PRIVATE ${CMAKE_SOURCE_DIR}/src ${OpenCV_INCLUDE_DIRS})
+    target_include_directories(Tools3000OcrBench PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/third_party/lw_ppocr/include ${OpenCV_INCLUDE_DIRS})
     target_link_libraries(Tools3000OcrBench PRIVATE Tools3000Core nlohmann_json::nlohmann_json
         opencv_core opencv_imgproc opencv_imgcodecs opencv_photo opencv_dnn opencv_objdetect
         ZXing::ZXing
