@@ -2402,7 +2402,7 @@ bool OcrEngine::hasWindowsOcrChineseLanguagePack() const noexcept {
 }
 
 bool OcrEngine::isAvailable() const {
-    if (DeepOcrEngine::instance().isModelInstalled()) {
+    if (DeepOcrEngine::instance().isModelInstalled() || LwPpocrEngine::instance().isRunnable()) {
         return true;
     }
     return ensureWindowsOcrProbed();

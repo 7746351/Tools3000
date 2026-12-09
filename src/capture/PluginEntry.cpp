@@ -41,6 +41,7 @@
 #include <opencv2/imgcodecs.hpp>
 #include "ocr/OcrEngine.h"
 #include "ocr/DeepOcrEngine.h"
+#include "ocr/LwPpocrEngine.h"
 #include "ocr/OcrResultWindow.h"
 #include <thread>
 #include <filesystem>
@@ -2567,6 +2568,8 @@ public:
 
         auto serializeModelStatus = []() -> nlohmann::json {
             const auto st = tools3000::ocr::DeepOcrEngine::instance().getModelStatus();
+            // 随包 lw.PPOCR.C 模型可用时，向 UI 报告为已安装，避免离线版弹出无法执行的下载引导
+            const bool lwInstalled = !st.installed && tools3000::ocr::LwPpocrEngine::instance().isRunnable();
             nlohmann::json packsJson = nlohmann::json::array();
             for (const auto& p : st.scriptPacks) {
                 packsJson.push_back({
@@ -2578,10 +2581,10 @@ public:
                 });
             }
             return {
-                {"installed", st.installed},
+                {"installed", st.installed || lwInstalled},
                 {"serverInstalled", st.serverInstalled},
-                {"engineGeneration", st.engineGeneration},
-                {"upgradeAvailable", st.upgradeAvailable},
+                {"engineGeneration", lwInstalled ? "lw-v6" : st.engineGeneration},
+                {"upgradeAvailable", lwInstalled ? false : st.upgradeAvailable},
                 {"downloading", st.downloading},
                 {"downloadingServer", st.downloadingServer},
                 {"downloadingScriptPack", st.downloadingScriptPack},
@@ -2594,11 +2597,11 @@ public:
                 {"mirrorIndex", st.mirrorIndex},
                 {"mirrorTotal", st.mirrorTotal},
                 {"phase", st.phase},
-                {"modelTier", st.modelTier},
-                {"activeModelTier", st.activeModelTier},
+                {"modelTier", lwInstalled ? "lw-small" : st.modelTier},
+                {"activeModelTier", lwInstalled ? "lw-small" : st.activeModelTier},
                 {"scriptMode", st.scriptMode},
                 {"scriptPacks", std::move(packsJson)},
-                {"state", st.state},
+                {"state", lwInstalled ? "installed" : st.state},
                 {"currentFile", st.currentFile},
                 {"modelDir", st.modelDir},
                 {"error", st.error}
@@ -2607,7 +2610,8 @@ public:
 
         mb.registerHandler("ocr.getStatus", [serializeModelStatus](const nlohmann::json&) -> nlohmann::json {
             const auto& ocr = tools3000::ocr::OcrEngine::instance();
-            const bool deepInstalled = tools3000::ocr::DeepOcrEngine::instance().isModelInstalled();
+            const bool deepInstalled = tools3000::ocr::DeepOcrEngine::instance().isModelInstalled() ||
+                                       tools3000::ocr::LwPpocrEngine::instance().isRunnable();
             const std::string engPref = tools3000::core::ConfigManager::instance().get<std::string>("/ocr/engine", "auto");
             const std::string effectiveEngine = ((engPref == "auto" || engPref == "ppocr_v4") && deepInstalled)
                 ? "ppocr_v4"
