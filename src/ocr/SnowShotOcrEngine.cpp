@@ -526,7 +526,7 @@ struct SnowShotOcrEngine::Impl {
         }
         const fs::path newMappingPath = tempDir /
             ("tools3000-snowshot-" + std::to_string(GetCurrentProcessId()) + "-" +
-             std::to_string(nextRequestId++) + ".bin");
+             std::to_string(GetTickCount64()) + "-" + std::to_string(nextRequestId++) + ".bin");
         HANDLE file = CreateFileW(newMappingPath.c_str(), GENERIC_READ | GENERIC_WRITE,
                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                   nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr);
