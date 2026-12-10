@@ -42,6 +42,7 @@
 #include "ocr/OcrEngine.h"
 #include "ocr/DeepOcrEngine.h"
 #include "ocr/LwPpocrEngine.h"
+#include "ocr/SnowShotOcrEngine.h"
 #include "ocr/OcrResultWindow.h"
 #include <thread>
 #include <filesystem>
@@ -2568,8 +2569,10 @@ public:
 
         auto serializeModelStatus = []() -> nlohmann::json {
             const auto st = tools3000::ocr::DeepOcrEngine::instance().getModelStatus();
-            // 随包 lw.PPOCR.C 模型可用时，向 UI 报告为已安装，避免离线版弹出无法执行的下载引导
-            const bool lwInstalled = !st.installed && tools3000::ocr::LwPpocrEngine::instance().isRunnable();
+            // 随包 SnowShot / lw.PPOCR.C 模型可用时，向 UI 报告为已安装，避免离线版弹出无法执行的下载引导
+            const bool snowInstalled = !st.installed && tools3000::ocr::SnowShotOcrEngine::instance().isRunnable();
+            const bool lwInstalled = !st.installed && !snowInstalled && tools3000::ocr::LwPpocrEngine::instance().isRunnable();
+            const bool bundledInstalled = snowInstalled || lwInstalled;
             nlohmann::json packsJson = nlohmann::json::array();
             for (const auto& p : st.scriptPacks) {
                 packsJson.push_back({
@@ -2581,10 +2584,10 @@ public:
                 });
             }
             return {
-                {"installed", st.installed || lwInstalled},
+                {"installed", st.installed || bundledInstalled},
                 {"serverInstalled", st.serverInstalled},
-                {"engineGeneration", lwInstalled ? "lw-v6" : st.engineGeneration},
-                {"upgradeAvailable", lwInstalled ? false : st.upgradeAvailable},
+                {"engineGeneration", snowInstalled ? "snowshot-v6" : (lwInstalled ? "lw-v6" : st.engineGeneration)},
+                {"upgradeAvailable", bundledInstalled ? false : st.upgradeAvailable},
                 {"downloading", st.downloading},
                 {"downloadingServer", st.downloadingServer},
                 {"downloadingScriptPack", st.downloadingScriptPack},
@@ -2597,11 +2600,11 @@ public:
                 {"mirrorIndex", st.mirrorIndex},
                 {"mirrorTotal", st.mirrorTotal},
                 {"phase", st.phase},
-                {"modelTier", lwInstalled ? "lw-small" : st.modelTier},
-                {"activeModelTier", lwInstalled ? "lw-small" : st.activeModelTier},
+                {"modelTier", snowInstalled ? "snowshot-small" : (lwInstalled ? "lw-small" : st.modelTier)},
+                {"activeModelTier", snowInstalled ? "snowshot-small" : (lwInstalled ? "lw-small" : st.activeModelTier)},
                 {"scriptMode", st.scriptMode},
                 {"scriptPacks", std::move(packsJson)},
-                {"state", lwInstalled ? "installed" : st.state},
+                {"state", bundledInstalled ? "installed" : st.state},
                 {"currentFile", st.currentFile},
                 {"modelDir", st.modelDir},
                 {"error", st.error}
@@ -2611,7 +2614,8 @@ public:
         mb.registerHandler("ocr.getStatus", [serializeModelStatus](const nlohmann::json&) -> nlohmann::json {
             const auto& ocr = tools3000::ocr::OcrEngine::instance();
             const bool deepInstalled = tools3000::ocr::DeepOcrEngine::instance().isModelInstalled() ||
-                                       tools3000::ocr::LwPpocrEngine::instance().isRunnable();
+                                       tools3000::ocr::LwPpocrEngine::instance().isRunnable() ||
+                                       tools3000::ocr::SnowShotOcrEngine::instance().isRunnable();
             const std::string engPref = tools3000::core::ConfigManager::instance().get<std::string>("/ocr/engine", "auto");
             const std::string effectiveEngine = ((engPref == "auto" || engPref == "ppocr_v4") && deepInstalled)
                 ? "ppocr_v4"

@@ -8,6 +8,7 @@
 #include "ocr/OcrEngine.h"
 #include "ocr/DeepOcrEngine.h"
 #include "ocr/LwPpocrEngine.h"
+#include "ocr/SnowShotOcrEngine.h"
 #include "core/config/ConfigManager.h"
 #include "core/i18n/UiI18n.h"
 #include "core/logger/Logger.h"
@@ -366,6 +367,7 @@ struct AtomicLayoutBlock {
     float confidence = 1.0f;
     cv::Rect box;
     std::vector<cv::Rect> charBoxes;
+    int paragraphId = -1;
 
     float left() const noexcept { return static_cast<float>(box.x); }
     float right() const noexcept { return static_cast<float>(box.x + (std::max)(1, box.width)); }
@@ -1065,6 +1067,17 @@ void clusterAlignedRowsInRegion(
         }
         r.layoutRegionId = regionId;
         r.alignedRowId = curAlignedRowId;
+        int paragraphId = -1;
+        bool mixedParagraphs = false;
+        for (const auto& cell : subCells) {
+            if (cell.paragraphId < 0) continue;
+            if (paragraphId < 0) {
+                paragraphId = cell.paragraphId;
+            } else if (paragraphId != cell.paragraphId) {
+                mixedParagraphs = true;
+            }
+        }
+        r.paragraphId = mixedParagraphs ? -1 : paragraphId;
         outResults.push_back(std::move(r));
     };
 
@@ -2402,7 +2415,8 @@ bool OcrEngine::hasWindowsOcrChineseLanguagePack() const noexcept {
 }
 
 bool OcrEngine::isAvailable() const {
-    if (DeepOcrEngine::instance().isModelInstalled() || LwPpocrEngine::instance().isRunnable()) {
+    if (DeepOcrEngine::instance().isModelInstalled() || LwPpocrEngine::instance().isRunnable() ||
+        SnowShotOcrEngine::instance().isRunnable()) {
         return true;
     }
     return ensureWindowsOcrProbed();
@@ -2536,6 +2550,10 @@ std::vector<OcrEngineSource> buildDeepOcrEngineSources(const DeepOcrRunStats& st
         backend.clear();
     }
 
+    if (gen == "snowshot-v6" || backend == "snowshot_ocr_process_cpu") {
+        return {OcrEngineSource{"snowshot_ppocrv6_small", backend, 0u, false}};
+    }
+
     const bool isV6 = (gen != "v4");
     const bool isServer = (tier == "server");
 
@@ -2572,6 +2590,9 @@ std::vector<OcrEngineSource> buildDeepOcrEngineSources(const DeepOcrRunStats& st
 std::wstring formatSingleOcrSourceShortName(std::string_view id, bool isChineseUi) {
     if (id == "windows_ocr" || id == "windows") {
         return tools3000::core::trWCstrFor(isChineseUi, L"系统 OCR", L"Windows OCR");
+    }
+    if (id == "snowshot_ppocrv6_small") {
+        return tools3000::core::trWCstrFor(isChineseUi, L"SnowShot · PP-OCRv6", L"SnowShot · PP-OCRv6");
     }
     if (id == "ppocr_v6_small") {
         return tools3000::core::trWCstrFor(isChineseUi, L"PP-OCRv6 轻量", L"PP-OCRv6 Small");
@@ -2615,6 +2636,12 @@ std::wstring formatOcrBackendLabel(std::string_view backend, bool isChineseUi) {
     }
     if (backend == "opencv_dnn_cpu") {
         return L"CPU DNN";
+    }
+    if (backend == "lw_ppocr_c_cpu") {
+        return L"lw.PPOCR.C CPU";
+    }
+    if (backend == "snowshot_ocr_process_cpu") {
+        return L"SnowShot Runtime CPU";
     }
     if (backend == "system") {
         return tools3000::core::trWCstrFor(isChineseUi, L"Windows 系统引擎", L"Windows System");
@@ -2736,6 +2763,8 @@ void OcrEngine::formatEngineProvenance(
 
 void OcrEngine::shutdown() {
     clearRecentOcrCache();
+    SnowShotOcrEngine::instance().shutdown();
+    LwPpocrEngine::instance().shutdown();
     DeepOcrEngine::instance().shutdown();
     m_windowsOcrState.store(0, std::memory_order_release);
     winrt::clear_factory_cache();
@@ -2850,25 +2879,30 @@ std::vector<OcrResult> OcrEngine::extractText(const cv::Mat& image, const std::s
     }
 
     const bool deepInstalled = DeepOcrEngine::instance().isModelInstalled();
-    const bool lwPreferred = LwPpocrEngine::instance().shouldUse(deepInstalled);
-    const bool effectiveDeep = deepInstalled || lwPreferred;
+    const bool snowPreferred = SnowShotOcrEngine::instance().shouldUse(deepInstalled);
+    const bool lwPreferred = !snowPreferred && LwPpocrEngine::instance().shouldUse(deepInstalled);
+    const bool effectiveDeep = deepInstalled || lwPreferred || snowPreferred ||
+                               SnowShotOcrEngine::instance().isExplicitlyRequested();
     const bool allowDeepOcr = (enginePref == "auto" || enginePref == "ppocr" || enginePref == "ppocr_v4" || enginePref == "deep");
     std::string langPref = "auto";
     try {
         langPref = tools3000::core::ConfigManager::instance().get<std::string>("/ocr/language", "auto");
     } catch (...) {
     }
+    const char* preferredRoute = snowPreferred ? "snow:" : (lwPreferred ? "lw:" : "deep:");
     const std::string tierTag = effectiveDeep
-        ? (lwPreferred ? LwPpocrEngine::instance().activeTierName() : DeepOcrEngine::instance().effectiveModelTier())
+        ? (snowPreferred ? SnowShotOcrEngine::instance().activeTierName()
+                         : (lwPreferred ? LwPpocrEngine::instance().activeTierName()
+                                        : DeepOcrEngine::instance().effectiveModelTier()))
         : "none";
     const std::string scriptTag = effectiveDeep
-        ? (lwPreferred
-               ? "lw"
+        ? ((snowPreferred || lwPreferred)
+               ? (snowPreferred ? "snowshot-v8-para" : "lw")
                : ((scriptModeOverride.empty() ? DeepOcrEngine::instance().configuredScriptMode() : scriptModeOverride) + "@" +
                   DeepOcrEngine::instance().installedScriptPacksSignature()))
         : "none";
     const std::string routeTag = ((allowDeepOcr && effectiveDeep)
-        ? ((lwPreferred ? "lw:" : "deep:") + tierTag + ":" + scriptTag + ":")
+        ? (std::string(preferredRoute) + tierTag + ":" + scriptTag + ":")
         : "win:") + enginePref + ":" + langPref;
     const uint64_t cacheKey = computeImageOcrCacheKey(image, routeTag);
 
@@ -2960,25 +2994,30 @@ OcrPageExtraction OcrEngine::extractPage(const cv::Mat& image, const std::string
     }
 
     const bool deepInstalled = DeepOcrEngine::instance().isModelInstalled();
-    const bool lwPreferred = LwPpocrEngine::instance().shouldUse(deepInstalled);
+    const bool snowPreferred = SnowShotOcrEngine::instance().shouldUse(deepInstalled);
+    const bool lwPreferred = !snowPreferred && LwPpocrEngine::instance().shouldUse(deepInstalled);
     const bool preferDeep = (enginePref == "auto" || enginePref == "ppocr" || enginePref == "ppocr_v4" || enginePref == "deep") &&
-                            (deepInstalled || lwPreferred);
+                            (deepInstalled || lwPreferred || snowPreferred ||
+                             SnowShotOcrEngine::instance().isExplicitlyRequested());
     std::string langPref = "auto";
     try {
         langPref = tools3000::core::ConfigManager::instance().get<std::string>("/ocr/language", "auto");
     } catch (...) {
     }
+    const char* preferredRoute = snowPreferred ? "snow:" : (lwPreferred ? "lw:" : "deep:");
     const std::string tierTag = preferDeep
-        ? (lwPreferred ? LwPpocrEngine::instance().activeTierName() : DeepOcrEngine::instance().effectiveModelTier())
+        ? (snowPreferred ? SnowShotOcrEngine::instance().activeTierName()
+                         : (lwPreferred ? LwPpocrEngine::instance().activeTierName()
+                                        : DeepOcrEngine::instance().effectiveModelTier()))
         : "none";
     const std::string scriptTag = preferDeep
-        ? (lwPreferred
-               ? "lw"
+        ? ((snowPreferred || lwPreferred)
+               ? (snowPreferred ? "snowshot-v8-para" : "lw")
                : ((scriptModeOverride.empty() ? DeepOcrEngine::instance().configuredScriptMode() : scriptModeOverride) + "@" +
                   DeepOcrEngine::instance().installedScriptPacksSignature()))
         : "none";
     const std::string routeTag = (preferDeep
-        ? ((lwPreferred ? "lw:" : "deep:") + tierTag + ":" + scriptTag + ":")
+        ? (std::string(preferredRoute) + tierTag + ":" + scriptTag + ":")
         : "win:") + enginePref + ":" + langPref;
     const uint64_t cacheKey = computeImageOcrCacheKey(image, routeTag);
 
@@ -3151,7 +3190,8 @@ std::vector<OcrResult> OcrEngine::assembleRecognizedBlocksWithLayout(
     auto pushAtomicSegment = [&](const std::string& segUtf8,
                                  const std::vector<cv::Rect>& segCharBoxes,
                                  const cv::Rect& fallbackBox,
-                                 float conf) {
+                                 float conf,
+                                 int paragraphId) {
         if (segUtf8.empty()) return;
         std::wstring w = tools3000::core::WinUtils::utf8ToWstring(segUtf8);
         if (w.empty()) return;
@@ -3176,6 +3216,7 @@ std::vector<OcrResult> OcrEngine::assembleRecognizedBlocksWithLayout(
         ab.wtext = std::move(w);
         ab.utf8 = segUtf8;
         ab.confidence = conf;
+        ab.paragraphId = paragraphId;
         ab.box = tightBox;
         const size_t expectedCps = countUtf8Codepoints(segUtf8);
         ab.charBoxes = (segCharBoxes.size() == expectedCps)
@@ -3207,7 +3248,7 @@ std::vector<OcrResult> OcrEngine::assembleRecognizedBlocksWithLayout(
                     curBoxes.pop_back();
                 }
                 if (!curText.empty()) {
-                    pushAtomicSegment(curText, curBoxes, blk.box, blk.confidence);
+                    pushAtomicSegment(curText, curBoxes, blk.box, blk.confidence, blk.paragraphId);
                 }
                 curText.clear();
                 curBoxes.clear();
@@ -3231,7 +3272,7 @@ std::vector<OcrResult> OcrEngine::assembleRecognizedBlocksWithLayout(
             }
             flushCur();
         } else {
-            pushAtomicSegment(blk.text, {}, blk.box, blk.confidence);
+            pushAtomicSegment(blk.text, {}, blk.box, blk.confidence, blk.paragraphId);
         }
     }
 
@@ -3296,6 +3337,7 @@ std::vector<OcrResult> OcrEngine::splitIntoAtomicBlocks(const std::vector<OcrRes
                 item.charBoxes = std::move(segBoxes);
                 item.layoutRegionId = ln.layoutRegionId;
                 item.alignedRowId = ln.alignedRowId;
+                item.paragraphId = ln.paragraphId;
                 out.push_back(std::move(item));
             }
             segText.clear();

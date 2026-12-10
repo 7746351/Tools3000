@@ -442,6 +442,7 @@ set(OCR_OBJECT_SOURCES
     src/ocr/DeepOcrEngineModel.cpp
     src/ocr/DeepOcrEnginePostprocess.cpp
     src/ocr/LwPpocrEngine.cpp
+    src/ocr/SnowShotOcrEngine.cpp
     src/ocr/OcrWorkerClient.cpp
     src/ocr/OcrWorkerHost.cpp
     src/ocr/OcrTableReconstructor.cpp
@@ -1070,6 +1071,7 @@ if(BUILD_TESTING)
         src/ocr/DeepOcrEngineModel.cpp
         src/ocr/DeepOcrEnginePostprocess.cpp
         src/ocr/LwPpocrEngine.cpp
+        src/ocr/SnowShotOcrEngine.cpp
         src/ocr/OcrWorkerClient.cpp
         src/ocr/OcrWorkerHost.cpp
         src/ocr/OcrTableReconstructor.cpp

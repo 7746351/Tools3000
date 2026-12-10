@@ -6,6 +6,7 @@
 
 #include "ocr/DeepOcrEngineInternal.h"
 #include "ocr/LwPpocrEngine.h"
+#include "ocr/SnowShotOcrEngine.h"
 #include "ocr/OcrWorkerClient.h"
 #include "core/logger/Logger.h"
 #include "core/utils/TraceId.h"
@@ -1652,9 +1653,29 @@ std::vector<OcrResult> DeepOcrEngine::extractText(const cv::Mat& image, const st
     cv::Mat bgr = ensureBgr3(image);
     if (bgr.empty()) return {};
 
+    // SnowShot 完整进程 runtime：协议 v8 + 相同 PP-OCRv6 Small ONNX + line2para。
+    // 自动模式仅在旧 DeepOCR 模型未安装时优先尝试；显式 snowshot 时即使旧模型
+    // 存在也优先。失败后继续 lw / DeepOCR，不会吞掉原有回退路径。
+    if (SnowShotOcrEngine::instance().shouldUse(installed)) {
+        std::vector<OcrResult> snowResults;
+        DeepOcrRunStats snowStats{};
+        if (SnowShotOcrEngine::instance().extractText(bgr, snowResults, snowStats)) {
+            m_activeBackendKind.store(5, std::memory_order_release);
+            {
+                std::lock_guard<std::mutex> statsLock(m_statsMutex);
+                m_lastRunStats = std::move(snowStats);
+            }
+            m_runSequence.fetch_add(1, std::memory_order_release);
+            return snowResults;
+        }
+        LOG_WARN("SnowShotOcr: backend failed, falling back to lw/DeepOCR (installed={}, error={})",
+                 installed, SnowShotOcrEngine::instance().lastError());
+    }
+
     // lw.PPOCR.C 纯 C 运行时后端：默认仅在旧 DeepOCR 模型未安装时自动启用；
     // 可通过 TOOLS3000_OCR_BACKEND=lw 强制启用。任何失败都安全回退旧引擎。
-    if (LwPpocrEngine::instance().shouldUse(installed)) {
+    if (LwPpocrEngine::instance().shouldUse(installed) ||
+        SnowShotOcrEngine::instance().isExplicitlyRequested()) {
         std::vector<OcrResult> lwResults;
         DeepOcrRunStats lwStats{};
         if (LwPpocrEngine::instance().extractText(bgr, lwResults, lwStats)) {
@@ -3816,6 +3837,7 @@ std::string DeepOcrEngine::lastActiveBackendName() const {
         case 2: return "winml_cpu";
         case 3: return "opencv_dnn_cpu";
         case 4: return "lw_ppocr_c_cpu";
+        case 5: return "snowshot_ocr_process_cpu";
         default: return "none";
     }
 }
