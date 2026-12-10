@@ -70,9 +70,58 @@
       "path": "third_party/lw_ppocr/models/ppocrv6-small-lw/ppocr_keys.txt",
       "sourcePath": "lw.PPOCR.C-1.2.2-ppocrv6-small-runtime.zip",
       "downloadLocation": "https://github.com/lxw112190/lw.PPOCR.C/releases/tag/v1.2.2",
-      "sha256": "118d0f0714ad2a37668c23d6541f2c3feb65b8214041265b567f7fd5b3365d8e",
+      "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+      "modifications": "Entry 1749 changed from an empty line to U+3000; class count and order preserved to match SnowShot.",
       "license": "Apache-2.0",
       "licenseFile": "third_party/licenses/lw-PPOCR-C-models-APACHE-2.0.txt"
+    },
+    {
+      "name": "SnowShot OCR process runtime",
+      "version": "1.5.8",
+      "path": "third_party/snowshot_ocr/runtime/snow-ocr-process.exe",
+      "sourcePath": "snow-ocr-process-1.5.8-windows-x64.exe",
+      "downloadLocation": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/runtime/1.5.8/windows-x64/snow-ocr-runtime-1.5.8-windows-x64.zip",
+      "sha256": "2daddb25ffc73301ba928ffc7145d9dc4d415b2db6bfa227f93192e7230849fb",
+      "license": "GPL-3.0-or-later",
+      "licenseFile": "third_party/licenses/SnowShot-GPL-3.0.txt",
+      "noticeFiles": [
+        "third_party/licenses/SnowShot-SOURCE-OFFER.txt",
+        "third_party/licenses/SnowShot-THIRD_PARTY_NOTICES.md",
+        "third_party/licenses/simd-paddle-ocr-rs-APACHE-2.0.txt",
+        "third_party/licenses/simd-paddle-ocr-rs-NOTICE.txt"
+      ],
+      "sourceRevision": "https://github.com/mg-chao/snow-shot/tree/80182258fc1558a75cba4a9e7e728a66299bc253/snow-crates/crates/snow-ocr-process",
+      "modifications": "Renamed from snow-ocr-process-1.5.8-windows-x64.exe; binary bytes unchanged."
+    },
+    {
+      "name": "PP-OCRv6 Small det ONNX",
+      "version": "SnowShotOCR 1.5.8 asset manifest",
+      "path": "third_party/snowshot_ocr/models/det.onnx",
+      "sourcePath": "models/PP-OCRv6/det/small.onnx",
+      "downloadLocation": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/models/PP-OCRv6/det/small.onnx",
+      "sha256": "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
+      "license": "Apache-2.0",
+      "licenseFile": "third_party/licenses/lw-PPOCR-C-models-APACHE-2.0.txt"
+    },
+    {
+      "name": "PP-OCRv6 Small rec ONNX",
+      "version": "SnowShotOCR 1.5.8 asset manifest",
+      "path": "third_party/snowshot_ocr/models/rec.onnx",
+      "sourcePath": "models/PP-OCRv6/rec/small.onnx",
+      "downloadLocation": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/models/PP-OCRv6/rec/small.onnx",
+      "sha256": "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884",
+      "license": "Apache-2.0",
+      "licenseFile": "third_party/licenses/lw-PPOCR-C-models-APACHE-2.0.txt"
+    },
+    {
+      "name": "SnowShot line2para paragraph model",
+      "version": "1_2-epoch12-1.625",
+      "path": "third_party/snowshot_ocr/models/line2para.onnx",
+      "sourcePath": "line2para/line2para_1_2-epoch12-signed-1.625.onnx",
+      "downloadLocation": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/line2para/line2para_1_2-epoch12-signed-1.625.onnx?download=true",
+      "sha256": "956253efb9eefe81692b5ba88b2923f1a012427933768acd5657c509b7363ac5",
+      "license": "Apache-2.0",
+      "licenseFile": "third_party/licenses/SnowShot-line2para-APACHE-2.0.txt"
     }
   ]
 }

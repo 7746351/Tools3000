@@ -26,6 +26,7 @@ src/clipboard/rust_clipboard/target/
 *.exe
 *.dll
 !third_party/lw_ppocr/lw_ppocr_c.dll
+!third_party/snowshot_ocr/runtime/snow-ocr-process.exe
 *.lib
 *.pdb
 *.ilk
