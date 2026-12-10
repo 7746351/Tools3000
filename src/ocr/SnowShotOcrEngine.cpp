@@ -246,7 +246,7 @@ std::string windowsErrorText(DWORD error) {
 
 struct SnowShotOcrEngine::Impl {
     AssetLayout assets;
-    std::wstring runtimeDisplayPath;
+    std::string runtimeDisplayPath;
     std::string lastError;
     std::uint64_t nextRequestId = 1;
     std::uint64_t generation = 1;
