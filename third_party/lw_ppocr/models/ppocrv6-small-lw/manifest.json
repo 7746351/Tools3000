@@ -18,7 +18,12 @@
     "det.lwm": "92a96c2c4f3316089b7486f8d2f809605f5a260ef71d1961106bb76a0537c9d0",
     "cls.lwm": "d426c23f4758c9f21c5cbd0550ea9b90f1e7c0dd0289e1541e9754dee2e6ed61",
     "rec.lwm": "e104c4b41b11b252f030b2f44b6bf859682086728960a1f444581e942a9c2ddd",
-    "ppocr_keys.txt": "118d0f0714ad2a37668c23d6541f2c3feb65b8214041265b567f7fd5b3365d8e"
+    "ppocr_keys.txt": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d"
+  },
+  "dictionary_patch": {
+    "entry_index": 1749,
+    "replacement": "U+3000 IDEOGRAPHIC SPACE",
+    "reason": "Align with SnowShot/SnowAir dictionary without changing the CTC class count or ordering."
   },
   "recommended": {
     "rec": {

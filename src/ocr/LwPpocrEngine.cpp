@@ -12,6 +12,7 @@
 
 #include "lw_infer.h"
 
+#include <opencv2/imgproc.hpp>
 #include <windows.h>
 
 #include <algorithm>
@@ -282,6 +283,28 @@ bool LwPpocrEngine::extractText(const cv::Mat& bgr, std::vector<OcrResult>& out,
         return false;
     }
 
+    // SnowAir 对齐：检测器通常只缩小、不放大。竖长/方形小图的细窄竖列容易漏检，
+    // 在像素预算内先把长边补到 960；横向小图保持原尺寸，避免无谓变慢。
+    cv::Mat scaled;
+    cv::Mat input = bgr;
+    float coordinateScale = 1.0f;
+    const int originalWidth = bgr.cols;
+    const int originalHeight = bgr.rows;
+    const int longSide = std::max(originalWidth, originalHeight);
+    if (longSide < 960 && originalHeight >= originalWidth) {
+        const float scale = std::min(960.0f / static_cast<float>(longSide), 3.0f);
+        const int scaledWidth = std::max(1, static_cast<int>(std::lround(originalWidth * scale)));
+        const int scaledHeight = std::max(1, static_cast<int>(std::lround(originalHeight * scale)));
+        if (static_cast<int64_t>(scaledWidth) * scaledHeight <= 4'000'000) {
+            cv::resize(bgr, scaled, cv::Size(scaledWidth, scaledHeight), 0.0, 0.0, cv::INTER_LINEAR);
+            if (!scaled.empty()) {
+                input = scaled;
+                coordinateScale = 1.0f / scale;
+            }
+        }
+    }
+    const std::size_t inputBytes = static_cast<std::size_t>(input.step[0]) * input.rows;
+
     lw_ocr_info info;
     m_impl->infoInit(&info);
     m_impl->getInfo(m_impl->ocr, &info);
@@ -298,9 +321,9 @@ bool LwPpocrEngine::extractText(const cv::Mat& bgr, std::vector<OcrResult>& out,
 
     const auto start = std::chrono::steady_clock::now();
     lw_status status = m_impl->run(
-        m_impl->ocr, bgr.data, static_cast<std::uint64_t>(bgr.total() * bgr.elemSize()),
-        static_cast<std::uint32_t>(bgr.cols), static_cast<std::uint32_t>(bgr.rows),
-        static_cast<std::uint32_t>(bgr.step[0]), lines.data(), lineCapacity, text.data(),
+        m_impl->ocr, input.data, static_cast<std::uint64_t>(inputBytes),
+        static_cast<std::uint32_t>(input.cols), static_cast<std::uint32_t>(input.rows),
+        static_cast<std::uint32_t>(input.step[0]), lines.data(), lineCapacity, text.data(),
         textCapacity, &result, &error);
     long long elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - start).count();
@@ -315,9 +338,9 @@ bool LwPpocrEngine::extractText(const cv::Mat& bgr, std::vector<OcrResult>& out,
         m_impl->errorInit(&error);
         const auto retryStart = std::chrono::steady_clock::now();
         status = m_impl->run(
-            m_impl->ocr, bgr.data, static_cast<std::uint64_t>(bgr.total() * bgr.elemSize()),
-            static_cast<std::uint32_t>(bgr.cols), static_cast<std::uint32_t>(bgr.rows),
-            static_cast<std::uint32_t>(bgr.step[0]), lines.data(), lineCapacity, text.data(),
+            m_impl->ocr, input.data, static_cast<std::uint64_t>(inputBytes),
+            static_cast<std::uint32_t>(input.cols), static_cast<std::uint32_t>(input.rows),
+            static_cast<std::uint32_t>(input.step[0]), lines.data(), lineCapacity, text.data(),
             textCapacity, &result, &error);
         elapsedMs += std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - retryStart).count();
@@ -343,15 +366,18 @@ bool LwPpocrEngine::extractText(const cv::Mat& bgr, std::vector<OcrResult>& out,
             continue;
         }
         item.confidence = line.recognition_score;
+        if (item.confidence < 0.5f) {
+            continue;
+        }
 
-        const float minX = std::min({line.box.x1, line.box.x2, line.box.x3, line.box.x4});
-        const float maxX = std::max({line.box.x1, line.box.x2, line.box.x3, line.box.x4});
-        const float minY = std::min({line.box.y1, line.box.y2, line.box.y3, line.box.y4});
-        const float maxY = std::max({line.box.y1, line.box.y2, line.box.y3, line.box.y4});
-        const int x0 = std::clamp(static_cast<int>(std::floor(minX)), 0, bgr.cols);
-        const int x1 = std::clamp(static_cast<int>(std::ceil(maxX)), 0, bgr.cols);
-        const int y0 = std::clamp(static_cast<int>(std::floor(minY)), 0, bgr.rows);
-        const int y1 = std::clamp(static_cast<int>(std::ceil(maxY)), 0, bgr.rows);
+        const float minX = std::min({line.box.x1, line.box.x2, line.box.x3, line.box.x4}) * coordinateScale;
+        const float maxX = std::max({line.box.x1, line.box.x2, line.box.x3, line.box.x4}) * coordinateScale;
+        const float minY = std::min({line.box.y1, line.box.y2, line.box.y3, line.box.y4}) * coordinateScale;
+        const float maxY = std::max({line.box.y1, line.box.y2, line.box.y3, line.box.y4}) * coordinateScale;
+        const int x0 = std::clamp(static_cast<int>(std::floor(minX)), 0, originalWidth);
+        const int x1 = std::clamp(static_cast<int>(std::ceil(maxX)), 0, originalWidth);
+        const int y0 = std::clamp(static_cast<int>(std::floor(minY)), 0, originalHeight);
+        const int y1 = std::clamp(static_cast<int>(std::ceil(maxY)), 0, originalHeight);
         if (x1 <= x0 || y1 <= y0) {
             continue;
         }
