@@ -88,7 +88,12 @@
         "third_party/licenses/SnowShot-SOURCE-OFFER.txt",
         "third_party/licenses/SnowShot-THIRD_PARTY_NOTICES.md",
         "third_party/licenses/simd-paddle-ocr-rs-APACHE-2.0.txt",
-        "third_party/licenses/simd-paddle-ocr-rs-NOTICE.txt"
+        "third_party/licenses/simd-paddle-ocr-rs-NOTICE.txt",
+        "third_party/licenses/snowshot-ocr-components/dotnet-runtime-MIT.txt",
+        "third_party/licenses/snowshot-ocr-components/amd-win-libm-MIT.txt",
+        "third_party/licenses/snowshot-ocr-components/opencv-calipers.txt",
+        "third_party/licenses/snowshot-ocr-components/x86-simd-sort.txt",
+        "third_party/licenses/snowshot-ocr-components/numpy.txt"
       ],
       "sourceRevision": "https://github.com/mg-chao/snow-shot/tree/80182258fc1558a75cba4a9e7e728a66299bc253/snow-crates/crates/snow-ocr-process",
       "modifications": "Renamed from snow-ocr-process-1.5.8-windows-x64.exe; binary bytes unchanged."
