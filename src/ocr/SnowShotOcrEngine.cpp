@@ -602,9 +602,10 @@ struct SnowShotOcrEngine::Impl {
                 const auto* source = bgr->ptr<cv::Vec3b>(y);
                 auto* row = destination + static_cast<std::size_t>(y) * stride;
                 for (int x = 0; x < bgr->cols; ++x) {
-                    row[x * 4 + 0] = source[x][0];
+                    // 协议槽位是 RGBA8888；OpenCV 是 BGR，需交换 R/B。
+                    row[x * 4 + 0] = source[x][2];
                     row[x * 4 + 1] = source[x][1];
-                    row[x * 4 + 2] = source[x][2];
+                    row[x * 4 + 2] = source[x][0];
                     row[x * 4 + 3] = 255;
                 }
             }
