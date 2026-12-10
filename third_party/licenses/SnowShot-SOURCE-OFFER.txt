@@ -1,0 +1,33 @@
+SnowShot OCR runtime source and corresponding-source information
+===============================================================
+
+The file `snow-ocr-process.exe` in this distribution is the unmodified
+`snow-ocr-process-1.5.8-windows-x64.exe` from the SnowShot OCR runtime
+1.5.8 Windows x64 archive. Its SHA-256 is:
+
+2daddb25ffc73301ba928ffc7145d9dc4d415b2db6bfa227f93192e7230849fb
+
+Upstream project: Snow Shot / SnowShot
+Repository: https://github.com/mg-chao/snow-shot
+Runtime source directory: snow-crates/crates/snow-ocr-process
+Exact upstream tag: v1.5.8_snow-shot
+Corresponding source revision: 80182258fc1558a75cba4a9e7e728a66299bc253
+License: GNU General Public License, version 3 or later (GPL-3.0-or-later).
+
+Runtime binary archive and build information:
+https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/runtime/1.5.8/windows-x64/snow-ocr-runtime-1.5.8-windows-x64.zip
+
+The complete corresponding source for this runtime, including its build
+scripts and the separately vendored `simd-paddle-ocr-rs` component, can be
+obtained from the repository at the revision above. Tools3000 does not modify
+the runtime binary and communicates with it only through the documented
+inter-process protocol, but the runtime itself remains licensed under GPL-3.0-
+or-later. The full GPL text is in `SnowShot-GPL-3.0.txt`.
+
+The OCR inference library `simd-paddle-ocr-rs` is separately licensed under
+Apache License 2.0. Its root license, notice and adapted-component notices are
+included alongside this file and in `snowshot-ocr-components/`.
+
+The PP-OCRv6 Small detection and recognition ONNX files and the line2para
+model are model weights, not the SnowShot runtime. Their provenance and license
+files are listed in the generated third-party notices.

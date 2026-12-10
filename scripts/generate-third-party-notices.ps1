@@ -234,9 +234,14 @@ foreach ($Asset in @($DependencyMetadata.vendoredAssets)) {
     if ($ActualHash -ne $ExpectedHash) {
         throw "内置资产哈希不匹配: $AssetName $AssetVersion ($ActualHash != $ExpectedHash)"
     }
+    $AssetNoticeFiles = @($AssetLicensePath)
+    foreach ($NoticeRel in @($Asset.noticeFiles)) {
+        if ([string]::IsNullOrWhiteSpace([string]$NoticeRel)) { continue }
+        $AssetNoticeFiles += (Resolve-RepositoryFile -RelativePath ([string]$NoticeRel))
+    }
     Add-PackageRecord -Name $AssetName -Version $AssetVersion -License ([string]$Asset.license) `
         -Source "vendored:$($Asset.path) from $($Asset.sourcePath); sha256:$ActualHash" `
-        -NoticeFiles @($AssetLicensePath) -DownloadLocation ([string]$Asset.downloadLocation)
+        -NoticeFiles $AssetNoticeFiles -DownloadLocation ([string]$Asset.downloadLocation)
 }
 
 # 自发现并解析全仓 Rust 第三方依赖（覆盖 src/**/Cargo.lock，含 viewer / window_kit / clipboard_ui / cli / 核心静态库），排除本仓自有包并按 name@version 严格去重

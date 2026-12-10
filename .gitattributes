@@ -3,3 +3,9 @@ third_party/lw_ppocr/models/ppocrv6-small-lw/*.lwm binary
 third_party/lw_ppocr/models/ppocrv6-small-lw/*.txt -text
 third_party/lw_ppocr/models/ppocrv6-small-lw/*.json -text
 third_party/lw_ppocr/models/ppocrv6-small-lw/SHA256SUMS -text
+
+# SnowShot OCR runtime 与 ONNX 模型按二进制原样保存
+third_party/snowshot_ocr/runtime/*.exe binary
+third_party/snowshot_ocr/models/*.onnx binary
+third_party/licenses/*.txt -text
+third_party/licenses/*.md -text

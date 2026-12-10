@@ -1037,6 +1037,27 @@ if ($OfflineBuild) {
         Copy-Item -LiteralPath $LwSrc -Destination $LwModelDst -Force
     }
     Write-Log "已注入 lw.PPOCR.C 离线 OCR 运行时与 PP-OCRv6 Small 模型包"
+
+    # SnowShot 完整 OCR 进程 runtime（协议 v8）+ PP-OCRv6 Small ONNX + line2para 段落模型
+    $SnowRoot = Join-Path $ScriptDir "third_party\snowshot_ocr"
+    $SnowRuntime = Join-Path $SnowRoot "runtime\snow-ocr-process.exe"
+    $SnowDet = Join-Path $SnowRoot "models\det.onnx"
+    $SnowRec = Join-Path $SnowRoot "models\rec.onnx"
+    $SnowPara = Join-Path $SnowRoot "models\line2para.onnx"
+    foreach ($SnowFile in @($SnowRuntime, $SnowDet, $SnowRec, $SnowPara)) {
+        if (-not (Test-Path -LiteralPath $SnowFile)) {
+            throw "缺少 SnowShot OCR 资产: $SnowFile"
+        }
+    }
+    $SnowDst = Join-Path $TargetResourcesDir "snowshot-ocr"
+    New-Item -ItemType Directory -Path $SnowDst -Force | Out-Null
+    Copy-Item -LiteralPath $SnowRuntime -Destination (Join-Path $SnowDst "snow-ocr-process.exe") -Force
+    Copy-Item -LiteralPath $SnowPara -Destination (Join-Path $SnowDst "line2para.onnx") -Force
+    $SnowModelDst = Join-Path $TargetResourcesDir "models\ppocrv6-small-onnx"
+    New-Item -ItemType Directory -Path $SnowModelDst -Force | Out-Null
+    Copy-Item -LiteralPath $SnowDet -Destination (Join-Path $SnowModelDst "det.onnx") -Force
+    Copy-Item -LiteralPath $SnowRec -Destination (Join-Path $SnowModelDst "rec.onnx") -Force
+    Write-Log "已注入 SnowShot OCR 进程运行时、PP-OCRv6 Small ONNX 与 line2para 段落模型"
 }
 
 if (Test-Path "ui/dist") {
