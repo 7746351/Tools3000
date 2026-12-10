@@ -36,6 +36,8 @@ struct OcrResult {
     int layoutRegionId = 0;
     /// 严格水平对齐的逻辑行 ID（同区域且基线严格对齐时共享同一 ID，用于整行悬停高亮）
     int alignedRowId = -1;
+    /// SnowShot line2para 段落 ID；-1 表示未分组。仅用于复制/阅读时的段内软换行。
+    int paragraphId = -1;
 };
 
 struct OcrQrResult {

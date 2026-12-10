@@ -528,7 +528,7 @@ private:
     std::atomic<bool> m_winMlRuntimeBlacklisted{false};
     std::atomic<bool> m_forceOpenCvDnnForTest{false};
     std::atomic<int> m_selfTestFailInjectionForTest{0};
-    std::atomic<int> m_activeBackendKind{0}; // 0=none, 1=winml_dml_gpu, 2=winml_cpu, 3=opencv_dnn_cpu
+    std::atomic<int> m_activeBackendKind{0}; // 0=none, 1=winml_dml_gpu, 2=winml_cpu, 3=opencv_dnn_cpu, 4=lw_ppocr_c_cpu, 5=snowshot_ocr_process_cpu
     std::atomic<bool> m_lastExtractFailed{false};
 
     mutable std::mutex m_pathMutex;

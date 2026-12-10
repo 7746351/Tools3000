@@ -71,6 +71,7 @@ void normalizePinOcrBlocksAndTableState(
         r.charBoxes = blk.charBoxes;
         r.layoutRegionId = blk.layoutRegionId;
         r.alignedRowId = blk.alignedRowId;
+        r.paragraphId = blk.paragraphId;
         stageLines.push_back(std::move(r));
     }
 
@@ -119,6 +120,17 @@ size_t locateNearestCharInBlock(const PinOcrBlock& blk, float mx) noexcept {
     return bestIdx;
 }
 
+// 段落内软换行：英文/数字之间补一个空格，中日韩文字直接相连。
+bool paragraphSoftJoinNeedsSpace(const std::string& out, const std::string& next) {
+    if (out.empty() || next.empty()) return false;
+    const unsigned char last = static_cast<unsigned char>(out.back());
+    const unsigned char first = static_cast<unsigned char>(next.front());
+    auto isAsciiWord = [](unsigned char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    };
+    return isAsciiWord(last) && isAsciiWord(first);
+}
+
 std::string joinAlignedSelectedPieces(
     std::vector<tools3000::ocr::OcrResult>& pieces,
     const char* lineEnding) {
@@ -151,6 +163,10 @@ std::string joinAlignedSelectedPieces(
             if (pieces[i].layoutRegionId == prevPiece->layoutRegionId &&
                 pieces[i].alignedRowId == prevPiece->alignedRowId) {
                 out.push_back('\t');
+            } else if (pieces[i].paragraphId >= 0 &&
+                       pieces[i].paragraphId == prevPiece->paragraphId &&
+                       pieces[i].layoutRegionId == prevPiece->layoutRegionId) {
+                if (paragraphSoftJoinNeedsSpace(out, pieces[i].text)) out.push_back(' ');
             } else if (!tools3000::ocr::OcrEngine::shouldSeamlessJoinSoftWrappedJsonLine(
                            out, pieces[i].text, &prevPiece->box, &pieces[i].box)) {
                 out += eol;
@@ -197,6 +213,7 @@ std::string assembleSelectedSpansText(const std::vector<PinOcrBlock>& blocks,
             r.box = subBox;
             r.layoutRegionId = blk.layoutRegionId;
             r.alignedRowId = blk.alignedRowId;
+            r.paragraphId = blk.paragraphId;
             slicedBlocks.push_back(std::move(r));
         }
         return joinAlignedSelectedPieces(slicedBlocks, "\r\n");
@@ -213,6 +230,7 @@ std::string assembleSelectedSpansText(const std::vector<PinOcrBlock>& blocks,
             r.box = blocks[idx].origBox;
             r.layoutRegionId = blocks[idx].layoutRegionId;
             r.alignedRowId = blocks[idx].alignedRowId;
+            r.paragraphId = blocks[idx].paragraphId;
             selectedBlocks.push_back(std::move(r));
         }
     }
@@ -405,7 +423,7 @@ void PinWindow::ensureOcrExecutedAsync(bool silentPreload) {
         for (const auto& r : page.lines) {
             if (!r.text.empty()) {
                 self->m_ocrBlocks.push_back(PinOcrBlock{
-                    r.text, r.box, r.charBoxes, r.layoutRegionId, r.alignedRowId
+                    r.text, r.box, r.charBoxes, r.layoutRegionId, r.alignedRowId, r.paragraphId
                 });
             }
         }
@@ -442,6 +460,7 @@ void PinWindow::ensureOcrExecutedAsync(bool silentPreload) {
                     r.box = blk.origBox;
                     r.layoutRegionId = blk.layoutRegionId;
                     r.alignedRowId = blk.alignedRowId;
+                    r.paragraphId = blk.paragraphId;
                     allBlocks.push_back(std::move(r));
                 }
             }
@@ -947,6 +966,7 @@ void PinWindow::openOcrComparisonPanel() {
                     r.box = blk.origBox;
                     r.layoutRegionId = blk.layoutRegionId;
                     r.alignedRowId = blk.alignedRowId;
+                    r.paragraphId = blk.paragraphId;
                     allBlocks.push_back(std::move(r));
                 }
             }
@@ -1002,6 +1022,7 @@ void PinWindow::copyAllText() {
                     r.box = blk.origBox;
                     r.layoutRegionId = blk.layoutRegionId;
                     r.alignedRowId = blk.alignedRowId;
+                    r.paragraphId = blk.paragraphId;
                     allBlocks.push_back(std::move(r));
                 }
             }
@@ -1047,6 +1068,7 @@ void PinWindow::extractText() {
                     r.box = blk.origBox;
                     r.layoutRegionId = blk.layoutRegionId;
                     r.alignedRowId = blk.alignedRowId;
+                    r.paragraphId = blk.paragraphId;
                     allBlocks.push_back(std::move(r));
                 }
             }

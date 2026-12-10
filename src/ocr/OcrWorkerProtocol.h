@@ -84,6 +84,7 @@ struct WireLineHeader {
     WireRect box{};
     int32_t layoutRegionId = 0;
     int32_t alignedRowId = -1;
+    int32_t paragraphId = -1;
     uint32_t textBytes = 0;
     uint32_t charBoxCount = 0;
 };
@@ -146,6 +147,7 @@ inline bool writeOcrResults(
         lh.box = {line.box.x, line.box.y, line.box.width, line.box.height};
         lh.layoutRegionId = line.layoutRegionId;
         lh.alignedRowId = line.alignedRowId;
+        lh.paragraphId = line.paragraphId;
         lh.textBytes = static_cast<uint32_t>(line.text.size());
         lh.charBoxCount = static_cast<uint32_t>(line.charBoxes.size());
         if (!worker::writePod(pipe, lh, overlappedHandle)) return false;
@@ -235,6 +237,7 @@ inline bool readOcrResults(
         item.box = cv::Rect(lh.box.x, lh.box.y, lh.box.width, lh.box.height);
         item.layoutRegionId = lh.layoutRegionId;
         item.alignedRowId = lh.alignedRowId;
+        item.paragraphId = lh.paragraphId;
         if (lh.textBytes > 0) {
             item.text.resize(lh.textBytes);
             if (!worker::readExact(pipe, item.text.data(), lh.textBytes, overlappedHandle, timeoutMs, abortEvent)) {
