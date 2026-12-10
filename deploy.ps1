@@ -1038,7 +1038,7 @@ if ($OfflineBuild) {
     }
     Write-Log "已注入 lw.PPOCR.C 离线 OCR 运行时与 PP-OCRv6 Small 模型包"
 
-    # SnowShot 完整 OCR 进程 runtime（协议 v8）+ PP-OCRv6 Small ONNX + line2para 段落模型
+    # SnowShot 完整 OCR 进程 runtime（协议 8）+ PP-OCRv6 Small ONNX + line2para 段落模型
     $SnowRoot = Join-Path $ScriptDir "third_party\snowshot_ocr"
     $SnowRuntime = Join-Path $SnowRoot "runtime\snow-ocr-process.exe"
     $SnowDet = Join-Path $SnowRoot "models\det.onnx"

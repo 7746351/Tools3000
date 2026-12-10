@@ -160,16 +160,16 @@ void appendU64(std::vector<std::uint8_t>& out, std::uint64_t value) {
     for (int i = 0; i < 8; ++i) out.push_back(static_cast<std::uint8_t>((value >> (i * 8)) & 0xff));
 }
 
+void appendString(std::vector<std::uint8_t>& out, const std::string& value) {
+    appendU32(out, static_cast<std::uint32_t>(value.size()));
+    out.insert(out.end(), value.begin(), value.end());
+}
+
 void appendF32(std::vector<std::uint8_t>& out, float value) {
     static_assert(sizeof(float) == sizeof(std::uint32_t));
     std::uint32_t raw = 0;
     std::memcpy(&raw, &value, sizeof(raw));
     appendU32(out, raw);
-}
-
-void appendString(std::vector<std::uint8_t>& out, const std::string& value) {
-    appendU32(out, static_cast<std::uint32_t>(value.size()));
-    out.insert(out.end(), value.begin(), value.end());
 }
 
 bool takeU8(const std::vector<std::uint8_t>& data, std::size_t& offset, std::uint8_t& value) {
@@ -183,14 +183,6 @@ bool takeU32(const std::vector<std::uint8_t>& data, std::size_t& offset, std::ui
     value = 0;
     for (int i = 0; i < 4; ++i) value |= static_cast<std::uint32_t>(data[offset + i]) << (i * 8);
     offset += 4;
-    return true;
-}
-
-bool takeU64(const std::vector<std::uint8_t>& data, std::size_t& offset, std::uint64_t& value) {
-    if (offset + 8 > data.size()) return false;
-    value = 0;
-    for (int i = 0; i < 8; ++i) value |= static_cast<std::uint64_t>(data[offset + i]) << (i * 8);
-    offset += 8;
     return true;
 }
 
@@ -494,7 +486,7 @@ struct SnowShotOcrEngine::Impl {
         appendU8(payload, 0); // CPU only
         appendString(payload, tools3000::core::WinUtils::pathToUtf8(assets.detector));
         appendString(payload, tools3000::core::WinUtils::pathToUtf8(assets.recognizer));
-        appendString(payload, ""); // 1.5.8 uses metadata embedded in rec.onnx
+        appendString(payload, ""); // 协议 8 保留的字典路径字段，运行时忽略
         const std::uint64_t requestId = nextRequestId++;
         if (!writeFrame(PrepareSession, requestId, payload)) return false;
         Frame response;
@@ -572,7 +564,6 @@ struct SnowShotOcrEngine::Impl {
 
         std::vector<std::uint8_t> payload;
         appendString(payload, tools3000::core::WinUtils::pathToUtf8(mappingPath));
-        appendU64(payload, mappingGeneration);
         appendU64(payload, bytes);
         const std::uint64_t requestId = mappingGeneration;
         if (!writeFrame(AttachBuffer, requestId, payload)) return false;
