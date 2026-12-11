@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace tools3000::notes {
 namespace {
@@ -24,7 +26,11 @@ json noteJson(const NoteItem& note) {
         {"title", note.title},
         {"content", note.content},
         {"color", note.color},
+        {"tags", note.tags},
         {"pinned", note.pinned},
+        {"favorite", note.favorite},
+        {"archived", note.archived},
+        {"deletedAt", note.deletedAt},
         {"createdAt", note.createdAt},
         {"updatedAt", note.updatedAt},
     };
@@ -34,6 +40,7 @@ json todoJson(const TodoItem& todo) {
     return {
         {"id", todo.id},
         {"title", todo.title},
+        {"tags", todo.tags},
         {"dueAt", todo.dueAt},
         {"remindBeforeMinutes", todo.remindBeforeMinutes},
         {"done", todo.done},
@@ -78,6 +85,25 @@ std::string readTitle(const json& params) {
     return params["title"].get<std::string>().substr(0, kMaxTitleLength);
 }
 
+constexpr std::size_t kMaxTags = 32;
+constexpr std::size_t kMaxTagLength = 48;
+
+std::vector<std::string> readTags(const json& params) {
+    std::vector<std::string> tags;
+    if (!params.contains("tags") || !params["tags"].is_array()) {
+        return tags;
+    }
+    for (const auto& item : params["tags"]) {
+        if (!item.is_string()) continue;
+        auto tag = item.get<std::string>();
+        if (tag.empty() || tag.size() > kMaxTagLength) continue;
+        if (std::find(tags.begin(), tags.end(), tag) != tags.end()) continue;
+        tags.push_back(std::move(tag));
+        if (tags.size() >= kMaxTags) break;
+    }
+    return tags;
+}
+
 }  // namespace
 
 void registerNotesHandlers() {
@@ -104,7 +130,10 @@ void registerNotesHandlers() {
         note.title = readTitle(params);
         note.content = params.value("content", std::string{});
         note.color = params.value("color", std::string{});
+        note.tags = readTags(params);
         note.pinned = params.value("pinned", false);
+        note.favorite = params.value("favorite", false);
+        note.archived = params.value("archived", false);
         const std::string id = NotesStore::instance().upsertNote(note);
         if (id.empty()) {
             return {{"success", false}, {"error", "failed to save note"}};
@@ -138,6 +167,7 @@ void registerNotesHandlers() {
         TodoItem todo;
         todo.id = params.value("id", std::string{});
         todo.title = readTitle(params);
+        todo.tags = readTags(params);
         todo.dueAt = params.value("dueAt", std::int64_t{0});
         todo.remindBeforeMinutes = std::clamp(
             params.value("remindBeforeMinutes", 10), 0, kMaxRemindBeforeMinutes);
@@ -193,6 +223,64 @@ void registerNotesHandlers() {
                 params["defaultRemindBeforeMinutes"].get<int>(), 0, kMaxRemindBeforeMinutes);
         }
         const bool ok = NotesStore::instance().updateSettings(settings);
+        if (ok) {
+            pushChanged();
+        }
+        return {{"success", ok}, {"state", snapshotJson()}};
+    });
+
+    mb.registerHostHandler("notes.setNoteFlags", [](const json& params) -> json {
+        if (!params.is_object() || !params.contains("id") || !isValidId(params["id"])) {
+            return {{"success", false}, {"error", "invalid note id"}};
+        }
+        std::optional<bool> favorite;
+        std::optional<bool> archived;
+        std::optional<std::int64_t> deletedAt;
+        if (params.contains("favorite")) {
+            if (!params["favorite"].is_boolean()) {
+                return {{"success", false}, {"error", "invalid favorite"}};
+            }
+            favorite = params["favorite"].get<bool>();
+        }
+        if (params.contains("archived")) {
+            if (!params["archived"].is_boolean()) {
+                return {{"success", false}, {"error", "invalid archived"}};
+            }
+            archived = params["archived"].get<bool>();
+        }
+        if (params.contains("deletedAt")) {
+            if (!params["deletedAt"].is_number_integer() ||
+                params["deletedAt"].get<std::int64_t>() < 0) {
+                return {{"success", false}, {"error", "invalid deletedAt"}};
+            }
+            deletedAt = params["deletedAt"].get<std::int64_t>();
+        }
+        const bool ok = NotesStore::instance().setNoteFlags(
+            params["id"].get<std::string>(), favorite, archived, deletedAt);
+        if (ok) {
+            pushChanged();
+        }
+        return {{"success", ok}, {"state", snapshotJson()}};
+    });
+
+    mb.registerHostHandler("notes.listSnapshots", [](const json&) -> json {
+        json items = json::array();
+        for (const auto& snapshot : NotesStore::instance().snapshots()) {
+            items.push_back({
+                {"name", snapshot.name},
+                {"createdAt", snapshot.createdAt},
+                {"noteCount", snapshot.noteCount},
+                {"todoCount", snapshot.todoCount},
+            });
+        }
+        return {{"success", true}, {"snapshots", items}};
+    });
+
+    mb.registerHostHandler("notes.restoreSnapshot", [](const json& params) -> json {
+        if (!params.is_object() || !params.contains("name") || !params["name"].is_string()) {
+            return {{"success", false}, {"error", "invalid snapshot name"}};
+        }
+        const bool ok = NotesStore::instance().restoreSnapshot(params["name"].get<std::string>());
         if (ok) {
             pushChanged();
         }
