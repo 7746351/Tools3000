@@ -32,6 +32,7 @@
 #include "capture/CaptureHistory.h"
 #include "capture/OcrPresentationCoordinator.h"
 #include "capture/CaptureRegionHistory.h"
+#include "capture/CaptureToolbarCustomization.h"
 #include "capture/CaptureActionShortcutsConfig.h"
 #include "capture/TextReplaceEngine.h"
 #include "capture/ShortcutHintOverlay.h"
@@ -1445,6 +1446,15 @@ public:
             ensureCaptureBeautyDefaultsV2(config);
             const auto wmCfg = tools3000::capture::WatermarkRenderer::loadGlobalCaptureConfig();
             const auto actionShortcuts = tools3000::capture::loadCaptureActionShortcutsFromConfig();
+            const auto toolbarCustomization = tools3000::capture::loadToolbarCustomization();
+            nlohmann::json toolbarItems = nlohmann::json::array();
+            for (const auto& item : tools3000::capture::toolbarItemCatalog()) {
+                toolbarItems.push_back({
+                    {"id", item.id},
+                    {"labelKey", item.labelKey},
+                    {"group", item.group}
+                });
+            }
             return {
                 {"format", config.get<std::string>("/capture/format", "png")},
                 {"quality", config.get<int>("/capture/quality", 90)},
@@ -1515,7 +1525,10 @@ public:
                 {"pinShowBorder", config.get<bool>("/capture/pinShowBorder", true)},
                 {"pinBorderStyle", pinBorderStyleToString(parsePinBorderStyle(
                     config.get<std::string>("/capture/pinBorderStyle", "soft_glow")))},
-                {"contextMenuPinImage", PinImageContextMenu::isExplorerContextMenuRegistered()}
+                {"contextMenuPinImage", PinImageContextMenu::isExplorerContextMenuRegistered()},
+                {"toolbarHidden", toolbarCustomization.hidden},
+                {"toolbarOrder", toolbarCustomization.order},
+                {"toolbarItems", toolbarItems}
             };
         });
 
@@ -1702,6 +1715,17 @@ public:
                 }
                 return keys;
             }();
+            // 工具栏自定义 id 列表校验：必须是已知 id 的字符串数组，去重且不超过上限
+            const auto isToolbarIdList = [](const nlohmann::json& value) {
+                if (!value.is_array() || value.size() > 64) return false;
+                std::unordered_set<std::string> seen;
+                for (const auto& item : value) {
+                    if (!item.is_string()) return false;
+                    const std::string id = item.get<std::string>();
+                    if (!tools3000::capture::isToolbarItemId(id) || !seen.insert(id).second) return false;
+                }
+                return true;
+            };
             if (!params.is_object() || params.empty()) return {{"success", false}, {"error", "no settings supplied"}};
             const auto currentWm = tools3000::capture::WatermarkRenderer::loadGlobalCaptureConfig();
             for (const auto& [key, value] : params.items()) {
@@ -1762,6 +1786,8 @@ public:
                     return {{"success", false}, {"error", "invalid pinInteractionMode"}};
                 if (key == "pinBorderStyle" && (!value.is_string() || !pinBorderStyles.contains(value.get<std::string>())))
                     return {{"success", false}, {"error", "invalid pinBorderStyle"}};
+                if ((key == "toolbarHidden" || key == "toolbarOrder") && !isToolbarIdList(value))
+                    return {{"success", false}, {"error", "invalid " + key}};
                 if (boolKeys.contains(key) && !value.is_boolean())
                     return {{"success", false}, {"error", key + " must be boolean"}};
                 if (key != "format" && key != "quality" && key != "saveDirectory" &&
@@ -1772,6 +1798,7 @@ public:
                     key != "sizeUnit" && key != "regionHistoryLimit" && key != "regionHistoryKey" &&
                     key != "pinDoubleClickAction" && key != "pinMiddleClickAction" &&
                     key != "pinInteractionMode" && key != "pinBorderStyle" &&
+                    key != "toolbarHidden" && key != "toolbarOrder" &&
                     !captureActionShortcutKeys.contains(key) &&
                     !boolKeys.contains(key))
                     return {{"success", false}, {"error", "unsupported setting: " + key}};

@@ -84,6 +84,10 @@
 #include "tray/TrayIcon.h"
 #include "ui/SettingsWindow.h"
 #include "ui/SearchWindow.h"
+#include "ui/NotesWindow.h"
+#include "notes/NotesStore.h"
+#include "notes/NotesIpc.h"
+#include "notes/ReminderService.h"
 #include "ui/IClipboardPopupHost.h"
 #include "ui/SlintClipboardWindow.h"
 #include "ui/FileLocksmithWindow.h"
@@ -802,6 +806,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/,
     // 同步 Win32 原生弹出菜单 (CreatePopupMenu / uxtheme) 明暗主题模式，消除深色下惨白右键菜单
     tools3000::core::WinUtils::applyNativeMenuTheme();
 
+    // ── 5b. 随笔与待办数据层（notes.json 与 config.json 同目录）─────────
+    tools3000::notes::NotesStore::instance().initialize(
+        tools3000::core::WinUtils::getConfigDirectory());
+    tools3000::notes::registerNotesHandlers();
+
     // 历史英文兜底用户自动平滑升级：未显式锁定英语且系统语种现已受支持时切回跟随系统 ("auto")
     tools3000::core::UiI18n::migrateFallbackEnglishPreferenceIfApplicable();
 
@@ -1391,6 +1400,12 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
     auto& tray = tools3000::tray::TrayIcon::instance();
     tray.create(hwnd);
 
+    // 待办提醒：独立巡检线程，命中后复用托盘气泡（线程安全，自动切回主线程）
+    tools3000::notes::ReminderService::instance().start(
+        [](const std::wstring& title, const std::wstring& message) {
+            tools3000::tray::TrayIcon::instance().showNotification(title, message, NIIF_INFO, 8000);
+        });
+
     tray.onOpenSettings([]() { showSettingsWindow(); });
     tray.onExit([hwnd]() { PostMessageW(hwnd, WM_CLOSE, 0, 0); });
 
@@ -1403,6 +1418,9 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
     });
     tray.onClipboard([]() {
         tools3000::ui::activeClipboardPopupHost().show(GetModuleHandleW(nullptr));
+    });
+    tray.onNotes([]() {
+        tools3000::ui::NotesWindow::instance().show(GetModuleHandleW(nullptr));
     });
     tray.onPauseGesture([]() { tools3000::core::EventBus::instance().publish(tools3000::core::ActionToggleGesturePauseEvent{}); });
     tray.onQuickFeature([](const std::string& feature) {
@@ -4454,6 +4472,8 @@ void shutdownSubsystems() {
     tools3000::ui::PasteQueueOverlay::instance().shutdown();
     tools3000::ui::ToastOverlay::instance().shutdown();
     tools3000::ui::SpotlightOverlay::instance().shutdown();
+    tools3000::notes::ReminderService::instance().stop();
+    tools3000::ui::NotesWindow::instance().destroy();
     tools3000::ui::WebViewEnvironmentManager::instance().shutdown();
     tools3000::core::RemoteMasterEngine::instance().shutdown();
     tools3000::core::WinUtils::emergencyFlushInputState();

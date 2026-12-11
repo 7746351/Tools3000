@@ -200,6 +200,7 @@ set(CAPTURE_OBJECT_SOURCES
     src/capture/CaptureBackend.cpp
     src/capture/WgcWindowCaptureBackend.cpp
     src/capture/CaptureToolbarLayout.cpp
+    src/capture/CaptureToolbarCustomization.cpp
     src/capture/CaptureDropdownMenu.cpp
     src/capture/CaptureStylePopover.cpp
     src/capture/CaptureColorDialog.cpp
@@ -612,6 +613,10 @@ set(HOST_OTHER_SOURCES
     src/ui/QuickLookWindow.cpp
     src/ui/SearchWindow.cpp
     src/ui/SettingsWindow.cpp
+    src/ui/NotesWindow.cpp
+    src/notes/NotesStore.cpp
+    src/notes/ReminderService.cpp
+    src/notes/NotesIpc.cpp
     src/ui/ToastOverlay.cpp
     src/ui/TrayWindow.cpp
     src/Tools3000.rc

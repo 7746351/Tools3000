@@ -962,6 +962,7 @@ void TrayIcon::showNativeContextMenu(POINT pt) {
 
     AppendMenuW(hMenu, MF_STRING, static_cast<UINT_PTR>(TrayMenuId::Search), tools3000::core::trWCstr(L"文件搜索", L"File Search"));
     AppendMenuW(hMenu, MF_STRING, static_cast<UINT_PTR>(TrayMenuId::Clipboard), tools3000::core::trWCstr(L"历史剪贴板", L"Clipboard History"));
+    AppendMenuW(hMenu, MF_STRING, static_cast<UINT_PTR>(TrayMenuId::Notes), tools3000::core::trWCstr(L"随笔与待办", L"Notes & To-dos"));
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hMenu, MF_STRING, static_cast<UINT_PTR>(TrayMenuId::PauseGesture),
                 m_gesturePaused.load(std::memory_order_acquire)

@@ -164,3 +164,38 @@
     flex: 1 1 200px;
   }
 }
+
+/* 截图工具栏自定义：显隐开关 + 上下排序 */
+.capture-page__toolbar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.capture-page__toolbar-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px;
+  border-radius: 8px;
+}
+
+.capture-page__toolbar-item:hover {
+  background: var(--surface-hover, rgba(127, 127, 127, 0.08));
+}
+
+.capture-page__toolbar-item-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.capture-page__toolbar-item-order {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+

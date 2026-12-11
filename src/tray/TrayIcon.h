@@ -39,6 +39,7 @@ enum class TrayMenuId : UINT {
     Search          = 1005,
     RestartElevated = 1006,
     Clipboard       = 1007,
+    Notes           = 1008,
     Separator       = 0,
     Exit            = 1099
 };
@@ -103,6 +104,7 @@ public:
     void onRecording(TrayEventCallback callback)     { m_callbacks[TrayMenuId::Recording]    = std::move(callback); }
     void onSearch(TrayEventCallback callback)        { m_callbacks[TrayMenuId::Search]       = std::move(callback); }
     void onClipboard(TrayEventCallback callback)     { m_callbacks[TrayMenuId::Clipboard]    = std::move(callback); }
+    void onNotes(TrayEventCallback callback)         { m_callbacks[TrayMenuId::Notes]        = std::move(callback); }
     void onPauseGesture(TrayEventCallback callback)  { m_callbacks[TrayMenuId::PauseGesture] = std::move(callback); }
     void onRestartElevated(TrayEventCallback callback) { m_callbacks[TrayMenuId::RestartElevated] = std::move(callback); }
     void onExit(TrayEventCallback callback)          { m_callbacks[TrayMenuId::Exit]         = std::move(callback); }

@@ -43,6 +43,7 @@ import {
   MousePointerClick,
   Monitor,
   ScanText,
+  SlidersHorizontal,
   VolumeX,
   Zap,
 } from 'lucide-react';
@@ -111,7 +112,40 @@ interface CaptureSettings {
   pinShowBorder?: boolean;
   pinBorderStyle?: 'soft_glow' | 'vivid_glow' | 'shadow_only';
   contextMenuPinImage?: boolean;
+  // 截图主工具栏自定义：隐藏项、展示顺序与可选项目录（目录由 C++ 单一事实源下发）
+  toolbarHidden?: string[];
+  toolbarOrder?: string[];
+  toolbarItems?: CaptureToolbarItem[];
 }
+
+interface CaptureToolbarItem {
+  id: string;
+  labelKey: CaptureToolbarLabelKey;
+  group: 'tools' | 'ops' | 'system' | 'actions' | string;
+}
+
+type CaptureToolbarLabelKey =
+  | 'capture.toolbarItemShape'
+  | 'capture.toolbarItemPen'
+  | 'capture.toolbarItemArrow'
+  | 'capture.toolbarItemText'
+  | 'capture.toolbarItemNumber'
+  | 'capture.toolbarItemMagnifier'
+  | 'capture.toolbarItemMosaic'
+  | 'capture.toolbarItemInpaint'
+  | 'capture.toolbarItemUndo'
+  | 'capture.toolbarItemRedo'
+  | 'capture.toolbarItemRecord'
+  | 'capture.toolbarItemBeauty'
+  | 'capture.toolbarItemCopy'
+  | 'capture.toolbarItemQuickSave'
+  | 'capture.toolbarItemCancel'
+  | 'capture.toolbarItemConfirm'
+  | 'capture.actionShortcutOcr'
+  | 'capture.actionShortcutTranslate'
+  | 'capture.actionShortcutQrCode'
+  | 'capture.actionShortcutPin'
+  | 'capture.actionShortcutScrollCapture';
 
 interface RecordingSettings {
   format: string;
@@ -450,6 +484,61 @@ export const CapturePage: FC = () => {
         } catch { /* keep usable */ }
       });
   }, [t]);
+
+  const toolbarItems = capture.toolbarItems ?? [];
+  const toolbarHiddenSet = new Set(capture.toolbarHidden ?? []);
+  const toolbarOrderedItems = (() => {
+    const catalogIds = toolbarItems.map((item) => item.id);
+    const configured = (capture.toolbarOrder && capture.toolbarOrder.length > 0
+      ? capture.toolbarOrder
+      : catalogIds
+    ).filter((id) => catalogIds.includes(id));
+    const remainder = catalogIds.filter((id) => !configured.includes(id));
+    const byId = new Map(toolbarItems.map((item) => [item.id, item]));
+    return [...configured, ...remainder]
+      .map((id) => byId.get(id))
+      .filter((item): item is CaptureToolbarItem => Boolean(item));
+  })();
+
+  const saveToolbarLayout = useCallback((hidden: string[], order: string[]) => {
+    setCapture((prev) => ({ ...prev, toolbarHidden: hidden, toolbarOrder: order }));
+    bridgeRequest<OperationResult>('capture.updateSettings', { toolbarHidden: hidden, toolbarOrder: order })
+      .then((result) => { if (!result.success) throw new Error(result.error || 'update failed'); })
+      .catch(async (error) => {
+        toast.error(t('capture.saveFailed'), { description: String(error) });
+        try {
+          const latest = await bridgeRequest<CaptureSettings>('capture.getSettings');
+          setCapture((prev) => ({
+            ...prev,
+            ...latest,
+            beautyShellTheme: normalizeBeautyShellTheme(latest.beautyShellTheme),
+          }));
+        } catch { /* keep usable */ }
+      });
+  }, [t]);
+
+  const handleToolbarItemVisibility = useCallback((id: string, visible: boolean) => {
+    const hidden = new Set(capture.toolbarHidden ?? []);
+    if (visible) hidden.delete(id);
+    else hidden.add(id);
+    saveToolbarLayout(
+      toolbarOrderedItems.filter((item) => hidden.has(item.id)).map((item) => item.id),
+      toolbarOrderedItems.map((item) => item.id),
+    );
+  }, [capture.toolbarHidden, toolbarOrderedItems, saveToolbarLayout]);
+
+  const moveToolbarItem = useCallback((index: number, delta: number) => {
+    const ids = toolbarOrderedItems.map((item) => item.id);
+    const target = index + delta;
+    if (target < 0 || target >= ids.length) return;
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    saveToolbarLayout(capture.toolbarHidden ?? [], ids);
+  }, [capture.toolbarHidden, toolbarOrderedItems, saveToolbarLayout]);
+
+  const resetToolbarLayout = useCallback(() => {
+    saveToolbarLayout([], []);
+    toast.success(t('capture.toolbarResetDone'));
+  }, [saveToolbarLayout, t]);
 
   const updateRecording = useCallback((key: keyof RecordingSettings, value: unknown) => {
     setRecording(prev => ({ ...prev, [key]: value }));
@@ -1056,6 +1145,55 @@ export const CapturePage: FC = () => {
               checked={capture.showShortcutHints}
               onChange={(v) => updateCapture('showShortcutHints', v)}
             />
+          </Card>
+        </SettingGroup>
+
+        <SettingGroup title={t('capture.toolbarSectionTitle')} icon={<SlidersHorizontal size={18} />}>
+          <Card>
+            <SettingRow
+              label={t('capture.toolbarSectionTitle')}
+              description={t('capture.toolbarSectionDesc')}
+              layout="vertical"
+            >
+              <div className="capture-page__toolbar-list">
+                {toolbarOrderedItems.map((item, index) => (
+                  <div key={item.id} className="capture-page__toolbar-item">
+                    <Toggle
+                      id={`capture-toolbar-${item.id}`}
+                      label={t(item.labelKey)}
+                      checked={!toolbarHiddenSet.has(item.id)}
+                      onChange={(visible) => handleToolbarItemVisibility(item.id, visible)}
+                      className="capture-page__toolbar-item-toggle"
+                    />
+                    <div className="capture-page__toolbar-item-order">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={index === 0}
+                        onClick={() => moveToolbarItem(index, -1)}
+                        ariaLabel={t('capture.toolbarMoveUp')}
+                        title={t('capture.toolbarMoveUp')}
+                      >
+                        ↑
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={index === toolbarOrderedItems.length - 1}
+                        onClick={() => moveToolbarItem(index, 1)}
+                        ariaLabel={t('capture.toolbarMoveDown')}
+                        title={t('capture.toolbarMoveDown')}
+                      >
+                        ↓
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SettingRow>
+            <SettingRow label={t('capture.toolbarReset')}>
+              <Button variant="ghost" onClick={resetToolbarLayout}>{t('capture.toolbarReset')}</Button>
+            </SettingRow>
           </Card>
         </SettingGroup>
 

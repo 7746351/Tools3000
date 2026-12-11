@@ -1,4 +1,5 @@
 #include "capture/CaptureToolbarLayout.h"
+#include "capture/CaptureToolbarCustomization.h"
 #include "core/i18n/UiI18n.h"
 #include "capture/CaptureDropdownMenu.h"
 #include "capture/CaptureTextEditor.h"
@@ -14,6 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <format>
@@ -36,10 +39,86 @@ struct ButtonSpec {
     bool isSeparatorBefore = false;
     std::wstring tooltipHint;
     bool joinWithPrev = false;
+    std::string itemId;  // 工具栏自定义稳定 id（空表示不参与自定义）
 };
 
 bool useChineseLabels() {
     return tools3000::core::isUiLanguageChinese();
+}
+
+// 主工具栏按钮 → 稳定自定义 id（仅截图模式参与自定义，录屏模式与工具组内重复项不参与）
+std::string toolbarItemIdForSpec(const ButtonSpec& spec) {
+    switch (spec.command) {
+        case ToolbarCommand::SelectTool:
+            if (spec.tool == MarkupTool::Rectangle || spec.tool == MarkupTool::Ellipse ||
+                spec.tool == MarkupTool::Line || spec.tool == MarkupTool::Spotlight) {
+                return "tool.shape";
+            }
+            if (spec.tool == MarkupTool::Pen || spec.tool == MarkupTool::Highlight) {
+                return "tool.pen";
+            }
+            if (spec.tool == MarkupTool::Arrow) return "tool.arrow";
+            if (spec.tool == MarkupTool::Text) return "tool.text";
+            if (spec.tool == MarkupTool::Number) return "tool.number";
+            if (spec.tool == MarkupTool::Magnifier) return "tool.magnifier";
+            if (spec.tool == MarkupTool::Mosaic || spec.tool == MarkupTool::Blur) return "tool.mosaic";
+            if (spec.tool == MarkupTool::Inpaint) return "tool.inpaint";
+            return {};
+        case ToolbarCommand::Undo: return "action.undo";
+        case ToolbarCommand::Redo: return "action.redo";
+        case ToolbarCommand::ExtractText: return "action.ocr";
+        case ToolbarCommand::Translate: return "action.translate";
+        case ToolbarCommand::ScanQrCode: return "action.qrcode";
+        case ToolbarCommand::PinWindow: return "action.pin";
+        case ToolbarCommand::ScrollCapture: return "action.scroll";
+        case ToolbarCommand::StartRecord: return "action.record";
+        case ToolbarCommand::ToggleBeautyShell: return "action.beauty";
+        case ToolbarCommand::Copy: return "action.copy";
+        case ToolbarCommand::QuickSave: return "action.quicksave";
+        case ToolbarCommand::Cancel: return "action.cancel";
+        case ToolbarCommand::Confirm: return "action.confirm";
+        default: return {};
+    }
+}
+
+// 应用用户自定义：隐藏 → 排序 → 按分组重算分隔线，保证任意裁剪下工具栏仍然规整
+void applyToolbarCustomization(std::vector<ButtonSpec>& specs) {
+    for (auto& spec : specs) {
+        spec.itemId = toolbarItemIdForSpec(spec);
+    }
+    const auto customization = loadToolbarCustomization();
+    if (customization.hidden.empty() && customization.order.empty()) {
+        return;
+    }
+    if (!customization.hidden.empty()) {
+        const std::unordered_set<std::string> hidden(customization.hidden.begin(), customization.hidden.end());
+        specs.erase(std::remove_if(specs.begin(), specs.end(), [&](const ButtonSpec& spec) {
+            return !spec.itemId.empty() && hidden.count(spec.itemId) > 0;
+        }), specs.end());
+    }
+    if (!customization.order.empty()) {
+        std::unordered_map<std::string, std::size_t> rank;
+        rank.reserve(customization.order.size());
+        for (std::size_t i = 0; i < customization.order.size(); ++i) {
+            rank.emplace(customization.order[i], i);
+        }
+        const std::size_t unlistedRank = customization.order.size();
+        std::stable_sort(specs.begin(), specs.end(), [&](const ButtonSpec& lhs, const ButtonSpec& rhs) {
+            const auto lhsIt = rank.find(lhs.itemId);
+            const auto rhsIt = rank.find(rhs.itemId);
+            const std::size_t lhsRank = lhsIt == rank.end() ? unlistedRank : lhsIt->second;
+            const std::size_t rhsRank = rhsIt == rank.end() ? unlistedRank : rhsIt->second;
+            return lhsRank < rhsRank;
+        });
+    }
+    std::string previousGroup;
+    for (auto& spec : specs) {
+        const std::string group = toolbarItemGroup(spec.itemId);
+        spec.isSeparatorBefore = !previousGroup.empty() && !group.empty() && group != previousGroup;
+        if (!group.empty()) {
+            previousGroup = group;
+        }
+    }
 }
 
 // 1. 主工具栏规格
@@ -248,6 +327,9 @@ std::vector<ButtonSpec> primaryButtonSpecs(const CaptureState& state, bool zh) {
     specs.push_back({ToolbarCommand::QuickSave, MarkupTool::Rectangle, {}, L"", 32.0f, 0, LineStyle::Solid, ArrowStyle::Standard, false, false, false, false});
     specs.push_back({ToolbarCommand::Cancel, MarkupTool::Rectangle, {}, L"", 32.0f, 0, LineStyle::Solid, ArrowStyle::Standard, false, false, false, false});
     specs.push_back({ToolbarCommand::Confirm, MarkupTool::Rectangle, {}, L"", 42.0f, 0, LineStyle::Solid, ArrowStyle::Standard, false, false, false, false});
+
+    // 用户自定义：隐藏 / 排序 / 分隔线重算（未配置时零变化）
+    applyToolbarCustomization(specs);
 
     return specs;
 }
