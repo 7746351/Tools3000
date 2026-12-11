@@ -5109,6 +5109,7 @@
     "emptyTrash": "Il cestino è vuoto",
     "emptyArchived": "Nulla archiviato",
     "emptyFavorite": "Nessuna preferita",
-    "purgeConfirm": "Eliminare definitivamente? L’operazione è irreversibile."
+    "purgeConfirm": "Eliminare definitivamente? L’operazione è irreversibile.",
+    "hotkeyOpen": "Open Notes"
   }
 }

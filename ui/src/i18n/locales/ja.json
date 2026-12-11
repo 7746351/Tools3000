@@ -5109,6 +5109,7 @@
     "emptyTrash": "ゴミ箱は空です",
     "emptyArchived": "アーカイブはありません",
     "emptyFavorite": "お気に入りはまだありません",
-    "purgeConfirm": "完全に削除しますか？元に戻せません。"
+    "purgeConfirm": "完全に削除しますか？元に戻せません。",
+    "hotkeyOpen": "Open Notes"
   }
 }

@@ -5109,6 +5109,7 @@
     "emptyTrash": "La corbeille est vide",
     "emptyArchived": "Rien d’archivé",
     "emptyFavorite": "Aucun favori",
-    "purgeConfirm": "Supprimer définitivement ? Action irréversible."
+    "purgeConfirm": "Supprimer définitivement ? Action irréversible.",
+    "hotkeyOpen": "Open Notes"
   }
 }

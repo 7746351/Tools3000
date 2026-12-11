@@ -5109,6 +5109,7 @@
     "emptyTrash": "A lixeira está vazia",
     "emptyArchived": "Nada arquivado",
     "emptyFavorite": "Nenhuma favorita ainda",
-    "purgeConfirm": "Excluir permanentemente? Não é possível desfazer."
+    "purgeConfirm": "Excluir permanentemente? Não é possível desfazer.",
+    "hotkeyOpen": "Open Notes"
   }
 }

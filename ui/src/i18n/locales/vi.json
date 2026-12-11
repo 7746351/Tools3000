@@ -5109,6 +5109,7 @@
     "emptyTrash": "Thùng rác trống",
     "emptyArchived": "Không có mục lưu trữ",
     "emptyFavorite": "Chưa có mục yêu thích",
-    "purgeConfirm": "Xóa vĩnh viễn? Không thể hoàn tác."
+    "purgeConfirm": "Xóa vĩnh viễn? Không thể hoàn tác.",
+    "hotkeyOpen": "Open Notes"
   }
 }

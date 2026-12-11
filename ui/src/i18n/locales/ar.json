@@ -5109,6 +5109,7 @@
     "emptyTrash": "سلة المهملات فارغة",
     "emptyArchived": "لا يوجد محتوى مؤرشف",
     "emptyFavorite": "لا مفضلات بعد",
-    "purgeConfirm": "حذف نهائي؟ لا يمكن التراجع."
+    "purgeConfirm": "حذف نهائي؟ لا يمكن التراجع.",
+    "hotkeyOpen": "Open Notes"
   }
 }

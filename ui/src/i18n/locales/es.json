@@ -5109,6 +5109,7 @@
     "emptyTrash": "La papelera está vacía",
     "emptyArchived": "Nada archivado",
     "emptyFavorite": "Aún no hay favoritas",
-    "purgeConfirm": "¿Eliminar definitivamente? No se puede deshacer."
+    "purgeConfirm": "¿Eliminar definitivamente? No se puede deshacer.",
+    "hotkeyOpen": "Open Notes"
   }
 }

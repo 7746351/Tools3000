@@ -5109,6 +5109,7 @@
     "emptyTrash": "Trash is empty",
     "emptyArchived": "Nothing archived",
     "emptyFavorite": "No favorites yet",
-    "purgeConfirm": "Delete permanently? This cannot be undone."
+    "purgeConfirm": "Delete permanently? This cannot be undone.",
+    "hotkeyOpen": "Open Notes"
   }
 }

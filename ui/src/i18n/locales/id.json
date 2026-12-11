@@ -5109,6 +5109,7 @@
     "emptyTrash": "Sampah kosong",
     "emptyArchived": "Tidak ada yang diarsipkan",
     "emptyFavorite": "Belum ada favorit",
-    "purgeConfirm": "Hapus permanen? Tidak dapat dibatalkan."
+    "purgeConfirm": "Hapus permanen? Tidak dapat dibatalkan.",
+    "hotkeyOpen": "Open Notes"
   }
 }

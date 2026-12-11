@@ -5109,6 +5109,7 @@
     "emptyTrash": "Papierkorb ist leer",
     "emptyArchived": "Nichts archiviert",
     "emptyFavorite": "Noch keine Favoriten",
-    "purgeConfirm": "Endgültig löschen? Das kann nicht rückgängig gemacht werden."
+    "purgeConfirm": "Endgültig löschen? Das kann nicht rückgängig gemacht werden.",
+    "hotkeyOpen": "Open Notes"
   }
 }

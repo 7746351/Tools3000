@@ -5109,6 +5109,7 @@
     "emptyTrash": "Kosz jest pusty",
     "emptyArchived": "Nic nie zarchiwizowano",
     "emptyFavorite": "Brak ulubionych",
-    "purgeConfirm": "Usunąć trwale? Tej operacji nie można cofnąć."
+    "purgeConfirm": "Usunąć trwale? Tej operacji nie można cofnąć.",
+    "hotkeyOpen": "Open Notes"
   }
 }

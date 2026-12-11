@@ -5109,6 +5109,7 @@
     "emptyTrash": "回收站是空的",
     "emptyArchived": "没有归档内容",
     "emptyFavorite": "还没有收藏",
-    "purgeConfirm": "彻底删除？此操作无法撤销。"
+    "purgeConfirm": "彻底删除？此操作无法撤销。",
+    "hotkeyOpen": "打开随记与待办"
   }
 }

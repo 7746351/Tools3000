@@ -5109,6 +5109,7 @@
     "emptyTrash": "휴지통이 비어 있습니다",
     "emptyArchived": "보관된 항목이 없습니다",
     "emptyFavorite": "즐겨찾기가 없습니다",
-    "purgeConfirm": "영구 삭제할까요? 되돌릴 수 없습니다."
+    "purgeConfirm": "영구 삭제할까요? 되돌릴 수 없습니다.",
+    "hotkeyOpen": "Open Notes"
   }
 }

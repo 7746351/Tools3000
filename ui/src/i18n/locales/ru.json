@@ -5109,6 +5109,7 @@
     "emptyTrash": "Корзина пуста",
     "emptyArchived": "В архиве пусто",
     "emptyFavorite": "Избранного пока нет",
-    "purgeConfirm": "Удалить навсегда? Действие необратимо."
+    "purgeConfirm": "Удалить навсегда? Действие необратимо.",
+    "hotkeyOpen": "Open Notes"
   }
 }

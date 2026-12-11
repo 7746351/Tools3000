@@ -1404,6 +1404,9 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
     tools3000::notes::ReminderService::instance().start(
         [](const std::wstring& title, const std::wstring& message) {
             tools3000::tray::TrayIcon::instance().showNotification(title, message, NIIF_INFO, 8000);
+            // 应用内 Toast 同步提醒（EventBus 订阅端会切回主线程）
+            tools3000::core::EventBus::instance().publish(
+                tools3000::core::ShowToastEvent{title + L" · " + message});
         });
 
     tray.onOpenSettings([]() { showSettingsWindow(); });
@@ -2013,6 +2016,21 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
         "/hotkeys/Translate Selection", translateFallback.toString());
     const auto translateHotkey = translateText.empty() ? tools3000::core::HotkeyDef{}
         : tools3000::core::HotkeyDef::fromString(translateText).value_or(translateFallback);
+    // 随记与待办：全局呼出独立窗口（Alt+N，可在快捷键设置中修改/清空）
+    const tools3000::core::HotkeyDef notesFallback{tools3000::core::ModKey::Alt, 'N'};
+    const auto notesHotkeyText = tools3000::core::ConfigManager::instance().get<std::string>(
+        "/hotkeys/Open Notes", notesFallback.toString());
+    const auto notesHotkey = notesHotkeyText.empty() ? tools3000::core::HotkeyDef{}
+        : tools3000::core::HotkeyDef::fromString(notesHotkeyText).value_or(notesFallback);
+    tools3000::core::HotkeyManager::instance().registerHotkey("Open Notes", notesHotkey, []() {
+        HWND fg = GetForegroundWindow();
+        if (fg && (tools3000::core::WinUtils::shouldSuspendHotkeysForWindow(fg) ||
+                   tools3000::core::WinUtils::isWindowGloballyExcluded(fg))) {
+            return;
+        }
+        tools3000::ui::NotesWindow::instance().show(GetModuleHandleW(nullptr));
+    });
+
     tools3000::core::HotkeyManager::instance().registerHotkey("Translate Selection", translateHotkey, []() {
         HWND fg = GetForegroundWindow();
         if (fg && (tools3000::core::WinUtils::shouldSuspendHotkeysForWindow(fg) ||
