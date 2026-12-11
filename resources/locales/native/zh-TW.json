@@ -1379,5 +1379,9 @@
   "Select Folder for Pinned Search": "選擇固定搜尋資料夾",
   "Last used in {0}": "{0} 上次使用的位置",
   "Recent folders": "最近使用的資料夾",
-  "No recent folders yet": "尚無最近使用的資料夾"
+  "No recent folders yet": "尚無最近使用的資料夾",
+  "Untitled task": "未命名待辦",
+  "Task Reminder": "待辦提醒",
+  "Notes & To-dos": "隨記與待辦",
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6"
 }

@@ -183,7 +183,7 @@
 }
 
 .capture-page__toolbar-item:hover {
-  background: var(--surface-hover, rgba(127, 127, 127, 0.08));
+  background: var(--bg-surface-hover);
 }
 
 .capture-page__toolbar-item-toggle {

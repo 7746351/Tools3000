@@ -467,7 +467,7 @@ export function parseQuickInput(
 
   const tags: string[] = [];
   const seen = new Set<string>();
-  rest = rest.replace(TAG_PATTERN, (match, lead: string, tag: string) => {
+  rest = rest.replace(TAG_PATTERN, (_match, lead: string, tag: string) => {
     const normalized = tag.trim();
     const dedupeKey = normalized.toLowerCase();
     if (normalized && !seen.has(dedupeKey) && tags.length < 8) {

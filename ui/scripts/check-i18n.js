@@ -272,8 +272,13 @@ function checkSourceCodeFallbacksAndNakedChinese() {
     /Chinese/
   ];
 
+  // 自然语言时间解析器的词法数据（中文星期/时段/相对时间词），属于解析规则而非 UI 文案。
+  // 仅豁免该文件的裸中文扫描；t() fallback 英文规范仍然生效。
+  const lexiconFiles = new Set([path.normalize('src/notes/quickSyntax.ts')]);
+
   for (const file of files) {
     if (file.endsWith('.test.tsx') || file.endsWith('.spec.tsx') || file.endsWith('.test.ts') || file.endsWith('useBridge.ts')) continue;
+    if (lexiconFiles.has(path.relative('./', file).split(path.sep).join('/'))) continue;
     const content = fs.readFileSync(file, 'utf8');
 
     // 1. Fallback 必须英文

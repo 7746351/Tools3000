@@ -18,10 +18,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { bridgeRequest } from '../hooks/useBridge';
-import { parseQuickInput, previewQuickInput } from '../notes/quickSyntax';
-import { markdownExcerpt, renderMarkdown } from '../notes/markdown';
-import './NotesPage.css';
+import { bridgeRequest } from './hooks/useBridge';
+import { parseQuickInput, previewQuickInput } from './notes/quickSyntax';
+import { markdownExcerpt, renderMarkdown } from './notes/markdown';
+import './pages/NotesPage.css';
 
 interface NoteItem {
   id: string;

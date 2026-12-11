@@ -1379,5 +1379,9 @@
   "Select Folder for Pinned Search": "고정 검색용 폴더 선택",
   "Last used in {0}": "{0}에서 마지막으로 사용한 위치",
   "Recent folders": "최근 폴더",
-  "No recent folders yet": "아직 최근 폴더가 없습니다"
+  "No recent folders yet": "아직 최근 폴더가 없습니다",
+  "Untitled task": "Untitled task",
+  "Task Reminder": "Task Reminder",
+  "Notes & To-dos": "Notes & To-dos",
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6"
 }

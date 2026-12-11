@@ -1,4 +1,5 @@
 #include "notes/NotesStore.h"
+#include "core/utils/WinUtils.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -210,7 +211,7 @@ void NotesStore::pruneSnapshotsLocked() const {
     for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
         if (ec) break;
         if (!entry.is_regular_file(ec)) continue;
-        const auto name = entry.path().filename().string();
+        const auto name = tools3000::core::WinUtils::pathToUtf8(entry.path().filename());
         if (isSafeSnapshotName(name)) {
             names.push_back(name);
         }
@@ -460,7 +461,7 @@ std::vector<NotesSnapshotInfo> NotesStore::snapshots() const {
     for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
         if (ec) break;
         if (!entry.is_regular_file(ec)) continue;
-        const auto name = entry.path().filename().string();
+        const auto name = tools3000::core::WinUtils::pathToUtf8(entry.path().filename());
         if (!isSafeSnapshotName(name)) continue;
         NotesSnapshotInfo info;
         info.name = name;
