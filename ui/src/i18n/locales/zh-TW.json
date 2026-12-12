@@ -5147,6 +5147,15 @@
     "hintClose": "Esc 關閉",
     "favorites": "常用程式",
     "addFavorite": "新增程式",
-    "removeFavorite": "從啟動器移除"
+    "removeFavorite": "從啟動器移除",
+    "searchApps": "搜尋應用程式",
+    "backToApps": "返回程式",
+    "emptyBoard": "尚未固定程式",
+    "dropHint": "將程式或捷徑拖曳至此，或按一下 + 新增",
+    "dropToAdd": "放開以新增至啟動器",
+    "reorderHint": "拖曳圖示可調整位置",
+    "favoritesFull": "最多可固定 {{limit}} 個程式",
+    "addFailed": "部分項目無法新增，僅支援有效的程式、捷徑或檔案",
+    "dropUnsupported": "無法讀取拖入檔案的路徑，請改用 + 按鈕新增"
   }
 }

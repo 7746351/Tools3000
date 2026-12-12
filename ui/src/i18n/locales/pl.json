@@ -5147,6 +5147,15 @@
     "hintClose": "Esc zamknij",
     "favorites": "Ulubione",
     "addFavorite": "Dodaj program",
-    "removeFavorite": "Usuń z launchera"
+    "removeFavorite": "Usuń z launchera",
+    "searchApps": "Szukaj aplikacji",
+    "backToApps": "Wróć do programów",
+    "emptyBoard": "Brak przypiętych programów",
+    "dropHint": "Przeciągnij programy lub skróty tutaj albo kliknij +, aby dodać",
+    "dropToAdd": "Upuść, aby dodać do launchera",
+    "reorderHint": "Przeciągnij ikony, aby zmienić układ",
+    "favoritesFull": "Można przypiąć maksymalnie {{limit}} programów",
+    "addFailed": "Niektóre elementy nie mogły zostać dodane. Obsługiwane są tylko prawidłowe programy, skróty lub pliki",
+    "dropUnsupported": "Nie można odczytać ścieżek upuszczonych plików. Użyj przycisku +, aby dodać"
   }
 }

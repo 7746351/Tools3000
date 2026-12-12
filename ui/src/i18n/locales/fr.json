@@ -5147,6 +5147,15 @@
     "hintClose": "Échap fermer",
     "favorites": "Favoris",
     "addFavorite": "Ajouter un programme",
-    "removeFavorite": "Retirer du lanceur"
+    "removeFavorite": "Retirer du lanceur",
+    "searchApps": "Rechercher des applications",
+    "backToApps": "Retour aux programmes",
+    "emptyBoard": "Aucun programme épinglé",
+    "dropHint": "Glissez des programmes ou des raccourcis ici ou cliquez sur +",
+    "dropToAdd": "Relâchez pour ajouter au lanceur",
+    "reorderHint": "Faites glisser les icônes pour les réorganiser",
+    "favoritesFull": "Jusqu’à {{limit}} programmes peuvent être épinglés",
+    "addFailed": "Certains éléments n’ont pas pu être ajoutés. Seuls les programmes, raccourcis ou fichiers valides sont pris en charge",
+    "dropUnsupported": "Impossible de lire les chemins des fichiers déposés ici. Utilisez le bouton + pour ajouter"
   }
 }

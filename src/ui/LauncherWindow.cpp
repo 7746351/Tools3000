@@ -345,6 +345,46 @@ void LauncherWindow::initWebView() {
                                     try {
                                         if (!web_security::isTrustedMessageSource(args)) return S_OK;
                                         if (generation != m_generation.load()) return S_OK;
+
+                                        // 资源管理器拖入的文件：前端通过 postMessageWithAdditionalObjects
+                                        // 提交 File 对象，这里取出真实绝对路径并作为事件回推。
+                                        ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> args2;
+                                        if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&args2))) && args2) {
+                                            ComPtr<ICoreWebView2ObjectCollectionView> objects;
+                                            if (SUCCEEDED(args2->get_AdditionalObjects(&objects)) && objects) {
+                                                UINT count = 0;
+                                                objects->get_Count(&count);
+                                                auto paths = tools3000::core::json::array();
+                                                for (UINT i = 0; i < count; ++i) {
+                                                    ComPtr<IUnknown> unknown;
+                                                    if (FAILED(objects->GetValueAtIndex(i, &unknown)) || !unknown) {
+                                                        continue;
+                                                    }
+                                                    ComPtr<ICoreWebView2File> file;
+                                                    if (FAILED(unknown.As(&file)) || !file) continue;
+                                                    LPWSTR path = nullptr;
+                                                    if (SUCCEEDED(file->get_Path(&path)) && path) {
+                                                        paths.push_back(
+                                                            tools3000::core::WinUtils::wstringToUtf8(path));
+                                                        CoTaskMemFree(path);
+                                                    }
+                                                }
+                                                if (!paths.empty()) {
+                                                    const tools3000::core::json event = {
+                                                        {"type", "event"},
+                                                        {"event", "launcher.filesDropped"},
+                                                        {"data", {{"paths", std::move(paths)}}},
+                                                    };
+                                                    const std::wstring wide =
+                                                        tools3000::core::WinUtils::utf8ToWstring(event.dump());
+                                                    if (m_webView) {
+                                                        m_webView->PostWebMessageAsString(wide.c_str());
+                                                    }
+                                                    return S_OK;
+                                                }
+                                            }
+                                        }
+
                                         LPWSTR raw = nullptr;
                                         if (FAILED(args->TryGetWebMessageAsString(&raw)) || !raw) {
                                             return S_OK;

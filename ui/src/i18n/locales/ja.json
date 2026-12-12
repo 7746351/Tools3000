@@ -5147,6 +5147,15 @@
     "hintClose": "Esc 閉じる",
     "favorites": "よく使うアプリ",
     "addFavorite": "アプリを追加",
-    "removeFavorite": "ランチャーから削除"
+    "removeFavorite": "ランチャーから削除",
+    "searchApps": "アプリを検索",
+    "backToApps": "プログラムに戻る",
+    "emptyBoard": "固定されたプログラムはありません",
+    "dropHint": "プログラムやショートカットをここにドラッグするか、+ をクリックして追加",
+    "dropToAdd": "ドロップしてランチャーに追加",
+    "reorderHint": "アイコンをドラッグして配置を変更",
+    "favoritesFull": "固定できるプログラムは最大 {{limit}} 個です",
+    "addFailed": "一部の項目を追加できませんでした。有効なプログラム、ショートカット、ファイルのみ対応しています",
+    "dropUnsupported": "ドロップしたファイルのパスを読み取れません。+ ボタンから追加してください"
   }
 }

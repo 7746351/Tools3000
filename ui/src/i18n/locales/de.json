@@ -5147,6 +5147,15 @@
     "hintClose": "Esc schließen",
     "favorites": "Favoriten",
     "addFavorite": "Programm hinzufügen",
-    "removeFavorite": "Aus Launcher entfernen"
+    "removeFavorite": "Aus Launcher entfernen",
+    "searchApps": "Apps suchen",
+    "backToApps": "Zurück zu den Programmen",
+    "emptyBoard": "Noch keine Programme angeheftet",
+    "dropHint": "Ziehen Sie Programme oder Verknüpfungen hierher oder klicken Sie auf +",
+    "dropToAdd": "Loslassen zum Hinzufügen",
+    "reorderHint": "Symbole zum Anordnen ziehen",
+    "favoritesFull": "Bis zu {{limit}} Programme können angeheftet werden",
+    "addFailed": "Einige Elemente konnten nicht hinzugefügt werden. Nur gültige Programme, Verknüpfungen oder Dateien werden unterstützt",
+    "dropUnsupported": "Die Pfade abgelegter Dateien können hier nicht gelesen werden. Verwenden Sie stattdessen die Schaltfläche +"
   }
 }

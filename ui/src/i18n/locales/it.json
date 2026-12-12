@@ -5147,6 +5147,15 @@
     "hintClose": "Esc chiudi",
     "favorites": "Preferiti",
     "addFavorite": "Aggiungi programma",
-    "removeFavorite": "Rimuovi dal launcher"
+    "removeFavorite": "Rimuovi dal launcher",
+    "searchApps": "Cerca app",
+    "backToApps": "Torna ai programmi",
+    "emptyBoard": "Nessun programma fissato",
+    "dropHint": "Trascina qui programmi o collegamenti oppure fai clic su +",
+    "dropToAdd": "Rilascia per aggiungere al launcher",
+    "reorderHint": "Trascina le icone per riordinarle",
+    "favoritesFull": "Si possono fissare fino a {{limit}} programmi",
+    "addFailed": "Alcuni elementi non sono stati aggiunti. Sono supportati solo programmi, collegamenti o file validi",
+    "dropUnsupported": "Impossibile leggere i percorsi dei file trascinati qui. Usa il pulsante + per aggiungere"
   }
 }

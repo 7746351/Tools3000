@@ -53,7 +53,15 @@ json readFavorites() {
         if (!item.is_object()) continue;
         const std::string path = item.value("path", "");
         if (path.empty()) continue;
-        result.push_back({{"name", item.value("name", path)}, {"path", path}});
+        json normalized = {{"name", item.value("name", path)}, {"path", path}};
+        // 图标在程序面板中的网格坐标（列/行），由前端拖拽后写回。
+        for (const char* key : {"col", "row"}) {
+            if (item.contains(key) && item[key].is_number_integer()) {
+                const int coordinate = item[key].get<int>();
+                if (coordinate >= 0 && coordinate <= 10000) normalized[key] = coordinate;
+            }
+        }
+        result.push_back(std::move(normalized));
     }
     return result;
 }
@@ -76,7 +84,13 @@ json favoritesWithIcons() {
             const std::wstring ext = std::filesystem::path(wide).extension().wstring();
             icon = tools3000::core::WinUtils::getFileTypeIconBase64(ext, false, wide);
         }
-        items.push_back({{"name", item.value("name", path)}, {"path", path}, {"icon", icon}});
+        items.push_back({
+            {"name", item.value("name", path)},
+            {"path", path},
+            {"icon", icon},
+            {"col", item.value("col", -1)},
+            {"row", item.value("row", -1)},
+        });
     }
     return items;
 }
@@ -105,29 +119,109 @@ void registerLauncherIpc() {
     });
 
     bridge.registerHostHandler("launcher.addFavorite", [](const json& params) -> json {
-        const std::string path = params.value("path", "");
-        if (path.empty()) {
-            return {{"success", false}, {"error", "path is empty"}};
+        const bool batch = params.contains("paths") && params["paths"].is_array();
+        json favorites = readFavorites();
+        bool changed = false;
+        int added = 0;
+        int failed = 0;
+
+        // 返回 true 表示该路径已在收藏中（批量添加时按去重成功处理）。
+        auto containsPath = [&favorites](const std::string& path) {
+            return std::any_of(favorites.begin(), favorites.end(), [&path](const json& item) {
+                return item.value("path", "") == path;
+            });
+        };
+
+        auto appendOne = [&](const std::string& path, std::string name, int col, int row,
+                             std::string& error) -> bool {
+            if (path.empty()) {
+                error = "path is empty";
+                return false;
+            }
+            if (containsPath(path)) return true;
+            const std::wstring wide = tools3000::core::WinUtils::utf8ToWstring(path);
+            const bool shellTarget = path.starts_with("shell:");
+            if (!shellTarget && GetFileAttributesW(wide.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                error = "file not found";
+                return false;
+            }
+            if (favorites.size() >= kFavoritesLimit) {
+                error = "favorites full";
+                return false;
+            }
+            if (name.empty()) name = displayNameForPath(path);
+            json item = {{"name", name}, {"path", path}};
+            if (col >= 0 && row >= 0) {
+                item["col"] = col;
+                item["row"] = row;
+            }
+            favorites.push_back(std::move(item));
+            changed = true;
+            ++added;
+            return true;
+        };
+
+        if (batch) {
+            for (const auto& entry : params["paths"]) {
+                std::string path;
+                std::string name;
+                int col = -1;
+                int row = -1;
+                if (entry.is_string()) {
+                    path = entry.get<std::string>();
+                } else if (entry.is_object()) {
+                    path = entry.value("path", "");
+                    name = entry.value("name", "");
+                    col = entry.value("col", -1);
+                    row = entry.value("row", -1);
+                } else {
+                    continue;
+                }
+                std::string ignoredError;
+                if (!appendOne(path, name, col, row, ignoredError)) ++failed;
+            }
+            if (changed) {
+                tools3000::core::ConfigManager::instance().set<json>(kFavoritesKey, favorites);
+            }
+            return {{"success", failed == 0}, {"added", added}, {"failed", failed},
+                    {"items", favoritesWithIcons()}};
         }
-        const std::wstring wide = tools3000::core::WinUtils::utf8ToWstring(path);
-        const bool shellTarget = path.starts_with("shell:");
-        if (!shellTarget && GetFileAttributesW(wide.c_str()) == INVALID_FILE_ATTRIBUTES) {
-            return {{"success", false}, {"error", "file not found"}};
+
+        const std::string path = params.value("path", "");
+        const std::string name = params.value("name", "");
+        const int col = params.value("col", -1);
+        const int row = params.value("row", -1);
+        std::string error;
+        if (!appendOne(path, name, col, row, error)) {
+            return {{"success", false}, {"error", error}};
+        }
+        if (changed) {
+            tools3000::core::ConfigManager::instance().set<json>(kFavoritesKey, favorites);
+        }
+        return {{"success", true}, {"items", favoritesWithIcons()}};
+    });
+
+    bridge.registerHostHandler("launcher.saveLayout", [](const json& params) -> json {
+        const json entries = params.value("items", json::array());
+        if (!entries.is_array()) {
+            return {{"success", false}, {"error", "items is required"}};
         }
         json favorites = readFavorites();
-        for (const auto& item : favorites) {
-            if (item.value("path", "") == path) {
-                return {{"success", true}, {"items", favoritesWithIcons()}};
+        for (const auto& entry : entries) {
+            if (!entry.is_object()) continue;
+            const std::string path = entry.value("path", "");
+            const int col = entry.value("col", -1);
+            const int row = entry.value("row", -1);
+            if (path.empty() || col < 0 || row < 0) continue;
+            for (auto& item : favorites) {
+                if (item.value("path", "") != path) continue;
+                item["col"] = col;
+                item["row"] = row;
+                break;
             }
         }
-        if (favorites.size() >= kFavoritesLimit) {
-            return {{"success", false}, {"error", "favorites full"}};
-        }
-        std::string name = params.value("name", "");
-        if (name.empty()) name = displayNameForPath(path);
-        favorites.push_back({{"name", name}, {"path", path}});
         tools3000::core::ConfigManager::instance().set<json>(kFavoritesKey, favorites);
-        return {{"success", true}, {"items", favoritesWithIcons()}};
+        return {{"success", true}};
     });
 
     bridge.registerHostHandler("launcher.removeFavorite", [](const json& params) -> json {
@@ -148,12 +242,27 @@ void registerLauncherIpc() {
         dialog.hwndOwner = GetForegroundWindow();
         dialog.lpstrFile = buffer;
         dialog.nMaxFile = static_cast<DWORD>(std::size(buffer));
-        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
-        std::string path;
+        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER |
+                       OFN_ALLOWMULTISELECT;
+        json paths = json::array();
         if (GetOpenFileNameW(&dialog)) {
-            path = tools3000::core::WinUtils::wstringToUtf8(buffer);
+            // 多选时缓冲区为「目录\0文件名1\0文件名2\0\0」，单选时首项即完整路径。
+            const wchar_t* cursor = buffer;
+            const std::wstring first = cursor;
+            cursor += first.size() + 1;
+            if (*cursor == L'\0') {
+                paths.push_back(tools3000::core::WinUtils::wstringToUtf8(first));
+            } else {
+                const std::filesystem::path directory(first);
+                while (*cursor != L'\0') {
+                    const std::wstring fileName = cursor;
+                    paths.push_back(tools3000::core::WinUtils::wstringToUtf8(
+                        (directory / fileName).wstring()));
+                    cursor += fileName.size() + 1;
+                }
+            }
         }
-        if (path.empty()) {
+        if (paths.empty()) {
             return {{"success", false}, {"cancelled", true}};
         }
         // 文件对话框会让启动器失焦收起，选完后重新前置，继续添加
@@ -162,7 +271,9 @@ void registerLauncherIpc() {
                 tools3000::ui::LauncherWindow::instance().show(GetModuleHandleW(nullptr));
             }
         });
-        return {{"success", true}, {"path", path}, {"name", displayNameForPath(path)}};
+        const std::string firstPath = paths.front().get<std::string>();
+        return {{"success", true}, {"path", firstPath}, {"paths", paths},
+                {"name", displayNameForPath(firstPath)}};
     });
 
     bridge.registerHostHandler("launcher.open", [](const json& params) -> json {

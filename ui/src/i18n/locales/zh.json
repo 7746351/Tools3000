@@ -5147,6 +5147,15 @@
     "hintClose": "Esc 关闭",
     "favorites": "常用程序",
     "addFavorite": "添加程序",
-    "removeFavorite": "从启动器移除"
+    "removeFavorite": "从启动器移除",
+    "searchApps": "搜索应用",
+    "backToApps": "返回程序",
+    "emptyBoard": "还没有固定程序",
+    "dropHint": "把程序或快捷方式拖进来，也可点击 + 添加",
+    "dropToAdd": "松开以添加到启动器",
+    "reorderHint": "拖动图标可调整位置",
+    "favoritesFull": "最多可固定 {{limit}} 个程序",
+    "addFailed": "部分项目无法添加，仅支持有效的程序、快捷方式或文件",
+    "dropUnsupported": "当前环境无法读取拖入文件的路径，请使用 + 按钮添加"
   }
 }

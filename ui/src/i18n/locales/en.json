@@ -5147,6 +5147,15 @@
     "hintClose": "Esc Close",
     "favorites": "Favorites",
     "addFavorite": "Add program",
-    "removeFavorite": "Remove from launcher"
+    "removeFavorite": "Remove from launcher",
+    "searchApps": "Search apps",
+    "backToApps": "Back to programs",
+    "emptyBoard": "No programs pinned yet",
+    "dropHint": "Drag programs or shortcuts here, or click + to add",
+    "dropToAdd": "Drop to add to launcher",
+    "reorderHint": "Drag icons to rearrange",
+    "favoritesFull": "Up to {{limit}} programs can be pinned",
+    "addFailed": "Some items could not be added. Only valid programs, shortcuts, or files are supported",
+    "dropUnsupported": "Cannot read dropped file paths here. Use the + button to add instead"
   }
 }

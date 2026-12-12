@@ -5147,6 +5147,15 @@
     "hintClose": "Esc đóng",
     "favorites": "Thường dùng",
     "addFavorite": "Thêm chương trình",
-    "removeFavorite": "Xóa khỏi trình khởi chạy"
+    "removeFavorite": "Xóa khỏi trình khởi chạy",
+    "searchApps": "Tìm ứng dụng",
+    "backToApps": "Quay lại chương trình",
+    "emptyBoard": "Chưa có chương trình nào được ghim",
+    "dropHint": "Kéo chương trình hoặc lối tắt vào đây hoặc nhấp vào + để thêm",
+    "dropToAdd": "Thả để thêm vào trình khởi chạy",
+    "reorderHint": "Kéo biểu tượng để sắp xếp lại",
+    "favoritesFull": "Có thể ghim tối đa {{limit}} chương trình",
+    "addFailed": "Một số mục không thể thêm. Chỉ hỗ trợ chương trình, lối tắt hoặc tệp hợp lệ",
+    "dropUnsupported": "Không thể đọc đường dẫn tệp đã thả tại đây. Hãy dùng nút + để thêm"
   }
 }

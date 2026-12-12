@@ -5147,6 +5147,15 @@
     "hintClose": "Esc fechar",
     "favorites": "Favoritos",
     "addFavorite": "Adicionar programa",
-    "removeFavorite": "Remover do launcher"
+    "removeFavorite": "Remover do launcher",
+    "searchApps": "Pesquisar aplicativos",
+    "backToApps": "Voltar aos programas",
+    "emptyBoard": "Nenhum programa fixado",
+    "dropHint": "Arraste programas ou atalhos para cá ou clique em + para adicionar",
+    "dropToAdd": "Solte para adicionar ao iniciador",
+    "reorderHint": "Arraste os ícones para reorganizar",
+    "favoritesFull": "É possível fixar até {{limit}} programas",
+    "addFailed": "Alguns itens não puderam ser adicionados. Somente programas, atalhos ou arquivos válidos são compatíveis",
+    "dropUnsupported": "Não é possível ler os caminhos dos arquivos arrastados aqui. Use o botão + para adicionar"
   }
 }

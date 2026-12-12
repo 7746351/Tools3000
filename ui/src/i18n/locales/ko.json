@@ -5147,6 +5147,15 @@
     "hintClose": "Esc 닫기",
     "favorites": "자주 쓰는 앱",
     "addFavorite": "앱 추가",
-    "removeFavorite": "런처에서 제거"
+    "removeFavorite": "런처에서 제거",
+    "searchApps": "앱 검색",
+    "backToApps": "프로그램으로 돌아가기",
+    "emptyBoard": "고정된 프로그램 없음",
+    "dropHint": "프로그램이나 바로 가기를 여기로 끌어오거나 +를 클릭하여 추가",
+    "dropToAdd": "놓아서 런처에 추가",
+    "reorderHint": "아이콘을 끌어 위치 변경",
+    "favoritesFull": "최대 {{limit}}개 프로그램을 고정할 수 있습니다",
+    "addFailed": "일부 항목을 추가할 수 없습니다. 유효한 프로그램, 바로 가기 또는 파일만 지원됩니다",
+    "dropUnsupported": "여기서는 놓은 파일 경로를 읽을 수 없습니다. + 버튼을 사용하여 추가하세요"
   }
 }

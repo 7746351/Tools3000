@@ -5147,6 +5147,15 @@
     "hintClose": "Esc kapat",
     "favorites": "Sık kullanılanlar",
     "addFavorite": "Program ekle",
-    "removeFavorite": "Başlatıcıdan kaldır"
+    "removeFavorite": "Başlatıcıdan kaldır",
+    "searchApps": "Uygulamaları ara",
+    "backToApps": "Programlara dön",
+    "emptyBoard": "Sabitlenmiş program yok",
+    "dropHint": "Programları veya kısayolları buraya sürükleyin ya da + düğmesine tıklayın",
+    "dropToAdd": "Başlatıcıya eklemek için bırakın",
+    "reorderHint": "Simgeleri yeniden düzenlemek için sürükleyin",
+    "favoritesFull": "En fazla {{limit}} program sabitlenebilir",
+    "addFailed": "Bazı öğeler eklenemedi. Yalnızca geçerli programlar, kısayollar veya dosyalar desteklenir",
+    "dropUnsupported": "Bırakılan dosya yolları burada okunamıyor. Bunun yerine + düğmesini kullanın"
   }
 }

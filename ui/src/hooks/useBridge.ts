@@ -853,6 +853,7 @@ declare global {
     chrome?: {
       webview?: {
         postMessage: (message: string) => void;
+        postMessageWithAdditionalObjects?: (message: unknown, additionalObjects: ArrayLike<unknown>) => void;
         addEventListener: (type: string, listener: (e: MessageEvent) => void) => void;
       };
     };

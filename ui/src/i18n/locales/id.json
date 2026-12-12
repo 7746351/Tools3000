@@ -5147,6 +5147,15 @@
     "hintClose": "Esc tutup",
     "favorites": "Favorit",
     "addFavorite": "Tambah program",
-    "removeFavorite": "Hapus dari peluncur"
+    "removeFavorite": "Hapus dari peluncur",
+    "searchApps": "Cari aplikasi",
+    "backToApps": "Kembali ke program",
+    "emptyBoard": "Belum ada program yang disematkan",
+    "dropHint": "Seret program atau pintasan ke sini, atau klik + untuk menambah",
+    "dropToAdd": "Lepaskan untuk menambahkan ke peluncur",
+    "reorderHint": "Seret ikon untuk menyusun ulang",
+    "favoritesFull": "Maksimal {{limit}} program dapat disematkan",
+    "addFailed": "Beberapa item tidak dapat ditambahkan. Hanya program, pintasan, atau file yang valid yang didukung",
+    "dropUnsupported": "Jalur file yang dijatuhkan tidak dapat dibaca di sini. Gunakan tombol + untuk menambah"
   }
 }
