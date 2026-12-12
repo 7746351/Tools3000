@@ -822,6 +822,7 @@ void BuiltinCommandBus::execute(BuiltinCommand cmd, const CommandExecutionContex
             case BuiltinCommand::TakeScreenshot:
             case BuiltinCommand::StartRecording:
             case BuiltinCommand::ToggleSearch:
+            case BuiltinCommand::OpenLauncher:
             case BuiltinCommand::PasteAsPin:
             case BuiltinCommand::QuickTranslate:
             case BuiltinCommand::WindowKitNextZone:

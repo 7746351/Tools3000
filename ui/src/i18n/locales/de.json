@@ -1809,7 +1809,8 @@
       "showStartMenu": "Startmenü anzeigen",
       "scrollToTop": "Nach oben scrollen",
       "scrollToBottom": "Nach unten scrollen",
-      "disableGesturesForCurrentApp": "Aktuelle App zu Gesten-Nicht-stören hinzufügen"
+      "disableGesturesForCurrentApp": "Aktuelle App zu Gesten-Nicht-stören hinzufügen",
+      "openLauncher": "Launcher öffnen"
     },
     "hotkeyHintSingleKey": "Unterstützt Einzeltasten (z. B. Delete, Backspace, Enter) und Tastenkombinationen",
     "programRunMode": "Startmodus",
@@ -5143,6 +5144,9 @@
     "webHint": "Im Standardbrowser suchen",
     "hintNavigate": "↑↓ navigieren",
     "hintRun": "Enter ausführen",
-    "hintClose": "Esc schließen"
+    "hintClose": "Esc schließen",
+    "favorites": "Favoriten",
+    "addFavorite": "Programm hinzufügen",
+    "removeFavorite": "Aus Launcher entfernen"
   }
 }

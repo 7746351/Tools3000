@@ -1809,7 +1809,8 @@
       "showStartMenu": "Pokaż menu Start",
       "scrollToTop": "Przewiń na górę",
       "scrollToBottom": "Przewiń na dół",
-      "disableGesturesForCurrentApp": "Dodaj bieżącą aplikację do wykluczeń gestów"
+      "disableGesturesForCurrentApp": "Dodaj bieżącą aplikację do wykluczeń gestów",
+      "openLauncher": "Otwórz launcher"
     },
     "hotkeyHintSingleKey": "Obsługuje pojedyncze klawisze (np. Delete, Backspace, Enter) i kombinacje klawiszy",
     "programRunMode": "Tryb uruchamiania",
@@ -5143,6 +5144,9 @@
     "webHint": "Szukaj w domyślnej przeglądarce",
     "hintNavigate": "↑↓ wybór",
     "hintRun": "Enter uruchom",
-    "hintClose": "Esc zamknij"
+    "hintClose": "Esc zamknij",
+    "favorites": "Ulubione",
+    "addFavorite": "Dodaj program",
+    "removeFavorite": "Usuń z launchera"
   }
 }

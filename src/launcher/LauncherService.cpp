@@ -9,15 +9,21 @@
 #include "ui/LauncherWindow.h"
 
 #include <windows.h>
+#include <commdlg.h>
 #include <shellapi.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <iterator>
 #include <string>
 
 namespace tools3000::launcher {
 namespace {
 
 using tools3000::core::json;
+
+constexpr const char* kFavoritesKey = "/launcher/favorites";
+constexpr size_t kFavoritesLimit = 24;
 
 bool isHttpUrl(const std::string& value) {
     return value.starts_with("http://") || value.starts_with("https://") ||
@@ -38,6 +44,43 @@ void hideLauncherAsync() {
     });
 }
 
+json readFavorites() {
+    const auto value = tools3000::core::ConfigManager::instance().get<json>(
+        kFavoritesKey, json::array());
+    json result = json::array();
+    if (!value.is_array()) return result;
+    for (const auto& item : value) {
+        if (!item.is_object()) continue;
+        const std::string path = item.value("path", "");
+        if (path.empty()) continue;
+        result.push_back({{"name", item.value("name", path)}, {"path", path}});
+    }
+    return result;
+}
+
+std::string displayNameForPath(const std::string& path) {
+    const std::wstring wide = tools3000::core::WinUtils::utf8ToWstring(path);
+    std::filesystem::path parsed(wide);
+    std::wstring name = parsed.stem().wstring();
+    if (name.empty()) name = parsed.filename().wstring();
+    return tools3000::core::WinUtils::wstringToUtf8(name);
+}
+
+json favoritesWithIcons() {
+    json items = json::array();
+    for (const auto& item : readFavorites()) {
+        const std::string path = item.value("path", "");
+        const std::wstring wide = tools3000::core::WinUtils::utf8ToWstring(path);
+        std::string icon;
+        if (GetFileAttributesW(wide.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            const std::wstring ext = std::filesystem::path(wide).extension().wstring();
+            icon = tools3000::core::WinUtils::getFileTypeIconBase64(ext, false, wide);
+        }
+        items.push_back({{"name", item.value("name", path)}, {"path", path}, {"icon", icon}});
+    }
+    return items;
+}
+
 }  // namespace
 
 void registerLauncherIpc() {
@@ -55,6 +98,71 @@ void registerLauncherIpc() {
             query, 6, allowEmpty, preferChinese, false);
 
         return {{"success", true}, {"apps", apps}, {"commands", commands}};
+    });
+
+    bridge.registerHostHandler("launcher.getFavorites", [](const json&) -> json {
+        return {{"success", true}, {"items", favoritesWithIcons()}};
+    });
+
+    bridge.registerHostHandler("launcher.addFavorite", [](const json& params) -> json {
+        const std::string path = params.value("path", "");
+        if (path.empty()) {
+            return {{"success", false}, {"error", "path is empty"}};
+        }
+        const std::wstring wide = tools3000::core::WinUtils::utf8ToWstring(path);
+        const bool shellTarget = path.starts_with("shell:");
+        if (!shellTarget && GetFileAttributesW(wide.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            return {{"success", false}, {"error", "file not found"}};
+        }
+        json favorites = readFavorites();
+        for (const auto& item : favorites) {
+            if (item.value("path", "") == path) {
+                return {{"success", true}, {"items", favoritesWithIcons()}};
+            }
+        }
+        if (favorites.size() >= kFavoritesLimit) {
+            return {{"success", false}, {"error", "favorites full"}};
+        }
+        std::string name = params.value("name", "");
+        if (name.empty()) name = displayNameForPath(path);
+        favorites.push_back({{"name", name}, {"path", path}});
+        tools3000::core::ConfigManager::instance().set<json>(kFavoritesKey, favorites);
+        return {{"success", true}, {"items", favoritesWithIcons()}};
+    });
+
+    bridge.registerHostHandler("launcher.removeFavorite", [](const json& params) -> json {
+        const std::string path = params.value("path", "");
+        json favorites = readFavorites();
+        json kept = json::array();
+        for (const auto& item : favorites) {
+            if (item.value("path", "") != path) kept.push_back(item);
+        }
+        tools3000::core::ConfigManager::instance().set<json>(kFavoritesKey, kept);
+        return {{"success", true}, {"items", favoritesWithIcons()}};
+    });
+
+    bridge.registerHostHandler("launcher.pickFavorite", [](const json&) -> json {
+        wchar_t buffer[32768] = {};
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = GetForegroundWindow();
+        dialog.lpstrFile = buffer;
+        dialog.nMaxFile = static_cast<DWORD>(std::size(buffer));
+        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+        std::string path;
+        if (GetOpenFileNameW(&dialog)) {
+            path = tools3000::core::WinUtils::wstringToUtf8(buffer);
+        }
+        if (path.empty()) {
+            return {{"success", false}, {"cancelled", true}};
+        }
+        // 文件对话框会让启动器失焦收起，选完后重新前置，继续添加
+        tools3000::core::MainThreadDispatcher::instance().post([]() {
+            if (!tools3000::ui::LauncherWindow::instance().isVisible()) {
+                tools3000::ui::LauncherWindow::instance().show(GetModuleHandleW(nullptr));
+            }
+        });
+        return {{"success", true}, {"path", path}, {"name", displayNameForPath(path)}};
     });
 
     bridge.registerHostHandler("launcher.open", [](const json& params) -> json {

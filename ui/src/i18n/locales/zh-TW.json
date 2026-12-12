@@ -1809,7 +1809,8 @@
       "showStartMenu": "顯示開始功能表",
       "scrollToTop": "回到頂部",
       "scrollToBottom": "捲動到底部",
-      "disableGesturesForCurrentApp": "將目前應用程式加入手勢勿擾"
+      "disableGesturesForCurrentApp": "將目前應用程式加入手勢勿擾",
+      "openLauncher": "開啟啟動器"
     },
     "hotkeyHintSingleKey": "支援單一按鍵（如 Delete、Backspace、Enter）及任意組合鍵",
     "programRunMode": "執行模式",
@@ -5143,6 +5144,9 @@
     "webHint": "在預設瀏覽器中搜尋",
     "hintNavigate": "↑↓ 選擇",
     "hintRun": "Enter 執行",
-    "hintClose": "Esc 關閉"
+    "hintClose": "Esc 關閉",
+    "favorites": "常用程式",
+    "addFavorite": "新增程式",
+    "removeFavorite": "從啟動器移除"
   }
 }

@@ -1809,7 +1809,8 @@
       "showStartMenu": "Başlat Menüsünü Göster",
       "scrollToTop": "En Üste Kaydır",
       "scrollToBottom": "En Alta Kaydır",
-      "disableGesturesForCurrentApp": "Geçerli Uygulamayı Hareket Rahatsız Etme Listesine Ekle"
+      "disableGesturesForCurrentApp": "Geçerli Uygulamayı Hareket Rahatsız Etme Listesine Ekle",
+      "openLauncher": "Başlatıcıyı aç"
     },
     "hotkeyHintSingleKey": "Tek tuşları (ör. Delete, Backspace, Enter) ve tuş kombinasyonlarını destekler",
     "programRunMode": "Başlatma Modu",
@@ -5143,6 +5144,9 @@
     "webHint": "Varsayılan tarayıcıda ara",
     "hintNavigate": "↑↓ gezin",
     "hintRun": "Enter çalıştır",
-    "hintClose": "Esc kapat"
+    "hintClose": "Esc kapat",
+    "favorites": "Sık kullanılanlar",
+    "addFavorite": "Program ekle",
+    "removeFavorite": "Başlatıcıdan kaldır"
   }
 }

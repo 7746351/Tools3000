@@ -80,13 +80,14 @@ enum class BuiltinCommand {
     ScrollToTop = 48,                 // 48: 回到顶部（跨应用智能滚顶）
     ScrollToBottom = 49,              // 49: 滚动到底部（跨应用智能滚底）
     DisableGesturesForCurrentApp = 50,// 50: 将当前应用加入手势免打扰黑名单
+    OpenLauncher = 51,                // 51: 呼出启动器（应用/命令/算式/网页）
     PrevDesktop = PrevVirtualDesktop,
     NextDesktop = NextVirtualDesktop,
     SwitchDesktopLeft = PrevVirtualDesktop,
     SwitchDesktopRight = NextVirtualDesktop
 };
 
-inline constexpr BuiltinCommand kMaxBuiltinCommand = BuiltinCommand::DisableGesturesForCurrentApp;
+inline constexpr BuiltinCommand kMaxBuiltinCommand = BuiltinCommand::OpenLauncher;
 inline constexpr uint64_t kVolumeFeedbackSoundMinIntervalMs = 150;
 inline constexpr uint32_t kSystemVolumeFeedbackDelayMs = 25;
 

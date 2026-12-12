@@ -1809,7 +1809,8 @@
       "showStartMenu": "시작 메뉴 표시",
       "scrollToTop": "맨 위로 스크롤",
       "scrollToBottom": "맨 아래로 스크롤",
-      "disableGesturesForCurrentApp": "현재 앱을 제스처 방해 금지 목록에 추가"
+      "disableGesturesForCurrentApp": "현재 앱을 제스처 방해 금지 목록에 추가",
+      "openLauncher": "런처 열기"
     },
     "hotkeyHintSingleKey": "단일 키(Delete, Backspace, Enter 등) 및 조합 단축키 모두 지원",
     "programRunMode": "실행 모드",
@@ -5143,6 +5144,9 @@
     "webHint": "기본 브라우저에서 검색",
     "hintNavigate": "↑↓ 선택",
     "hintRun": "Enter 실행",
-    "hintClose": "Esc 닫기"
+    "hintClose": "Esc 닫기",
+    "favorites": "자주 쓰는 앱",
+    "addFavorite": "앱 추가",
+    "removeFavorite": "런처에서 제거"
   }
 }

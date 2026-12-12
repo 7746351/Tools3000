@@ -1809,7 +1809,8 @@
       "showStartMenu": "إظهار قائمة ابدأ",
       "scrollToTop": "التمرير إلى الأعلى",
       "scrollToBottom": "التمرير إلى الأسفل",
-      "disableGesturesForCurrentApp": "إضافة التطبيق الحالي إلى وضع عدم الإزعاج للإيماءات"
+      "disableGesturesForCurrentApp": "إضافة التطبيق الحالي إلى وضع عدم الإزعاج للإيماءات",
+      "openLauncher": "افتح المشغل"
     },
     "hotkeyHintSingleKey": "يدعم المفاتيح الفردية (مثل Delete وBackspace وEnter) وتركيبات المفاتيح",
     "programRunMode": "وضع التشغيل",
@@ -5143,6 +5144,9 @@
     "webHint": "ابحث في المتصفح الافتراضي",
     "hintNavigate": "↑↓ تنقل",
     "hintRun": "Enter تنفيذ",
-    "hintClose": "Esc إغلاق"
+    "hintClose": "Esc إغلاق",
+    "favorites": "المفضلة",
+    "addFavorite": "إضافة برنامج",
+    "removeFavorite": "إزالة من المشغل"
   }
 }

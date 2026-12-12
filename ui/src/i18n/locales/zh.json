@@ -1809,7 +1809,8 @@
       "showStartMenu": "显示开始菜单",
       "scrollToTop": "回到顶部",
       "scrollToBottom": "滚动到底部",
-      "disableGesturesForCurrentApp": "将当前应用加入手势免打扰"
+      "disableGesturesForCurrentApp": "将当前应用加入手势免打扰",
+      "openLauncher": "打开启动器"
     },
     "hotkeyHintSingleKey": "支持单个按键（如 Delete、Backspace、Enter）及任意组合键",
     "programRunMode": "运行模式",
@@ -5143,6 +5144,9 @@
     "webHint": "在默认浏览器中搜索",
     "hintNavigate": "↑↓ 选择",
     "hintRun": "Enter 执行",
-    "hintClose": "Esc 关闭"
+    "hintClose": "Esc 关闭",
+    "favorites": "常用程序",
+    "addFavorite": "添加程序",
+    "removeFavorite": "从启动器移除"
   }
 }

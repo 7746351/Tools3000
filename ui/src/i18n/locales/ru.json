@@ -1809,7 +1809,8 @@
       "showStartMenu": "Открыть меню «Пуск»",
       "scrollToTop": "Прокрутить наверх",
       "scrollToBottom": "Прокрутить вниз",
-      "disableGesturesForCurrentApp": "Добавить текущее приложение в исключения жестов"
+      "disableGesturesForCurrentApp": "Добавить текущее приложение в исключения жестов",
+      "openLauncher": "Открыть лаунчер"
     },
     "hotkeyHintSingleKey": "Поддерживает одиночные клавиши (Delete, Backspace, Enter и др.) и сочетания",
     "programRunMode": "Режим запуска",
@@ -5143,6 +5144,9 @@
     "webHint": "Поиск в браузере по умолчанию",
     "hintNavigate": "↑↓ выбор",
     "hintRun": "Enter выполнить",
-    "hintClose": "Esc закрыть"
+    "hintClose": "Esc закрыть",
+    "favorites": "Частые приложения",
+    "addFavorite": "Добавить приложение",
+    "removeFavorite": "Убрать из лаунчера"
   }
 }

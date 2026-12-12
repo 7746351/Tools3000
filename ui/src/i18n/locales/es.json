@@ -1809,7 +1809,8 @@
       "showStartMenu": "Mostrar menú Inicio",
       "scrollToTop": "Ir al principio",
       "scrollToBottom": "Ir al final",
-      "disableGesturesForCurrentApp": "Añadir aplicación actual a la lista de exclusión de gestos"
+      "disableGesturesForCurrentApp": "Añadir aplicación actual a la lista de exclusión de gestos",
+      "openLauncher": "Abrir el launcher"
     },
     "hotkeyHintSingleKey": "Admite teclas individuales (p. ej. Delete, Backspace, Enter) y combinaciones",
     "programRunMode": "Modo de ejecución",
@@ -5143,6 +5144,9 @@
     "webHint": "Buscar en el navegador predeterminado",
     "hintNavigate": "↑↓ navegar",
     "hintRun": "Enter ejecutar",
-    "hintClose": "Esc cerrar"
+    "hintClose": "Esc cerrar",
+    "favorites": "Favoritos",
+    "addFavorite": "Añadir programa",
+    "removeFavorite": "Quitar del launcher"
   }
 }

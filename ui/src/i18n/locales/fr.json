@@ -1809,7 +1809,8 @@
       "showStartMenu": "Afficher le menu Démarrer",
       "scrollToTop": "Faire défiler vers le haut",
       "scrollToBottom": "Faire défiler vers le bas",
-      "disableGesturesForCurrentApp": "Ajouter l'application actuelle à la liste Ne pas déranger des gestes"
+      "disableGesturesForCurrentApp": "Ajouter l'application actuelle à la liste Ne pas déranger des gestes",
+      "openLauncher": "Ouvrir le lanceur"
     },
     "hotkeyHintSingleKey": "Prend en charge les touches simples (ex. : Delete, Backspace, Enter) et les combinaisons de touches",
     "programRunMode": "Mode de lancement",
@@ -5143,6 +5144,9 @@
     "webHint": "Rechercher dans le navigateur par défaut",
     "hintNavigate": "↑↓ naviguer",
     "hintRun": "Entrée exécuter",
-    "hintClose": "Échap fermer"
+    "hintClose": "Échap fermer",
+    "favorites": "Favoris",
+    "addFavorite": "Ajouter un programme",
+    "removeFavorite": "Retirer du lanceur"
   }
 }

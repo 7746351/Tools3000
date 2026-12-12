@@ -1551,6 +1551,11 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
                 tools3000::core::MessageBridge::instance().handleMessage(R"({"method":"search.toggle"})");
             });
         });
+        cmdBus.registerHandler(BuiltinCommand::OpenLauncher, []() {
+            tools3000::core::MainThreadDispatcher::instance().post([]() {
+                tools3000::ui::LauncherWindow::instance().toggle(GetModuleHandleW(nullptr));
+            });
+        });
         cmdBus.registerHandler(BuiltinCommand::PasteAsPin, []() {
             tools3000::core::MainThreadDispatcher::instance().post([]() {
                 tools3000::core::MessageBridge::instance().handleMessage(R"({"method":"capture.pasteAsPin"})");

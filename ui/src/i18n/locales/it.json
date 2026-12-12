@@ -1809,7 +1809,8 @@
       "showStartMenu": "Mostra menu Start",
       "scrollToTop": "Scorri fino all'inizio",
       "scrollToBottom": "Scorri fino alla fine",
-      "disableGesturesForCurrentApp": "Aggiungi app corrente a Non disturbare gesti"
+      "disableGesturesForCurrentApp": "Aggiungi app corrente a Non disturbare gesti",
+      "openLauncher": "Apri launcher"
     },
     "hotkeyHintSingleKey": "Supporta tasti singoli (es. Delete, Backspace, Enter) e combinazioni di tasti",
     "programRunMode": "Modalità di avvio",
@@ -5143,6 +5144,9 @@
     "webHint": "Cerca nel browser predefinito",
     "hintNavigate": "↑↓ naviga",
     "hintRun": "Invio esegui",
-    "hintClose": "Esc chiudi"
+    "hintClose": "Esc chiudi",
+    "favorites": "Preferiti",
+    "addFavorite": "Aggiungi programma",
+    "removeFavorite": "Rimuovi dal launcher"
   }
 }

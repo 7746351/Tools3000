@@ -1809,7 +1809,8 @@
       "showStartMenu": "Tampilkan Menu Mulai",
       "scrollToTop": "Gulir ke Atas",
       "scrollToBottom": "Gulir ke Bawah",
-      "disableGesturesForCurrentApp": "Tambahkan Aplikasi Saat Ini ke Jangan Ganggu Gestur"
+      "disableGesturesForCurrentApp": "Tambahkan Aplikasi Saat Ini ke Jangan Ganggu Gestur",
+      "openLauncher": "Buka peluncur"
     },
     "hotkeyHintSingleKey": "Mendukung tombol tunggal (mis. Delete, Backspace, Enter) dan kombinasi tombol",
     "programRunMode": "Mode Peluncuran",
@@ -5143,6 +5144,9 @@
     "webHint": "Cari di browser default",
     "hintNavigate": "↑↓ pilih",
     "hintRun": "Enter jalankan",
-    "hintClose": "Esc tutup"
+    "hintClose": "Esc tutup",
+    "favorites": "Favorit",
+    "addFavorite": "Tambah program",
+    "removeFavorite": "Hapus dari peluncur"
   }
 }

@@ -1809,7 +1809,8 @@
       "showStartMenu": "スタートメニューを表示",
       "scrollToTop": "先頭へスクロール",
       "scrollToBottom": "末尾へスクロール",
-      "disableGesturesForCurrentApp": "現在のアプリをジェスチャー除外に追加"
+      "disableGesturesForCurrentApp": "現在のアプリをジェスチャー除外に追加",
+      "openLauncher": "ランチャーを開く"
     },
     "hotkeyHintSingleKey": "単一キー（Delete・Backspace・Enter など）およびショートカットの組み合わせに対応",
     "programRunMode": "起動モード",
@@ -5143,6 +5144,9 @@
     "webHint": "既定のブラウザで検索",
     "hintNavigate": "↑↓ 選択",
     "hintRun": "Enter 実行",
-    "hintClose": "Esc 閉じる"
+    "hintClose": "Esc 閉じる",
+    "favorites": "よく使うアプリ",
+    "addFavorite": "アプリを追加",
+    "removeFavorite": "ランチャーから削除"
   }
 }

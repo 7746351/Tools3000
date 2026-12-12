@@ -1809,7 +1809,8 @@
       "showStartMenu": "Show Start Menu",
       "scrollToTop": "Scroll to Top",
       "scrollToBottom": "Scroll to Bottom",
-      "disableGesturesForCurrentApp": "Add Current App to Gesture Do-Not-Disturb"
+      "disableGesturesForCurrentApp": "Add Current App to Gesture Do-Not-Disturb",
+      "openLauncher": "Open Launcher"
     },
     "hotkeyHintSingleKey": "Supports single keys (e.g. Delete, Backspace, Enter) and key combinations",
     "programRunMode": "Launch Mode",
@@ -5143,6 +5144,9 @@
     "webHint": "Search the web in your default browser",
     "hintNavigate": "↑↓ Navigate",
     "hintRun": "Enter Run",
-    "hintClose": "Esc Close"
+    "hintClose": "Esc Close",
+    "favorites": "Favorites",
+    "addFavorite": "Add program",
+    "removeFavorite": "Remove from launcher"
   }
 }

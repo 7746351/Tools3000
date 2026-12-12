@@ -5,9 +5,11 @@ import {
   Calculator,
   CornerDownLeft,
   Globe,
+  Plus,
   Search,
   Sparkles,
   Terminal,
+  X,
 } from 'lucide-react';
 import { bridgeRequest } from './hooks/useBridge';
 import './pages/LauncherPage.css';
@@ -19,6 +21,12 @@ interface AppResult {
   commandId?: string;
   commandHint?: string;
   appSource?: string;
+}
+
+interface FavoriteItem {
+  name: string;
+  path: string;
+  icon?: string;
 }
 
 interface LauncherResponse {
@@ -189,10 +197,21 @@ export function LauncherApp() {
   const [selected, setSelected] = useState(0);
   const [shortcut, setShortcut] = useState('Alt+Space');
   const [recent, setRecent] = useState<RecentEntry[]>(() => loadRecent());
+  const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const preferChinese = i18n.language.toLowerCase().startsWith('zh');
+
+  const applyFavorites = useCallback((result: { items?: FavoriteItem[] } | null) => {
+    if (Array.isArray(result?.items)) setFavorites(result.items);
+  }, []);
+
+  const reloadFavorites = useCallback(() => {
+    bridgeRequest<{ items?: FavoriteItem[] }>('launcher.getFavorites')
+      .then(applyFavorites)
+      .catch(() => {});
+  }, [applyFavorites]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -201,7 +220,45 @@ export function LauncherApp() {
         if (result?.shortcut) setShortcut(result.shortcut);
       })
       .catch(() => {});
-  }, []);
+    reloadFavorites();
+  }, [reloadFavorites]);
+
+  const addFavorite = useCallback(async (path: string, name?: string) => {
+    try {
+      const result = await bridgeRequest<{ success?: boolean; items?: FavoriteItem[] }>(
+        'launcher.addFavorite',
+        { path, name: name ?? '' },
+      );
+      applyFavorites(result);
+    } catch {
+      // 忽略单次失败，保持输入不中断
+    }
+  }, [applyFavorites]);
+
+  const removeFavorite = useCallback(async (path: string) => {
+    try {
+      const result = await bridgeRequest<{ items?: FavoriteItem[] }>(
+        'launcher.removeFavorite',
+        { path },
+      );
+      applyFavorites(result);
+    } catch {
+      // 同上
+    }
+  }, [applyFavorites]);
+
+  const pickFavorite = useCallback(async () => {
+    try {
+      const picked = await bridgeRequest<{ success?: boolean; path?: string; name?: string }>(
+        'launcher.pickFavorite',
+      );
+      if (picked?.success && picked.path) {
+        await addFavorite(picked.path, picked.name);
+      }
+    } catch {
+      // 用户取消或对话框不可用时静默
+    }
+  }, [addFavorite]);
 
   useEffect(() => {
     let alive = true;
@@ -285,7 +342,7 @@ export function LauncherApp() {
 
   const visibleItems = useMemo(() => {
     if (trimmed) return items;
-    const recentItems = recent.map<LauncherItem>((entry) => ({
+    return recent.slice(0, 8).map<LauncherItem>((entry) => ({
       key: `recent:${entry.kind}:${entry.payload}`,
       kind: entry.kind,
       title: entry.title,
@@ -293,9 +350,6 @@ export function LauncherApp() {
       payload: entry.payload,
       commandId: entry.commandId,
     }));
-    const seen = new Set(recentItems.map((item) => item.payload));
-    const recommended = items.filter((item) => !seen.has(item.payload));
-    return [...recentItems, ...recommended].slice(0, 14);
   }, [items, recent, t, trimmed]);
 
   useEffect(() => {
@@ -395,6 +449,49 @@ export function LauncherApp() {
       </div>
 
       <div className="launcher-list" ref={listRef} role="listbox" aria-label={t('launcher.placeholder')}>
+        {!trimmed && (
+          <div className="launcher-favorites">
+            <div className="launcher-section-title">{t('launcher.favorites')}</div>
+            <div className="launcher-favorites__grid">
+              {favorites.map((favorite) => (
+                <div className="launcher-fav" key={favorite.path}>
+                  <button
+                    type="button"
+                    className="launcher-fav__main"
+                    title={favorite.path}
+                    onClick={() => void execute({
+                      key: `fav:${favorite.path}`,
+                      kind: 'app',
+                      title: favorite.name,
+                      subtitle: favorite.path,
+                      payload: favorite.path,
+                    })}
+                  >
+                    {favorite.icon ? (
+                      <img className="launcher-fav__icon" src={favorite.icon} alt="" />
+                    ) : (
+                      <span className="launcher-fav__letter">{favorite.name.slice(0, 1)}</span>
+                    )}
+                    <span className="launcher-fav__name">{favorite.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="launcher-fav__remove"
+                    title={t('launcher.removeFavorite')}
+                    aria-label={t('launcher.removeFavorite')}
+                    onClick={() => void removeFavorite(favorite.path)}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+              <button type="button" className="launcher-fav launcher-fav--add" onClick={() => void pickFavorite()}>
+                <Plus size={18} />
+                <span className="launcher-fav__name">{t('launcher.addFavorite')}</span>
+              </button>
+            </div>
+          </div>
+        )}
         {visibleItems.length === 0 && (
           <p className="launcher-empty">{t('launcher.empty')}</p>
         )}
@@ -416,6 +513,20 @@ export function LauncherApp() {
               <span className="launcher-item__title">{item.title}</span>
               <span className="launcher-item__subtitle">{item.subtitle}</span>
             </span>
+            {item.kind === 'app' && (
+              <span
+                role="button"
+                tabIndex={-1}
+                className="launcher-item__pin"
+                title={t('launcher.addFavorite')}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void addFavorite(item.payload, item.title);
+                }}
+              >
+                <Plus size={13} />
+              </span>
+            )}
             {item.kind === 'calc' && <Sparkles size={14} className="launcher-item__hint" />}
             {index === selected && <CornerDownLeft size={14} className="launcher-item__hint" />}
           </button>

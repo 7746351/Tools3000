@@ -1809,7 +1809,8 @@
       "showStartMenu": "Hiển thị menu Bắt đầu",
       "scrollToTop": "Cuộn lên đầu trang",
       "scrollToBottom": "Cuộn xuống cuối trang",
-      "disableGesturesForCurrentApp": "Thêm ứng dụng hiện tại vào danh sách không làm phiền cử chỉ"
+      "disableGesturesForCurrentApp": "Thêm ứng dụng hiện tại vào danh sách không làm phiền cử chỉ",
+      "openLauncher": "Mở trình khởi chạy"
     },
     "hotkeyHintSingleKey": "Hỗ trợ phím đơn (như Delete, Backspace, Enter) và tổ hợp phím",
     "programRunMode": "Chế độ khởi chạy",
@@ -5143,6 +5144,9 @@
     "webHint": "Tìm trên trình duyệt mặc định",
     "hintNavigate": "↑↓ chọn",
     "hintRun": "Enter chạy",
-    "hintClose": "Esc đóng"
+    "hintClose": "Esc đóng",
+    "favorites": "Thường dùng",
+    "addFavorite": "Thêm chương trình",
+    "removeFavorite": "Xóa khỏi trình khởi chạy"
   }
 }
