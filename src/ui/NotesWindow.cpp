@@ -425,8 +425,7 @@ void NotesWindow::initWebView() {
                         const std::wstring targetUrl = resolveEntryUrl();
                         m_webView->Navigate(targetUrl.c_str());
                         return S_OK;
-                    }).Get(),
-                nullptr);
+                    }).Get());
         });
 }
 
