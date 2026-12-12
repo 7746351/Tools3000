@@ -5120,6 +5120,29 @@
     "displayMode": "Modalità di visualizzazione",
     "modeWindowed": "Finestra normale",
     "modePin": "Fissa sul desktop",
-    "modeDock": "Aggancia al bordo dello schermo"
+    "modeDock": "Aggancia al bordo dello schermo",
+    "boardAll": "Tutte",
+    "boardToday": "Oggi",
+    "boardOverdue": "Scadute",
+    "boardImportant": "Importanti",
+    "boardDone": "Completate",
+    "markImportant": "Segna come importante",
+    "orbHint": "Passa il mouse per aprire Note e attività",
+    "boardEmptyDone": "Nessuna attività completata",
+    "boardEmptyOverdue": "Nessuna attività scaduta"
+  },
+  "launcher": {
+    "hotkeyOpen": "Apri launcher",
+    "placeholder": "Cerca app e comandi, oppure digita un calcolo o un URL",
+    "empty": "Nessun risultato",
+    "groupRecent": "Usati di recente",
+    "groupCommands": "Comando di sistema",
+    "calcCopy": "Invio per copiare il risultato",
+    "openUrl": "Apri nel browser",
+    "webSearch": "Cerca \"{{query}}\"",
+    "webHint": "Cerca nel browser predefinito",
+    "hintNavigate": "↑↓ naviga",
+    "hintRun": "Invio esegui",
+    "hintClose": "Esc chiudi"
   }
 }

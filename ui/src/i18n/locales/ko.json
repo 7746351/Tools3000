@@ -5120,6 +5120,29 @@
     "displayMode": "표시 모드",
     "modeWindowed": "일반 창",
     "modePin": "바탕 화면에 고정",
-    "modeDock": "화면 가장자리에 도킹"
+    "modeDock": "화면 가장자리에 도킹",
+    "boardAll": "전체",
+    "boardToday": "오늘",
+    "boardOverdue": "기한 지남",
+    "boardImportant": "중요",
+    "boardDone": "완료",
+    "markImportant": "중요 표시",
+    "orbHint": "마우스를 올려 메모 및 할 일 열기",
+    "boardEmptyDone": "완료된 할 일이 없습니다",
+    "boardEmptyOverdue": "기한이 지난 할 일이 없습니다"
+  },
+  "launcher": {
+    "hotkeyOpen": "런처 열기",
+    "placeholder": "앱과 시스템 명령 검색, 계산식이나 URL도 입력 가능",
+    "empty": "일치하는 결과가 없습니다",
+    "groupRecent": "최근 사용",
+    "groupCommands": "시스템 명령",
+    "calcCopy": "Enter로 결과 복사",
+    "openUrl": "브라우저에서 열기",
+    "webSearch": "\"{{query}}\" 검색",
+    "webHint": "기본 브라우저에서 검색",
+    "hintNavigate": "↑↓ 선택",
+    "hintRun": "Enter 실행",
+    "hintClose": "Esc 닫기"
   }
 }

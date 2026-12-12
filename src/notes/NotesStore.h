@@ -41,6 +41,7 @@ struct TodoItem {
     std::vector<std::string> tags;
     std::int64_t dueAt = 0;              // Unix 秒，0 表示无截止时间
     int remindBeforeMinutes = 10;        // 提前提醒分钟数
+    bool important = false;              // 重要标记（「重要」看板）
     bool done = false;
     std::int64_t createdAt = 0;
     std::int64_t updatedAt = 0;

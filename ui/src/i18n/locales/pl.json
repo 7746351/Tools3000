@@ -5120,6 +5120,29 @@
     "displayMode": "Tryb wyświetlania",
     "modeWindowed": "Zwykłe okno",
     "modePin": "Przypnij do pulpitu",
-    "modeDock": "Zadokuj na krawędzi ekranu"
+    "modeDock": "Zadokuj na krawędzi ekranu",
+    "boardAll": "Wszystkie",
+    "boardToday": "Dziś",
+    "boardOverdue": "Zaległe",
+    "boardImportant": "Ważne",
+    "boardDone": "Ukończone",
+    "markImportant": "Oznacz jako ważne",
+    "orbHint": "Najedź, aby otworzyć Notatki i zadania",
+    "boardEmptyDone": "Brak ukończonych zadań",
+    "boardEmptyOverdue": "Brak zaległych zadań"
+  },
+  "launcher": {
+    "hotkeyOpen": "Otwórz launcher",
+    "placeholder": "Szukaj aplikacji i poleceń lub wpisz działanie albo URL",
+    "empty": "Brak wyników",
+    "groupRecent": "Ostatnio używane",
+    "groupCommands": "Polecenie systemowe",
+    "calcCopy": "Enter kopiuje wynik",
+    "openUrl": "Otwórz w przeglądarce",
+    "webSearch": "Szukaj \"{{query}}\"",
+    "webHint": "Szukaj w domyślnej przeglądarce",
+    "hintNavigate": "↑↓ wybór",
+    "hintRun": "Enter uruchom",
+    "hintClose": "Esc zamknij"
   }
 }

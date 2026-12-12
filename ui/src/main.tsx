@@ -14,12 +14,14 @@ const loadSearchApp = () => import('./SearchApp.tsx')
 const loadTrayApp = () => import('./TrayApp.tsx')
 const loadQuickLookApp = () => import('./QuickLookApp.tsx')
 const loadNotesApp = () => import('./NotesApp.tsx')
+const loadLauncherApp = () => import('./LauncherApp.tsx')
 
 const SettingsApp = lazy(loadSettingsApp)
 const SearchApp = lazy(loadSearchApp)
 const TrayApp = lazy(loadTrayApp)
 const QuickLookApp = lazy(loadQuickLookApp)
 const NotesApp = lazy(loadNotesApp)
+const LauncherApp = lazy(loadLauncherApp)
 
 class ErrorBoundary extends Component<{children: ReactNode}, {hasError: boolean, error: Error | null}> {
   constructor(props: {children: ReactNode}) {
@@ -58,6 +60,7 @@ const isSearch = window.location.pathname === '/search' || window.location.hash.
 const isTray = window.location.search.includes('tray=1');
 const isQuickLook = window.location.pathname === '/quicklook' || window.location.hash.includes('/quicklook') || window.location.search.includes('quicklook=1');
 const isNotes = window.location.pathname === '/notes' || window.location.hash.includes('/notes');
+const isLauncher = window.location.pathname === '/launcher' || window.location.hash.includes('/launcher');
 
 try {
   const storedTheme = localStorage.getItem('tools3000:theme');
@@ -82,6 +85,8 @@ if (isTray) {
   document.documentElement.dataset.surface = 'quicklook';
 } else if (isNotes) {
   document.documentElement.dataset.surface = 'notes';
+} else if (isLauncher) {
+  document.documentElement.dataset.surface = 'launcher';
 }
 
 // 统一页面可见性标记：当 WebView2 隐藏或最小化时立即暂停全部 CSS 无限动画，根除后台合成器与光栅化 CPU 消耗
@@ -116,6 +121,7 @@ const preloadActiveSurface = (): Promise<{ default: ComponentType } | null> => {
   if (isSearch) return loadSearchApp()
   if (isQuickLook) return loadQuickLookApp()
   if (isNotes) return loadNotesApp()
+  if (isLauncher) return loadLauncherApp()
   return loadSettingsApp()
 }
 
@@ -125,7 +131,7 @@ void Promise.all([i18nReady.catch(() => undefined), surfacePreloadPromise]).then
   const ActiveSurface = preloaded?.default
   const fallbackSurface = isTray
     ? <TrayApp />
-    : (isSearch ? <SearchApp /> : (isQuickLook ? <QuickLookApp /> : (isNotes ? <NotesApp /> : <SettingsApp />)))
+    : (isSearch ? <SearchApp /> : (isQuickLook ? <QuickLookApp /> : (isNotes ? <NotesApp /> : (isLauncher ? <LauncherApp /> : <SettingsApp />))))
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

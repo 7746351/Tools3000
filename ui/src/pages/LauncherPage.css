@@ -1,0 +1,149 @@
+html[data-surface='launcher'] body {
+  background: var(--bg-primary);
+  overflow: hidden;
+}
+
+.launcher-app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.launcher-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.launcher-search__icon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.launcher-search__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+
+.launcher-search__input::placeholder {
+  color: var(--text-muted);
+}
+
+.launcher-search__kbd {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--ghost-hover-bg);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.83rem;
+  font-weight: 500;
+}
+
+.launcher-list {
+  flex: 1;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.launcher-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.launcher-item.is-active {
+  background: var(--nav-active-bg);
+}
+
+.launcher-item__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--ghost-hover-bg);
+  color: var(--text-secondary);
+}
+
+.launcher-item__icon--command {
+  color: #0ea5e9;
+}
+
+.launcher-item__icon--calc {
+  color: #22c55e;
+}
+
+.launcher-item__icon--web,
+.launcher-item__icon--url {
+  color: #8b5cf6;
+}
+
+.launcher-item__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.launcher-item__title {
+  overflow: hidden;
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.launcher-item__subtitle {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 0.83rem;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.launcher-item__hint {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.launcher-empty {
+  margin: 28px auto;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.launcher-footer {
+  display: flex;
+  gap: 16px;
+  padding: 8px 18px;
+  border-top: 1px solid var(--hairline);
+  color: var(--text-muted);
+  font-size: 0.83rem;
+  font-weight: 500;
+}

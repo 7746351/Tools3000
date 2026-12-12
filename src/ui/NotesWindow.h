@@ -50,6 +50,11 @@ public:
     /// 切换显示形态：立即生效并持久化到 /notes/displayMode
     bool applyDisplayMode(NotesDisplayMode mode, HINSTANCE hInstance);
 
+    /// 停靠态：把边缘圆球展开为面板
+    void expandDock();
+    /// 停靠态当前是否收起为圆球
+    bool isDockCollapsed() const { return m_mode == NotesDisplayMode::Dock && !m_dockExpanded; }
+
     static NotesDisplayMode parseDisplayMode(std::string_view value);
     static const char* displayModeKey(NotesDisplayMode mode);
 
@@ -79,6 +84,10 @@ private:
     void pollDockHover();
     void updateDockLayout(bool expanded);
     RECT dockRect(bool expanded) const;
+    void loadDockLayout();
+    void saveDockSize();
+    void applyDockWindowRegion(bool collapsed);
+    void pushDockState();
     void saveDisplayMode();
 
     HWND m_hwnd = nullptr;
@@ -95,6 +104,9 @@ private:
     bool m_hasWindowedBounds = false;
     bool m_dockExpanded = false;
     int m_dockOutsideTicks = 0;
+    int m_dockPanelWidth = 0;
+    int m_dockPanelHeight = 0;
+    int m_dockOrbTop = -1;  // <0 表示垂直居中
 };
 
 }  // namespace tools3000::ui

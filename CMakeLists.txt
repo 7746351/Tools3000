@@ -614,9 +614,11 @@ set(HOST_OTHER_SOURCES
     src/ui/SearchWindow.cpp
     src/ui/SettingsWindow.cpp
     src/ui/NotesWindow.cpp
+    src/ui/LauncherWindow.cpp
     src/notes/NotesStore.cpp
     src/notes/ReminderService.cpp
     src/notes/NotesIpc.cpp
+    src/launcher/LauncherService.cpp
     src/ui/ToastOverlay.cpp
     src/ui/TrayWindow.cpp
     src/Tools3000.rc

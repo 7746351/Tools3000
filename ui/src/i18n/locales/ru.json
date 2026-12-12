@@ -5120,6 +5120,29 @@
     "displayMode": "Режим отображения",
     "modeWindowed": "Обычное окно",
     "modePin": "Закрепить на рабочем столе",
-    "modeDock": "Прикрепить к краю экрана"
+    "modeDock": "Прикрепить к краю экрана",
+    "boardAll": "Все",
+    "boardToday": "Сегодня",
+    "boardOverdue": "Просрочено",
+    "boardImportant": "Важные",
+    "boardDone": "Выполнено",
+    "markImportant": "Отметить как важное",
+    "orbHint": "Наведите, чтобы открыть заметки и задачи",
+    "boardEmptyDone": "Нет выполненных задач",
+    "boardEmptyOverdue": "Нет просроченных задач"
+  },
+  "launcher": {
+    "hotkeyOpen": "Открыть лаунчер",
+    "placeholder": "Поиск приложений и команд, можно ввести выражение или URL",
+    "empty": "Нет совпадений",
+    "groupRecent": "Недавние",
+    "groupCommands": "Системная команда",
+    "calcCopy": "Enter — скопировать результат",
+    "openUrl": "Открыть в браузере",
+    "webSearch": "Искать «{{query}}»",
+    "webHint": "Поиск в браузере по умолчанию",
+    "hintNavigate": "↑↓ выбор",
+    "hintRun": "Enter выполнить",
+    "hintClose": "Esc закрыть"
   }
 }

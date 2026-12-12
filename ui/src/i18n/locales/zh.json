@@ -5120,6 +5120,29 @@
     "displayMode": "显示形态",
     "modeWindowed": "普通窗口",
     "modePin": "固定到桌面",
-    "modeDock": "停靠屏幕边缘"
+    "modeDock": "停靠屏幕边缘",
+    "boardAll": "全部",
+    "boardToday": "今天",
+    "boardOverdue": "已逾期",
+    "boardImportant": "重要",
+    "boardDone": "已完成",
+    "markImportant": "标记为重要",
+    "orbHint": "悬停展开随笔与待办",
+    "boardEmptyDone": "暂无已完成的待办",
+    "boardEmptyOverdue": "没有逾期的待办"
+  },
+  "launcher": {
+    "hotkeyOpen": "打开启动器",
+    "placeholder": "搜索应用与系统命令，也可直接输入算式或网址",
+    "empty": "没有匹配结果",
+    "groupRecent": "最近使用",
+    "groupCommands": "系统命令",
+    "calcCopy": "回车复制结果",
+    "openUrl": "在浏览器中打开",
+    "webSearch": "搜索“{{query}}”",
+    "webHint": "在默认浏览器中搜索",
+    "hintNavigate": "↑↓ 选择",
+    "hintRun": "Enter 执行",
+    "hintClose": "Esc 关闭"
   }
 }

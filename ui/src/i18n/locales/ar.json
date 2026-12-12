@@ -5120,6 +5120,29 @@
     "displayMode": "وضع العرض",
     "modeWindowed": "نافذة عادية",
     "modePin": "تثبيت على سطح المكتب",
-    "modeDock": "إرساء إلى حافة الشاشة"
+    "modeDock": "إرساء إلى حافة الشاشة",
+    "boardAll": "الكل",
+    "boardToday": "اليوم",
+    "boardOverdue": "متأخرة",
+    "boardImportant": "مهمة",
+    "boardDone": "مكتملة",
+    "markImportant": "وضع علامة مهم",
+    "orbHint": "مرر المؤشر لفتح الملاحظات والمهام",
+    "boardEmptyDone": "لا توجد مهام مكتملة",
+    "boardEmptyOverdue": "لا توجد مهام متأخرة"
+  },
+  "launcher": {
+    "hotkeyOpen": "افتح المشغل",
+    "placeholder": "ابحث عن التطبيقات والأوامر أو اكتب عملية حسابية أو رابطا",
+    "empty": "لا توجد نتائج",
+    "groupRecent": "المستخدمة مؤخرا",
+    "groupCommands": "أمر النظام",
+    "calcCopy": "اضغط Enter لنسخ النتيجة",
+    "openUrl": "افتح في المتصفح",
+    "webSearch": "ابحث عن \"{{query}}\"",
+    "webHint": "ابحث في المتصفح الافتراضي",
+    "hintNavigate": "↑↓ تنقل",
+    "hintRun": "Enter تنفيذ",
+    "hintClose": "Esc إغلاق"
   }
 }

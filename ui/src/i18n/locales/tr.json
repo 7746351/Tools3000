@@ -5120,6 +5120,29 @@
     "displayMode": "Görüntüleme modu",
     "modeWindowed": "Normal pencere",
     "modePin": "Masaüstüne sabitle",
-    "modeDock": "Ekran kenarına yanaştır"
+    "modeDock": "Ekran kenarına yanaştır",
+    "boardAll": "Tümü",
+    "boardToday": "Bugün",
+    "boardOverdue": "Gecikmiş",
+    "boardImportant": "Önemli",
+    "boardDone": "Tamamlandı",
+    "markImportant": "Önemli olarak işaretle",
+    "orbHint": "Notlar ve yapılacaklar için üzerine gelin",
+    "boardEmptyDone": "Henüz tamamlanan yapılacak yok",
+    "boardEmptyOverdue": "Gecikmiş yapılacak yok"
+  },
+  "launcher": {
+    "hotkeyOpen": "Başlatıcıyı aç",
+    "placeholder": "Uygulama ve komut arayın, hesap veya URL yazın",
+    "empty": "Eşleşen sonuç yok",
+    "groupRecent": "Son kullanılanlar",
+    "groupCommands": "Sistem komutu",
+    "calcCopy": "Sonucu kopyalamak için Enter",
+    "openUrl": "Tarayıcıda aç",
+    "webSearch": "\"{{query}}\" ara",
+    "webHint": "Varsayılan tarayıcıda ara",
+    "hintNavigate": "↑↓ gezin",
+    "hintRun": "Enter çalıştır",
+    "hintClose": "Esc kapat"
   }
 }

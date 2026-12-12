@@ -69,6 +69,7 @@ nlohmann::json todoToJson(const TodoItem& todo) {
         {"tags", todo.tags},
         {"dueAt", todo.dueAt},
         {"remindBeforeMinutes", todo.remindBeforeMinutes},
+        {"important", todo.important},
         {"done", todo.done},
         {"createdAt", todo.createdAt},
         {"updatedAt", todo.updatedAt},
@@ -105,6 +106,7 @@ TodoItem todoFromJson(const nlohmann::json& value) {
     todo.remindBeforeMinutes = std::clamp(
         value.value("remindBeforeMinutes", 10), 0, kMaxRemindBeforeMinutes);
     todo.done = value.value("done", false);
+    todo.important = value.value("important", false);
     todo.createdAt = value.value("createdAt", std::int64_t{0});
     todo.updatedAt = value.value("updatedAt", std::int64_t{0});
     todo.remindedForDueAt = value.value("remindedForDueAt", std::int64_t{0});
@@ -404,6 +406,7 @@ std::string NotesStore::upsertTodo(const TodoItem& todo) {
         existing.tags = todo.tags;
         existing.dueAt = todo.dueAt;
         existing.remindBeforeMinutes = std::clamp(todo.remindBeforeMinutes, 0, kMaxRemindBeforeMinutes);
+        existing.important = todo.important;
         existing.done = todo.done;
         existing.updatedAt = now;
         if (!saveLocked()) {

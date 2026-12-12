@@ -5120,6 +5120,29 @@
     "displayMode": "Chế độ hiển thị",
     "modeWindowed": "Cửa sổ thường",
     "modePin": "Ghim lên màn hình nền",
-    "modeDock": "Neo vào cạnh màn hình"
+    "modeDock": "Neo vào cạnh màn hình",
+    "boardAll": "Tất cả",
+    "boardToday": "Hôm nay",
+    "boardOverdue": "Quá hạn",
+    "boardImportant": "Quan trọng",
+    "boardDone": "Đã xong",
+    "markImportant": "Đánh dấu quan trọng",
+    "orbHint": "Di chuột để mở Ghi chú và việc cần làm",
+    "boardEmptyDone": "Chưa có việc đã xong",
+    "boardEmptyOverdue": "Không có việc quá hạn"
+  },
+  "launcher": {
+    "hotkeyOpen": "Mở trình khởi chạy",
+    "placeholder": "Tìm ứng dụng và lệnh, hoặc nhập phép tính hay URL",
+    "empty": "Không có kết quả",
+    "groupRecent": "Dùng gần đây",
+    "groupCommands": "Lệnh hệ thống",
+    "calcCopy": "Enter để sao chép kết quả",
+    "openUrl": "Mở trong trình duyệt",
+    "webSearch": "Tìm \"{{query}}\"",
+    "webHint": "Tìm trên trình duyệt mặc định",
+    "hintNavigate": "↑↓ chọn",
+    "hintRun": "Enter chạy",
+    "hintClose": "Esc đóng"
   }
 }

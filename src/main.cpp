@@ -87,6 +87,8 @@
 #include "ui/NotesWindow.h"
 #include "notes/NotesStore.h"
 #include "notes/NotesIpc.h"
+#include "launcher/LauncherService.h"
+#include "ui/LauncherWindow.h"
 #include "notes/NotesSettings.h"
 #include "notes/ReminderService.h"
 #include "ui/IClipboardPopupHost.h"
@@ -811,6 +813,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/,
     tools3000::notes::NotesStore::instance().initialize(
         tools3000::core::WinUtils::getConfigDirectory());
     tools3000::notes::registerNotesHandlers();
+    // ── 5b-2. 启动器（应用/系统命令检索与执行）────────────────────────────
+    tools3000::launcher::registerLauncherIpc();
 
     // 历史英文兜底用户自动平滑升级：未显式锁定英语且系统语种现已受支持时切回跟随系统 ("auto")
     tools3000::core::UiI18n::migrateFallbackEnglishPreferenceIfApplicable();
@@ -2053,6 +2057,21 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
             return;
         }
         tools3000::ui::NotesWindow::instance().show(GetModuleHandleW(nullptr));
+    });
+
+    // 启动器：Alt+Space 全局呼出，应用/系统命令/计算/网页搜索一站直达
+    const tools3000::core::HotkeyDef launcherFallback{tools3000::core::ModKey::Alt, VK_SPACE};
+    const auto launcherHotkeyText = tools3000::core::ConfigManager::instance().get<std::string>(
+        "/hotkeys/Open Launcher", launcherFallback.toString());
+    const auto launcherHotkey = launcherHotkeyText.empty() ? tools3000::core::HotkeyDef{}
+        : tools3000::core::HotkeyDef::fromString(launcherHotkeyText).value_or(launcherFallback);
+    tools3000::core::HotkeyManager::instance().registerHotkey("Open Launcher", launcherHotkey, []() {
+        HWND fg = GetForegroundWindow();
+        if (fg && (tools3000::core::WinUtils::shouldSuspendHotkeysForWindow(fg) ||
+                   tools3000::core::WinUtils::isWindowGloballyExcluded(fg))) {
+            return;
+        }
+        tools3000::ui::LauncherWindow::instance().toggle(GetModuleHandleW(nullptr));
     });
 
     tools3000::core::HotkeyManager::instance().registerHotkey("Translate Selection", translateHotkey, []() {
@@ -4521,6 +4540,7 @@ void shutdownSubsystems() {
     tools3000::ui::SpotlightOverlay::instance().shutdown();
     tools3000::notes::ReminderService::instance().stop();
     tools3000::ui::NotesWindow::instance().destroy();
+    tools3000::ui::LauncherWindow::instance().destroy();
     tools3000::ui::WebViewEnvironmentManager::instance().shutdown();
     tools3000::core::RemoteMasterEngine::instance().shutdown();
     tools3000::core::WinUtils::emergencyFlushInputState();

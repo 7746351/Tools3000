@@ -17,11 +17,12 @@ import {
   Pin,
   Plus,
   Star,
+  StickyNote,
   Tag,
   Trash2,
   X,
 } from 'lucide-react';
-import { bridgeRequest } from './hooks/useBridge';
+import { bridgeRequest, useBridgeEvent } from './hooks/useBridge';
 import { parseQuickInput, previewQuickInput } from './notes/quickSyntax';
 import { markdownExcerpt, renderMarkdown } from './notes/markdown';
 import './pages/NotesPage.css';
@@ -46,6 +47,7 @@ interface TodoItem {
   tags: string[];
   dueAt: number;
   remindBeforeMinutes: number;
+  important: boolean;
   done: boolean;
   createdAt: number;
   updatedAt: number;
@@ -85,6 +87,15 @@ type Tab = 'notes' | 'todos';
 type Scope = 'all' | 'favorite' | 'archived' | 'trash';
 type NoteView = 'edit' | 'preview';
 type DisplayMode = 'windowed' | 'pin' | 'dock';
+type TodoBoard = 'all' | 'today' | 'overdue' | 'important' | 'done';
+
+const TODO_BOARDS = [
+  { id: 'all', key: 'notes.boardAll' },
+  { id: 'today', key: 'notes.boardToday' },
+  { id: 'overdue', key: 'notes.boardOverdue' },
+  { id: 'important', key: 'notes.boardImportant' },
+  { id: 'done', key: 'notes.boardDone' },
+] as const;
 
 const DEFAULT_SETTINGS: NotesSettings = { remindersEnabled: true, defaultRemindBeforeMinutes: 10 };
 const EMPTY_STATE: NotesState = { notes: [], todos: [], settings: DEFAULT_SETTINGS };
@@ -137,6 +148,8 @@ export function NotesApp() {
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [snapshotItems, setSnapshotItems] = useState<SnapshotInfo[]>([]);
   const [displayMode, setDisplayMode] = useState<DisplayMode>('windowed');
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [todoBoard, setTodoBoard] = useState<TodoBoard>('all');
 
   const stateRef = useRef(state);
   const pendingSaves = useRef(new Map<string, NoteItem>());
@@ -175,6 +188,28 @@ export function NotesApp() {
         if (result?.mode) setDisplayMode(result.mode);
       })
       .catch(() => {});
+  }, []);
+
+  // 停靠圆球：原生在收起/展开时推送状态，页面据此只渲染圆球或完整面板
+  useBridgeEvent('notes:dockState', (data) => {
+    const payload = data as { collapsed?: boolean } | null;
+    setDockCollapsed(Boolean(payload?.collapsed));
+  });
+
+  useEffect(() => {
+    bridgeRequest<{ success?: boolean; collapsed?: boolean }>('notes.getDockState')
+      .then((result) => {
+        if (result) setDockCollapsed(Boolean(result.collapsed));
+      })
+      .catch(() => {});
+  }, []);
+
+  const expandDock = useCallback(async () => {
+    try {
+      await bridgeRequest('notes.expandDock');
+    } catch {
+      // 已展开或非停靠形态时静默忽略
+    }
   }, []);
 
   const changeDisplayMode = useCallback(async (mode: DisplayMode) => {
@@ -248,6 +283,7 @@ export function NotesApp() {
         tags: next.tags,
         dueAt: next.dueAt,
         remindBeforeMinutes: next.remindBeforeMinutes,
+        important: next.important,
         done: next.done,
       });
     } catch (error) {
@@ -291,12 +327,19 @@ export function NotesApp() {
     return result.id;
   }, [refresh]);
 
-  const createTodo = useCallback(async (title: string, tags: string[], dueAt: number, remindBeforeMinutes: number) => {
+  const createTodo = useCallback(async (
+    title: string,
+    tags: string[],
+    dueAt: number,
+    remindBeforeMinutes: number,
+    important = false,
+  ) => {
     const result = await bridgeRequest<NotesResponse>('notes.upsertTodo', {
       title,
       tags,
       dueAt,
       remindBeforeMinutes,
+      important,
       done: false,
     });
     if (!result?.success) throw new Error(result?.error ?? 'failed to create todo');
@@ -454,6 +497,33 @@ export function NotesApp() {
     return state.todos.filter((todo) => todo.tags.includes(tagFilter));
   }, [state.todos, tagFilter]);
 
+  // 待办看板：全部 / 今天 / 已逾期 / 重要 / 已完成（同一份数据五视图）
+  const todoBoards = useMemo(() => {
+    const now = Date.now();
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const startOfNextDay = new Date(startOfDay);
+    startOfNextDay.setDate(startOfNextDay.getDate() + 1);
+    const dayStart = Math.floor(startOfDay.getTime() / 1000);
+    const dayEnd = Math.floor(startOfNextDay.getTime() / 1000);
+    const pending = visibleTodos.filter((todo) => !todo.done);
+    const result = {
+      all: visibleTodos,
+      today: pending.filter((todo) => todo.dueAt >= dayStart && todo.dueAt < dayEnd),
+      overdue: pending.filter((todo) => todo.dueAt > 0 && todo.dueAt * 1000 < now),
+      important: pending.filter((todo) => todo.important),
+      done: visibleTodos.filter((todo) => todo.done),
+    };
+    return result;
+  }, [visibleTodos]);
+
+  const pendingTodoCount = useMemo(
+    () => visibleTodos.filter((todo) => !todo.done).length,
+    [visibleTodos],
+  );
+
+  const boardTodos = todoBoards[todoBoard];
+
   const activeNote = useMemo(
     () => state.notes.find((note) => note.id === activeNoteId) ?? null,
     [state.notes, activeNoteId],
@@ -493,6 +563,28 @@ export function NotesApp() {
     patchNote(activeNote.id, { tags: [...activeNote.tags, tag].slice(0, 8) });
     setTagDraft('');
   };
+
+  const orbVisible = displayMode === 'dock' && dockCollapsed;
+
+  if (orbVisible) {
+    return (
+      <div className="notes-orb-wrap">
+        <button
+          type="button"
+          className="notes-orb"
+          title={t('notes.orbHint')}
+          onClick={() => void expandDock()}
+        >
+          <StickyNote size={22} />
+          {pendingTodoCount > 0 && (
+            <span className="notes-orb-badge">
+              {pendingTodoCount > 99 ? '99+' : pendingTodoCount}
+            </span>
+          )}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className={`notes-app${displayMode === 'windowed' ? '' : ' notes-app--compact'}`} data-mode={displayMode}>
@@ -786,6 +878,22 @@ export function NotesApp() {
         </div>
       ) : (
         <div className="notes-todos">
+          <div className="notes-board-tabs" role="tablist" aria-label={t('notes.tabTodos')}>
+            {TODO_BOARDS.map((board) => (
+              <button
+                key={board.id}
+                type="button"
+                role="tab"
+                aria-selected={todoBoard === board.id}
+                className={`notes-board-tab${todoBoard === board.id ? ' is-active' : ''}`}
+                onClick={() => setTodoBoard(board.id)}
+              >
+                {t(board.key)}
+                <span className="notes-board-count">{todoBoards[board.id].length}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="notes-todo-add">
             <input
               value={todoDraft}
@@ -805,7 +913,7 @@ export function NotesApp() {
           </div>
 
           <ul className="notes-todo-list">
-            {visibleTodos.map((todo) => {
+            {boardTodos.map((todo) => {
               const overdue = !todo.done && todo.dueAt > 0 && todo.dueAt * 1000 < Date.now();
               return (
                 <li
@@ -838,6 +946,15 @@ export function NotesApp() {
                   {todo.tags.map((tag) => (
                     <span key={tag} className="notes-tag-chip">#{tag}</span>
                   ))}
+                  <button
+                    type="button"
+                    className={`notes-icon-btn notes-important-btn${todo.important ? ' is-active' : ''}`}
+                    title={t('notes.markImportant')}
+                    aria-pressed={todo.important}
+                    onClick={() => void patchTodo(todo.id, { important: !todo.important })}
+                  >
+                    <Star size={14} fill={todo.important ? 'currentColor' : 'none'} />
+                  </button>
                   <span className="notes-todo-field">
                     <Clock size={12} />
                     <input
@@ -874,7 +991,15 @@ export function NotesApp() {
               );
             })}
           </ul>
-          {visibleTodos.length === 0 && <p className="notes-empty">{t('notes.emptyTodos')}</p>}
+          {boardTodos.length === 0 && (
+            <p className="notes-empty">
+              {todoBoard === 'done'
+                ? t('notes.boardEmptyDone')
+                : todoBoard === 'overdue'
+                  ? t('notes.boardEmptyOverdue')
+                  : t('notes.emptyTodos')}
+            </p>
+          )}
         </div>
       )}
 

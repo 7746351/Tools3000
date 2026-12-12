@@ -5120,6 +5120,29 @@
     "displayMode": "表示モード",
     "modeWindowed": "通常ウィンドウ",
     "modePin": "デスクトップに固定",
-    "modeDock": "画面の端にドック"
+    "modeDock": "画面の端にドック",
+    "boardAll": "すべて",
+    "boardToday": "今日",
+    "boardOverdue": "期限切れ",
+    "boardImportant": "重要",
+    "boardDone": "完了",
+    "markImportant": "重要としてマーク",
+    "orbHint": "ホバーでメモと ToDo を開く",
+    "boardEmptyDone": "完了した ToDo はありません",
+    "boardEmptyOverdue": "期限切れの ToDo はありません"
+  },
+  "launcher": {
+    "hotkeyOpen": "ランチャーを開く",
+    "placeholder": "アプリとシステムコマンドを検索、計算式や URL も直接入力",
+    "empty": "一致する結果がありません",
+    "groupRecent": "最近使用した項目",
+    "groupCommands": "システムコマンド",
+    "calcCopy": "Enter で結果をコピー",
+    "openUrl": "ブラウザで開く",
+    "webSearch": "「{{query}}」を検索",
+    "webHint": "既定のブラウザで検索",
+    "hintNavigate": "↑↓ 選択",
+    "hintRun": "Enter 実行",
+    "hintClose": "Esc 閉じる"
   }
 }

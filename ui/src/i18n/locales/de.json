@@ -5120,6 +5120,29 @@
     "displayMode": "Anzeigemodus",
     "modeWindowed": "Normales Fenster",
     "modePin": "Auf dem Desktop anheften",
-    "modeDock": "Am Bildschirmrand andocken"
+    "modeDock": "Am Bildschirmrand andocken",
+    "boardAll": "Alle",
+    "boardToday": "Heute",
+    "boardOverdue": "Überfällig",
+    "boardImportant": "Wichtig",
+    "boardDone": "Erledigt",
+    "markImportant": "Als wichtig markieren",
+    "orbHint": "Zum Öffnen von Notizen und Aufgaben schweben",
+    "boardEmptyDone": "Noch keine erledigten Aufgaben",
+    "boardEmptyOverdue": "Keine überfälligen Aufgaben"
+  },
+  "launcher": {
+    "hotkeyOpen": "Launcher öffnen",
+    "placeholder": "Apps und Befehle suchen oder eine Rechnung bzw. URL eingeben",
+    "empty": "Keine Treffer",
+    "groupRecent": "Zuletzt verwendet",
+    "groupCommands": "Systembefehl",
+    "calcCopy": "Enter kopiert das Ergebnis",
+    "openUrl": "Im Browser öffnen",
+    "webSearch": "\"{{query}}\" suchen",
+    "webHint": "Im Standardbrowser suchen",
+    "hintNavigate": "↑↓ navigieren",
+    "hintRun": "Enter ausführen",
+    "hintClose": "Esc schließen"
   }
 }

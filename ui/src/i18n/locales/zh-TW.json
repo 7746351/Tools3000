@@ -5120,6 +5120,29 @@
     "displayMode": "顯示形態",
     "modeWindowed": "一般視窗",
     "modePin": "固定到桌面",
-    "modeDock": "停靠螢幕邊緣"
+    "modeDock": "停靠螢幕邊緣",
+    "boardAll": "全部",
+    "boardToday": "今天",
+    "boardOverdue": "已逾期",
+    "boardImportant": "重要",
+    "boardDone": "已完成",
+    "markImportant": "標記為重要",
+    "orbHint": "滑鼠移入展開隨筆與待辦",
+    "boardEmptyDone": "尚無已完成的待辦",
+    "boardEmptyOverdue": "沒有逾期的待辦"
+  },
+  "launcher": {
+    "hotkeyOpen": "開啟啟動器",
+    "placeholder": "搜尋應用程式與系統命令，也可直接輸入算式或網址",
+    "empty": "沒有符合的結果",
+    "groupRecent": "最近使用",
+    "groupCommands": "系統命令",
+    "calcCopy": "Enter 複製結果",
+    "openUrl": "在瀏覽器中開啟",
+    "webSearch": "搜尋「{{query}}」",
+    "webHint": "在預設瀏覽器中搜尋",
+    "hintNavigate": "↑↓ 選擇",
+    "hintRun": "Enter 執行",
+    "hintClose": "Esc 關閉"
   }
 }

@@ -173,6 +173,7 @@ void registerNotesHandlers() {
         todo.dueAt = params.value("dueAt", std::int64_t{0});
         todo.remindBeforeMinutes = std::clamp(
             params.value("remindBeforeMinutes", 10), 0, kMaxRemindBeforeMinutes);
+        todo.important = params.value("important", false);
         todo.done = params.value("done", false);
         const std::string id = NotesStore::instance().upsertTodo(todo);
         if (id.empty()) {
@@ -314,6 +315,20 @@ void registerNotesHandlers() {
             mode, GetModuleHandleW(nullptr));
         return {{"success", ok},
                 {"mode", tools3000::ui::NotesWindow::displayModeKey(mode)}};
+    });
+
+    // ── 停靠圆球：查询状态 / 手动展开（悬停与点击均可触发） ──────────────
+    mb.registerHostHandler("notes.getDockState", [](const json&) -> json {
+        return {{"success", true},
+                {"collapsed", tools3000::ui::NotesWindow::instance().isDockCollapsed()}};
+    });
+
+    mb.registerHostHandler("notes.expandDock", [](const json&) -> json {
+        if (!isNotesModuleEnabled()) {
+            return {{"success", false}, {"error", "notes module disabled"}};
+        }
+        tools3000::ui::NotesWindow::instance().expandDock();
+        return {{"success", true}};
     });
 }
 

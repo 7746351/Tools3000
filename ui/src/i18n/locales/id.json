@@ -5120,6 +5120,29 @@
     "displayMode": "Mode tampilan",
     "modeWindowed": "Jendela normal",
     "modePin": "Sematkan ke desktop",
-    "modeDock": "Dok ke tepi layar"
+    "modeDock": "Dok ke tepi layar",
+    "boardAll": "Semua",
+    "boardToday": "Hari ini",
+    "boardOverdue": "Terlambat",
+    "boardImportant": "Penting",
+    "boardDone": "Selesai",
+    "markImportant": "Tandai penting",
+    "orbHint": "Arahkan kursor untuk membuka Catatan dan Tugas",
+    "boardEmptyDone": "Belum ada tugas selesai",
+    "boardEmptyOverdue": "Tidak ada tugas terlambat"
+  },
+  "launcher": {
+    "hotkeyOpen": "Buka peluncur",
+    "placeholder": "Cari aplikasi dan perintah, atau ketik perhitungan atau URL",
+    "empty": "Tidak ada hasil",
+    "groupRecent": "Terakhir digunakan",
+    "groupCommands": "Perintah sistem",
+    "calcCopy": "Enter untuk menyalin hasil",
+    "openUrl": "Buka di browser",
+    "webSearch": "Cari \"{{query}}\"",
+    "webHint": "Cari di browser default",
+    "hintNavigate": "↑↓ pilih",
+    "hintRun": "Enter jalankan",
+    "hintClose": "Esc tutup"
   }
 }

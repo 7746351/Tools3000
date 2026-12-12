@@ -8,7 +8,7 @@
 
 namespace tools3000::ui::web_security {
 
-enum class Surface { Settings, Search, Tray, QuickLook, Clipboard, Notes };
+enum class Surface { Settings, Search, Tray, QuickLook, Clipboard, Notes, Launcher };
 
 // WebView bridge is a control plane, not a bulk-data channel.  Keep malformed
 // renderer input from forcing unbounded UTF conversion / JSON allocations.
@@ -119,6 +119,10 @@ inline bool isBridgeMethodAllowed(std::string_view message, Surface surface) {
                 break;
             case Surface::Notes:
                 allowed = starts("notes.") || starts("app.") ||
+                          method == "general.getSettings";
+                break;
+            case Surface::Launcher:
+                allowed = starts("launcher.") || starts("app.") ||
                           method == "general.getSettings";
                 break;
             case Surface::Settings:

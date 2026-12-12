@@ -5120,6 +5120,29 @@
     "displayMode": "Display mode",
     "modeWindowed": "Normal window",
     "modePin": "Pin to desktop",
-    "modeDock": "Dock to screen edge"
+    "modeDock": "Dock to screen edge",
+    "boardAll": "All",
+    "boardToday": "Today",
+    "boardOverdue": "Overdue",
+    "boardImportant": "Important",
+    "boardDone": "Completed",
+    "markImportant": "Mark as important",
+    "orbHint": "Hover to open Notes & To-dos",
+    "boardEmptyDone": "No completed to-dos yet",
+    "boardEmptyOverdue": "No overdue to-dos"
+  },
+  "launcher": {
+    "hotkeyOpen": "Open Launcher",
+    "placeholder": "Search apps and commands, or type a calculation or URL",
+    "empty": "No matching results",
+    "groupRecent": "Recently used",
+    "groupCommands": "System command",
+    "calcCopy": "Press Enter to copy result",
+    "openUrl": "Open in browser",
+    "webSearch": "Search \"{{query}}\"",
+    "webHint": "Search the web in your default browser",
+    "hintNavigate": "↑↓ Navigate",
+    "hintRun": "Enter Run",
+    "hintClose": "Esc Close"
   }
 }
