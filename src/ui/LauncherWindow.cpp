@@ -1,5 +1,6 @@
 #include "ui/LauncherWindow.h"
 
+#include "core/events/MainThreadDispatcher.h"
 #include "core/i18n/UiI18n.h"
 #include "core/ipc/MessageBridge.h"
 #include "core/logger/Logger.h"
@@ -12,6 +13,7 @@
 #include <wrl/event.h>
 #include <WebView2.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -138,10 +140,11 @@ bool LauncherWindow::ensureWindow(HINSTANCE hInstance) {
     const int x = workArea.left + (workArea.right - workArea.left - width) / 2;
     const int y = workArea.top + (workArea.bottom - workArea.top) / kVerticalOffsetRatio;
 
+    const std::wstring title = tools3000::core::trWCstr(L"启动器", L"Launcher");
     m_hwnd = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         kLauncherWindowClass,
-        tools3000::core::trWCstr(L"启动器", L"Launcher").c_str(),
+        title.c_str(),
         WS_POPUP | WS_CLIPCHILDREN,
         x, y, width, height,
         nullptr, nullptr, hInstance, this);
