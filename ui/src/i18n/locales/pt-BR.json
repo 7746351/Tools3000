@@ -59,7 +59,8 @@
     "performance": "Política de Memória",
     "window_manager": "Gerenciador de Janelas",
     "keyboard_remapper": "Remapeador de Teclas",
-    "hotkeys": "Atalhos"
+    "hotkeys": "Atalhos",
+    "notes": "Notas e tarefas"
   },
   "navSubtitle": {
     "stats": "Estatísticas de uso do teclado e do mouse",
@@ -87,7 +88,8 @@
     "performance": "Política adaptativa ao hardware, tetos de memória e expectativas de recuperação",
     "window_manager": "SnapZones visual, áreas de trabalho, troca rápida de janelas e utilitários leves",
     "keyboard_remapper": "Remapeie teclas e atalhos, execute programas/CLI silenciosamente com argumentos e use a camada CapsLock",
-    "hotkeys": "Visualize, personalize atalhos, verifique conflitos e exclua aplicativos específicos"
+    "hotkeys": "Visualize, personalize atalhos, verifique conflitos e exclua aplicativos específicos",
+    "notes": "Notas rápidas, tarefas e lembretes de prazo"
   },
   "extension": {
     "statusRunning": "Em execução",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "Pressione Espaço em arquivos selecionados no OneCommander para pré-visualizar (libera ao renomear ou filtrar)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Pressione Espaço em arquivos selecionados no Arke para pré-visualizar via API nativa do Arke"
+    "quickLookAdapterArkeHint": "Pressione Espaço em arquivos selecionados no Arke para pré-visualizar via API nativa do Arke",
+    "builtinModules": "Módulos integrados",
+    "builtinNotesDescription": "Notas rápidas e tarefas na barra lateral, com fixação na área de trabalho e dock auto-oculto na borda"
   },
   "capture": {
     "title": "Configurações de Captura de Tela",
@@ -2103,7 +2107,8 @@
     "kw_performance": "memória política ram limpeza suspensão descarregamento conjunto trabalho desempenho adaptativo nível HDD SSD GPU WebView2",
     "kw_window_manager": "gerenciador janelas snapzones fancyzones powertoys grade tela espaco trabalho troca rapida sempre topo opacidade arrastar alt borda foco monitor bandeja",
     "kw_keyboard_remapper": "keyboard remapper remapeador teclas atalhos executar programa cli capslock ijkl vim hjkl esdf",
-    "kw_hotkeys": "atalho tecla conflito reatribuir pausar excecao shortcut hotkey keybind"
+    "kw_hotkeys": "atalho tecla conflito reatribuir pausar excecao shortcut hotkey keybind",
+    "kw_notes": "notas lembrete tarefa"
   },
   "onboarding": {
     "welcomeTitle": "Bem-vindo ao Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "Teclas",
     "pillKeyboardRemapperFullDesc": "Remapeador de Teclas (teclas, atalhos, execução silenciosa de apps e camada CapsLock)",
     "pillQuickLook": "Prévia",
-    "pillQuickLookFullDesc": "Pré-visualização Rápida (Pressione Espaço no Explorador ou Busca para ver arquivos)"
+    "pillQuickLookFullDesc": "Pré-visualização Rápida (Pressione Espaço no Explorador ou Busca para ver arquivos)",
+    "notes": "Notas e tarefas"
   },
   "dialog": {
     "title": "Assistente de Diálogos de Arquivo",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "Nada arquivado",
     "emptyFavorite": "Nenhuma favorita ainda",
     "purgeConfirm": "Excluir permanentemente? Não é possível desfazer.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "Modo de exibição",
+    "modeWindowed": "Janela normal",
+    "modePin": "Fixar na área de trabalho",
+    "modeDock": "Ancorar à borda da tela"
   }
 }

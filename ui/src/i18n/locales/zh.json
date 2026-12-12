@@ -59,7 +59,8 @@
     "performance": "内存策略",
     "window_manager": "窗口管理",
     "keyboard_remapper": "键盘映射",
-    "hotkeys": "快捷键一览"
+    "hotkeys": "快捷键一览",
+    "notes": "随笔与待办"
   },
   "navSubtitle": {
     "stats": "按键和鼠标活动使用统计",
@@ -87,7 +88,8 @@
     "performance": "跨硬件自适应内存治理策略、容量封顶与自动回收预期总览",
     "window_manager": "磁吸分屏、工作区快照、窗口速切与 5 项轻量窗口工具",
     "keyboard_remapper": "单键与快捷键自由改键、静默带参启动外部程序，并内置 CapsLock 引导导航层",
-    "hotkeys": "统一查看、自定义快捷键、检测冲突与设置排除应用"
+    "hotkeys": "统一查看、自定义快捷键、检测冲突与设置排除应用",
+    "notes": "速记、待办与到期提醒"
   },
   "extension": {
     "statusRunning": "运行中",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander 文件管理器",
     "quickLookAdapterOneCommanderHint": "在 OneCommander 中选中文件按空格快速预览（重命名或过滤输入时自动放行空格）",
     "quickLookAdapterArke": "Arke 文件管理器",
-    "quickLookAdapterArkeHint": "在 Arke 中选中文件按空格快速预览（基于 Arke 官方集成协议，输入态自动放行）"
+    "quickLookAdapterArkeHint": "在 Arke 中选中文件按空格快速预览（基于 Arke 官方集成协议，输入态自动放行）",
+    "builtinModules": "内置模块",
+    "builtinNotesDescription": "侧边栏内速记与待办清单，支持桌面便签固定与屏幕边缘自动隐藏停靠"
   },
   "capture": {
     "title": "截屏工具设置",
@@ -2103,7 +2107,8 @@
     "kw_performance": "内存 策略 回收 休眠 挂起 卸载 释放 工作集 性能 自适应 分级 机械盘 固态 核显 共享环境 归零 neicun celue huishou zishiying",
     "kw_window_manager": "窗口管理 分屏 磁吸 布局 工作区 快速切换 置顶 透明度 拖拽 焦点边框 多屏 托盘 营救 snapzones fancyzones powertoys",
     "kw_keyboard_remapper": "键盘映射 改键 单键 快捷键 组合键 启动程序 命令行 静默运行 nircmd capslock 引导层 方向键 分应用 jianpan yingshe gaijian",
-    "kw_hotkeys": "快捷键 热键 冲突 绑定 重绑 避让 让位 免打扰 shortcut hotkey keybind conflict"
+    "kw_hotkeys": "快捷键 热键 冲突 绑定 重绑 避让 让位 免打扰 shortcut hotkey keybind conflict",
+    "kw_notes": "随笔 速记 待办 便签 记事 提醒 清单"
   },
   "onboarding": {
     "welcomeTitle": "欢迎使用 Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "改键",
     "pillKeyboardRemapperFullDesc": "键盘映射（单键/快捷键改键、带参启动程序与 CapsLock 引导层）",
     "pillQuickLook": "预览",
-    "pillQuickLookFullDesc": "空格快速预览（在资源管理器、桌面或搜索结果中按空格秒看文件内容）"
+    "pillQuickLookFullDesc": "空格快速预览（在资源管理器、桌面或搜索结果中按空格秒看文件内容）",
+    "notes": "随笔与待办"
   },
   "dialog": {
     "title": "文件对话框智能助手",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "没有归档内容",
     "emptyFavorite": "还没有收藏",
     "purgeConfirm": "彻底删除？此操作无法撤销。",
-    "hotkeyOpen": "打开随记与待办"
+    "hotkeyOpen": "打开随记与待办",
+    "displayMode": "显示形态",
+    "modeWindowed": "普通窗口",
+    "modePin": "固定到桌面",
+    "modeDock": "停靠屏幕边缘"
   }
 }

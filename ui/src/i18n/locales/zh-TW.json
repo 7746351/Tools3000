@@ -59,7 +59,8 @@
     "performance": "記憶體策略",
     "window_manager": "視窗管理",
     "keyboard_remapper": "鍵盤映射",
-    "hotkeys": "快速鍵一覽"
+    "hotkeys": "快速鍵一覽",
+    "notes": "隨筆與待辦"
   },
   "navSubtitle": {
     "stats": "按鍵與滑鼠活動使用統計",
@@ -87,7 +88,8 @@
     "performance": "跨硬體自適應記憶體治理策略、容量封頂與自動回收預期總覽",
     "window_manager": "磁吸分屏、工作區快照、視窗速切與 5 項輕量視窗工具",
     "keyboard_remapper": "單鍵與快捷鍵自由改鍵、靜默帶參啟動外部程式，並內建 CapsLock 引導導覽層",
-    "hotkeys": "統一檢視、自訂快速鍵、偵測衝突與設定排除應用"
+    "hotkeys": "統一檢視、自訂快速鍵、偵測衝突與設定排除應用",
+    "notes": "速記、待辦與到期提醒"
   },
   "extension": {
     "statusRunning": "執行中",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander 檔案管理器",
     "quickLookAdapterOneCommanderHint": "在 OneCommander 中選取檔案按空白鍵快速預覽（重新命名或篩選輸入時自動放行空白鍵）",
     "quickLookAdapterArke": "Arke 檔案管理員",
-    "quickLookAdapterArkeHint": "在 Arke 中選取檔案按空白鍵快速預覽（透過 Arke 官方整合介面，輸入狀態自動放行）"
+    "quickLookAdapterArkeHint": "在 Arke 中選取檔案按空白鍵快速預覽（透過 Arke 官方整合介面，輸入狀態自動放行）",
+    "builtinModules": "內建模組",
+    "builtinNotesDescription": "側邊欄內速記與待辦清單，支援桌面便籤固定與螢幕邊緣自動隱藏停靠"
   },
   "capture": {
     "title": "擷圖工具設定",
@@ -2103,7 +2107,8 @@
     "kw_performance": "記憶體 策略 回收 休眠 暫停 卸載 釋放 工作集 效能 自適應 分級 機械硬碟 固態 內顯 共享環境 歸零 neicun celue huishou",
     "kw_window_manager": "視窗管理 分屏 磁吸 版面 工作區 快速切換 置頂 透明度 拖曳 焦點邊框 多螢幕 系統列 救援 snapzones fancyzones powertoys",
     "kw_keyboard_remapper": "鍵盤映射 改鍵 單鍵 快捷鍵 組合鍵 啟動程式 命令列 靜默執行 nircmd capslock 引導層 方向鍵 分應用",
-    "kw_hotkeys": "快速鍵 熱鍵 衝突 綁定 重綁 避讓 讓位 免打擾 shortcut hotkey keybind conflict"
+    "kw_hotkeys": "快速鍵 熱鍵 衝突 綁定 重綁 避讓 讓位 免打擾 shortcut hotkey keybind conflict",
+    "kw_notes": "隨筆 速記 待辦 便籤 記事 提醒 清單"
   },
   "onboarding": {
     "welcomeTitle": "歡迎使用 Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "改鍵",
     "pillKeyboardRemapperFullDesc": "鍵盤映射（單鍵/快捷鍵改鍵、帶參啟動程式與 CapsLock 引導層）",
     "pillQuickLook": "預覽",
-    "pillQuickLookFullDesc": "空白鍵快速預覽（於檔案總管、桌面或搜尋結果按空白鍵秒看檔案內容）"
+    "pillQuickLookFullDesc": "空白鍵快速預覽（於檔案總管、桌面或搜尋結果按空白鍵秒看檔案內容）",
+    "notes": "隨筆與待辦"
   },
   "dialog": {
     "title": "檔案對話方塊智慧助手",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "沒有封存內容",
     "emptyFavorite": "還沒有收藏",
     "purgeConfirm": "永久刪除？此操作無法復原。",
-    "hotkeyOpen": "開啟隨記與待辦"
+    "hotkeyOpen": "開啟隨記與待辦",
+    "displayMode": "顯示形態",
+    "modeWindowed": "一般視窗",
+    "modePin": "固定到桌面",
+    "modeDock": "停靠螢幕邊緣"
   }
 }

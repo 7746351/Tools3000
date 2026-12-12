@@ -24,6 +24,7 @@ import { getPageMetadata, PAGE_DEFINITIONS } from './pages/registry';
 import { isBuiltinPluginId, isPluginActiveInSet, resolveExtensionRoute } from './config/routes';
 import { consumePendingDeepNavigation, emitDeepNavigation, type DeepNavigationPayload } from './config/settingsSearchIndex';
 import { bridgeRequest, useBridgeEvent } from './hooks/useBridge';
+import { useNotesModuleEnabled } from './hooks/useNotesModule';
 import {
   applyLocalAppearance,
   isAccentColor,
@@ -60,6 +61,7 @@ const KeyStatsPage = lazy(() => import('./pages/KeyStatsPage').then((module) => 
 const HotCornerPage = lazy(() => import('./pages/HotCornerPage').then((module) => ({ default: module.HotCornerPage })));
 const SearchPage = lazy(() => import('./pages/SearchPage').then((module) => ({ default: module.SearchPage })));
 const ClipboardPage = lazy(() => import('./pages/ClipboardPage').then((module) => ({ default: module.ClipboardPage })));
+const NotesPage = lazy(() => import('./NotesApp').then((module) => ({ default: module.NotesApp })));
 const TextExpanderPage = lazy(() => import('./pages/TextExpanderPage').then((module) => ({ default: module.TextExpanderPage })));
 const KeycastPage = lazy(() => import('./pages/KeycastPage').then((module) => ({ default: module.KeycastPage })));
 const SpotlightPage = lazy(() => import('./pages/SpotlightPage').then((module) => ({ default: module.SpotlightPage })));
@@ -548,7 +550,10 @@ function App() {
     [installedExtensions],
   );
 
+  const notesModuleEnabled = useNotesModuleEnabled();
+
   const isNavActive = useCallback((navId: NavId): boolean => {
+    if (navId === 'notes' && !notesModuleEnabled) return false;
     const pageDef = PAGE_DEFINITIONS.find((p) => p.id === navId);
     if (pageDef) {
       if (pageDef.requiresPlugin) {
@@ -566,7 +571,7 @@ function App() {
       return activePluginIds.includes(navId);
     }
     return installedExtensionIds.includes(navId);
-  }, [activePlugins, activePluginIds, installedExtensionIds, plugins.length]);
+  }, [activePlugins, activePluginIds, installedExtensionIds, notesModuleEnabled, plugins.length]);
 
   const currentNavActive = isNavActive(activeNav);
 
@@ -595,6 +600,7 @@ function App() {
       case 'history':         return <HistoryPage />;
       case 'search':          return <SearchPage />;
       case 'clipboard':       return <ClipboardPage />;
+      case 'notes':           return <div className="notes-embed"><NotesPage /></div>;
       case 'text_expander':   return <TextExpanderPage />;
       case 'window_manager':    return <WindowManagerPage />;
       case 'keyboard_remapper': return <KeyboardRemapperPage />;

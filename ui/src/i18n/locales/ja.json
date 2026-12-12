@@ -59,7 +59,8 @@
     "performance": "メモリポリシー",
     "window_manager": "ウィンドウ管理",
     "keyboard_remapper": "キーボードリマップ",
-    "hotkeys": "ショートカット一覧"
+    "hotkeys": "ショートカット一覧",
+    "notes": "メモと ToDo"
   },
   "navSubtitle": {
     "stats": "キーボード入力とマウス操作の利用アクティビティ",
@@ -87,7 +88,8 @@
     "performance": "ハードウェア適応型のメモリ制御、上限設計、自動回収ポリシー一覧",
     "window_manager": "SnapZones 分割レイアウト、ワークスペース、高速切替、軽量ウィンドウツール",
     "keyboard_remapper": "単キー・ショートカット変更、引数付きサイレント起動、CapsLock ナビゲーション層を一元管理",
-    "hotkeys": "ショートカットの確認・変更、競合チェック、除外アプリの設定を一括管理"
+    "hotkeys": "ショートカットの確認・変更、競合チェック、除外アプリの設定を一括管理",
+    "notes": "クイックメモ、ToDo、期限リマインダー"
   },
   "extension": {
     "statusRunning": "稼働中",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "OneCommanderでファイル選択時にSpaceキーでクイックプレビュー（名前変更・フィルタ入力時は自動回避）",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Arkeでファイル選択時にSpaceキーでクイックプレビュー（公式統合API経由）"
+    "quickLookAdapterArkeHint": "Arkeでファイル選択時にSpaceキーでクイックプレビュー（公式統合API経由）",
+    "builtinModules": "内蔵モジュール",
+    "builtinNotesDescription": "サイドバー内のクイックメモと ToDo。デスクトップへの付箋固定と、画面端で自動的に隠れるドックに対応します"
   },
   "capture": {
     "title": "キャプチャ設定",
@@ -2103,7 +2107,8 @@
     "kw_performance": "メモリ ポリシー 回収 休止 一時停止 解放 ワーキングセット パフォーマンス 自動調整 HDD SSD GPU WebView2",
     "kw_window_manager": "ウィンドウ管理 分割 タイリング レイアウト ワークスペース 高速切替 最前面 透過 ドラッグ フォーカス枠 マルチモニター トレイ snapzones fancyzones powertoys",
     "kw_keyboard_remapper": "keyboard remapper キーボード リマップ キー変更 ショートカット 起動 capslock ijkl vim hjkl esdf",
-    "kw_hotkeys": "ショートカット ホットキー キー割り当て 競合 除外 shortcut hotkey keybind conflict"
+    "kw_hotkeys": "ショートカット ホットキー キー割り当て 競合 除外 shortcut hotkey keybind conflict",
+    "kw_notes": "メモ 付箋 TODO タスク リマインダー"
   },
   "onboarding": {
     "welcomeTitle": "Tools3000 へようこそ",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "キー変更",
     "pillKeyboardRemapperFullDesc": "キーボードリマップ（単キー/ショートカット変更・アプリ起動・CapsLock層）",
     "pillQuickLook": "プレビュー",
-    "pillQuickLookFullDesc": "スペースキー クイックプレビュー（エクスプローラーや検索結果で瞬時に中身を確認）"
+    "pillQuickLookFullDesc": "スペースキー クイックプレビュー（エクスプローラーや検索結果で瞬時に中身を確認）",
+    "notes": "メモと ToDo"
   },
   "dialog": {
     "title": "ファイルダイアログ拡張",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "アーカイブはありません",
     "emptyFavorite": "お気に入りはまだありません",
     "purgeConfirm": "完全に削除しますか？元に戻せません。",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "表示モード",
+    "modeWindowed": "通常ウィンドウ",
+    "modePin": "デスクトップに固定",
+    "modeDock": "画面の端にドック"
   }
 }

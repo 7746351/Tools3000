@@ -29,6 +29,7 @@ import {
   LayoutGrid,
   Command,
   Puzzle,
+  StickyNote,
   type LucideIcon,
 } from 'lucide-react';
 import { KeyboardRemapIcon } from '../components/icons/KeyboardRemapIcon';
@@ -39,6 +40,7 @@ export type BuiltinNavId =
   | 'hotkeys'
   | 'search'
   | 'clipboard'
+  | 'notes'
   | 'text_expander'
   | 'window_manager'
   | 'keyboard_remapper'
@@ -88,6 +90,7 @@ export const APP_ROUTES: readonly RouteItemConfig[] = [
   { id: 'history', labelKey: 'nav.history', subtitleKey: 'navSubtitle.history', category: 'core_tools', icon: History, toneStart: '#06b6d4', toneEnd: '#0891b2', canvasWidth: 'workspace', requiresPlugin: 'capture' },
   { id: 'ocr', labelKey: 'nav.ocr', subtitleKey: 'navSubtitle.ocr', category: 'core_tools', icon: FileText, toneStart: '#10b981', toneEnd: '#059669', canvasWidth: 'reading', requiresPlugin: 'capture' },
   { id: 'clipboard', labelKey: 'nav.clipboard', subtitleKey: 'navSubtitle.clipboard', category: 'core_tools', icon: ClipboardList, toneStart: '#0ea5e9', toneEnd: '#6366f1', canvasWidth: 'reading', requiresPlugin: 'clipboard' },
+  { id: 'notes', labelKey: 'nav.notes', subtitleKey: 'navSubtitle.notes', category: 'core_tools', icon: StickyNote, toneStart: '#f59e0b', toneEnd: '#d97706', canvasWidth: 'workspace' },
   // 2. 键鼠操控与输入提效
   { id: 'gesture', labelKey: 'nav.gesture', subtitleKey: 'navSubtitle.gesture', category: 'core_tools', icon: Mouse, toneStart: '#8b5cf6', toneEnd: '#7c3aed', canvasWidth: 'workspace', requiresPlugin: 'gesture' },
   { id: 'hotcorner', labelKey: 'nav.hotcorner', subtitleKey: 'navSubtitle.hotcorner', category: 'core_tools', icon: MonitorUp, toneStart: '#f59e0b', toneEnd: '#d97706', canvasWidth: 'reading', requiresPlugin: 'gesture' },

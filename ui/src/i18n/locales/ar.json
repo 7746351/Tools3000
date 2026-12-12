@@ -59,7 +59,8 @@
     "performance": "سياسة الذاكرة",
     "window_manager": "مدير النوافذ",
     "keyboard_remapper": "إعادة تعيين لوحة المفاتيح",
-    "hotkeys": "الاختصارات"
+    "hotkeys": "الاختصارات",
+    "notes": "ملاحظات ومهام"
   },
   "navSubtitle": {
     "stats": "إحصائيات استخدام لوحة المفاتيح والماوس",
@@ -87,7 +88,8 @@
     "performance": "حوكمة الذاكرة المتكيفة مع العتاد، والحدود القصوى، وتوقعات الاسترداد التلقائي",
     "window_manager": "التقسيم المغناطيسي المرئي SnapZones، ومساحات العمل، والتبديل السريع بين النوافذ، وأدوات النوافذ الخفيفة",
     "keyboard_remapper": "إعادة تعيين المفاتيح والاختصارات، وتشغيل البرامج وأدوات CLI بصمت، واستخدام CapsLock كطبقة تنقل",
-    "hotkeys": "مراجعة الاختصارات وتخصيصها، وفحص التعارضات، واستثناء تطبيقات محددة في مكان واحد"
+    "hotkeys": "مراجعة الاختصارات وتخصيصها، وفحص التعارضات، واستثناء تطبيقات محددة في مكان واحد",
+    "notes": "ملاحظات سريعة ومهام وتذكيرات"
   },
   "extension": {
     "statusRunning": "قيد التشغيل",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "اضغط المسافة لمعاينة الملف المحدد في OneCommander بسرعة (يتراجع تلقائياً عند إعادة التسمية أو التصفية)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "اضغط المسافة لمعاينة الملف المحدد في Arke بسرعة عبر واجهة التكامل الرسمية"
+    "quickLookAdapterArkeHint": "اضغط المسافة لمعاينة الملف المحدد في Arke بسرعة عبر واجهة التكامل الرسمية",
+    "builtinModules": "وحدات مدمجة",
+    "builtinNotesDescription": "ملاحظات سريعة ومهام في الشريط الجانبي، مع تثبيت على سطح المكتب وإرساء على الحافة يختفي تلقائيا"
   },
   "capture": {
     "title": "إعدادات التقاط الشاشة",
@@ -2103,7 +2107,8 @@
     "kw_performance": "سياسة الذاكرة RAM مجموعة العمل استرداد تقليص تعليق إلغاء تحميل تدمير خمول جدولة تكيفي مستوى HDD SSD GPU iGPU WebView2 بيئة مشتركة صفر تحميل مسبق أداء",
     "kw_window_manager": "مدير النوافذ SnapZones FancyZones PowerToys تقسيم شبكة لوحة مساحات العمل التبديل السريع دائما في المقدمة تثبيت شفافية Alt سحب حدود التركيز شاشة علبة النظام استرداد",
     "kw_keyboard_remapper": "إعادة تعيين لوحة المفاتيح تعيين مفتاح اختصار توليفة برنامج CLI nircmd CapsLock ijkl vim hjkl esdf أسهم تطبيق ملف تعريف",
-    "kw_hotkeys": "اختصار مفتاح سريع ارتباط تعارض إعادة ربط تنازل استثناء تجاوز SSMS Emacs"
+    "kw_hotkeys": "اختصار مفتاح سريع ارتباط تعارض إعادة ربط تنازل استثناء تجاوز SSMS Emacs",
+    "kw_notes": "ملاحظات تذكير مهام"
   },
   "onboarding": {
     "welcomeTitle": "مرحباً بك في Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "إعادة التعيين",
     "pillKeyboardRemapperFullDesc": "إعادة تعيين لوحة المفاتيح (تعيين المفاتيح والاختصارات، مشغل CLI صامت، وطبقة CapsLock)",
     "pillQuickLook": "معاينة",
-    "pillQuickLookFullDesc": "QuickLook (اضغط مفتاح المسافة في مستكشف الملفات أو سطح المكتب أو البحث لمعاينة الملفات)"
+    "pillQuickLookFullDesc": "QuickLook (اضغط مفتاح المسافة في مستكشف الملفات أو سطح المكتب أو البحث لمعاينة الملفات)",
+    "notes": "ملاحظات ومهام"
   },
   "dialog": {
     "title": "محسّن مربعات حوار الملفات",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "لا يوجد محتوى مؤرشف",
     "emptyFavorite": "لا مفضلات بعد",
     "purgeConfirm": "حذف نهائي؟ لا يمكن التراجع.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "وضع العرض",
+    "modeWindowed": "نافذة عادية",
+    "modePin": "تثبيت على سطح المكتب",
+    "modeDock": "إرساء إلى حافة الشاشة"
   }
 }

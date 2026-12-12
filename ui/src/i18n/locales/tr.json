@@ -59,7 +59,8 @@
     "performance": "Bellek İlkesi",
     "window_manager": "Pencere Yöneticisi",
     "keyboard_remapper": "Klavye Yeniden Eşleyici",
-    "hotkeys": "Kısayollar"
+    "hotkeys": "Kısayollar",
+    "notes": "Notlar ve yapılacaklar"
   },
   "navSubtitle": {
     "stats": "Tuş vuruşları ve fare kullanım etkinliği",
@@ -87,7 +88,8 @@
     "performance": "Donanıma uyarlanan bellek yönetimi, bütçe sınırları ve otomatik geri kazanım beklentileri",
     "window_manager": "SnapZones görsel döşeme, masaüstü çalışma alanları, hızlı pencere değiştirici ve hafif pencere araçları",
     "keyboard_remapper": "Tuşları ve kısayolları yeniden eşleyin, programları/CLI araçlarını sessizce başlatın ve CapsLock'u gezinme katmanı olarak kullanın",
-    "hotkeys": "Kısayolları tek yerden inceleyin, özelleştirin, çakışmaları denetleyin ve belirli uygulamaları hariç tutun"
+    "hotkeys": "Kısayolları tek yerden inceleyin, özelleştirin, çakışmaları denetleyin ve belirli uygulamaları hariç tutun",
+    "notes": "Hızlı notlar, yapılacaklar ve hatırlatıcılar"
   },
   "extension": {
     "statusRunning": "Çalışıyor",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "OneCommander içinde seçili dosyalarda Boşluk ile hızlı önizleme (ad değiştirme/filtreleme sırasında otomatik bırakır)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Arke içinde seçili dosyalarda resmi Arke entegrasyon API’si ile Boşluk önizlemesi"
+    "quickLookAdapterArkeHint": "Arke içinde seçili dosyalarda resmi Arke entegrasyon API’si ile Boşluk önizlemesi",
+    "builtinModules": "Yerleşik modüller",
+    "builtinNotesDescription": "Kenar çubuğunda hızlı notlar ve yapılacaklar; masaüstüne sabitleme ve otomatik gizlenen kenar yuvası"
   },
   "capture": {
     "title": "Ekran Yakalama Ayarları",
@@ -2103,7 +2107,8 @@
     "kw_performance": "bellek ilkesi ram çalışma kümesi geri kazan kırp askıya al kaldır yok et boşta zamanlama uyarlamalı katman hdd ssd gpu igpu webview2 paylaşılan ortam sıfır ön yükleme performans",
     "kw_window_manager": "pencere yöneticisi snapzones fancyzones powertoys döşeme ızgara tuval çalışma alanları hızlı geçiş her zaman üstte sabitle opaklık alt sürükleme odak kenarlık monitör tepsi kurtarma",
     "kw_keyboard_remapper": "klavye yeniden eşleyici yeniden eşle tuş kısayol kombinasyon program cli nircmd capslock ijkl vim hjkl esdf ok uygulama profili",
-    "kw_hotkeys": "kısayol tuş ataması çakışma yeniden ata devret hariç tut atla ssms emacs"
+    "kw_hotkeys": "kısayol tuş ataması çakışma yeniden ata devret hariç tut atla ssms emacs",
+    "kw_notes": "not notçe yapılacak hatırlatıcı"
   },
   "onboarding": {
     "welcomeTitle": "Tools3000'e Hoş Geldiniz",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "Tuş Eşle",
     "pillKeyboardRemapperFullDesc": "Klavye Yeniden Eşleyici (Tuş/kısayol yeniden eşleme, sessiz CLI başlatıcı ve CapsLock katmanı)",
     "pillQuickLook": "Önizle",
-    "pillQuickLookFullDesc": "QuickLook (Dosyaları önizlemek için Dosya Gezgini, Masaüstü veya Arama'da Space tuşuna basın)"
+    "pillQuickLookFullDesc": "QuickLook (Dosyaları önizlemek için Dosya Gezgini, Masaüstü veya Arama'da Space tuşuna basın)",
+    "notes": "Notlar ve yapılacaklar"
   },
   "dialog": {
     "title": "Dosya İletişim Kutusu Geliştiricisi",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "Arşivde bir şey yok",
     "emptyFavorite": "Henüz favori yok",
     "purgeConfirm": "Kalıcı olarak silinsin mi? Bu işlem geri alınamaz.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "Görüntüleme modu",
+    "modeWindowed": "Normal pencere",
+    "modePin": "Masaüstüne sabitle",
+    "modeDock": "Ekran kenarına yanaştır"
   }
 }

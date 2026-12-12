@@ -59,7 +59,8 @@
     "performance": "Gestione memoria",
     "window_manager": "Gestore finestre",
     "keyboard_remapper": "Rimappatura tastiera",
-    "hotkeys": "Scorciatoie"
+    "hotkeys": "Scorciatoie",
+    "notes": "Note e attività"
   },
   "navSubtitle": {
     "stats": "Statistiche di utilizzo di tastiera e mouse",
@@ -87,7 +88,8 @@
     "performance": "Gestione adattiva della memoria in base all'hardware, limiti di utilizzo e recupero automatico",
     "window_manager": "Affiancamento visivo SnapZones, aree di lavoro desktop, cambio rapido finestre e utilità leggere",
     "keyboard_remapper": "Rimappa tasti e scorciatoie, avvia programmi o strumenti CLI in silenzio e usa CapsLock come livello di navigazione",
-    "hotkeys": "Esamina, personalizza le scorciatoie, verifica i conflitti ed escludi app specifiche in un unico posto"
+    "hotkeys": "Esamina, personalizza le scorciatoie, verifica i conflitti ed escludi app specifiche in un unico posto",
+    "notes": "Note rapide, attività e promemoria"
   },
   "extension": {
     "statusRunning": "In esecuzione",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "Premi Spazio sui file in OneCommander per l’anteprima rapida (cede automaticamente durante rinomina/filtro)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Premi Spazio sui file in Arke per l’anteprima rapida tramite API nativa di Arke"
+    "quickLookAdapterArkeHint": "Premi Spazio sui file in Arke per l’anteprima rapida tramite API nativa di Arke",
+    "builtinModules": "Moduli integrati",
+    "builtinNotesDescription": "Note rapide e attività nella barra laterale, con fissaggio sul desktop e dock a scomparsa sul bordo"
   },
   "capture": {
     "title": "Impostazioni acquisizione schermo",
@@ -2103,7 +2107,8 @@
     "kw_performance": "criteri memoria ram working set recupero trim sospendi scarica distruggi inattivo pianifica adattivo livello hdd ssd gpu igpu webview2 ambiente condiviso zero precaricamento prestazioni",
     "kw_window_manager": "gestore finestre snapzones fancyzones powertoys affiancamento griglia tela aree di lavoro cambio rapido sempre in primo piano fissa opacità alt trascina bordo fuoco monitor tray recupero",
     "kw_keyboard_remapper": "rimappatura tastiera rimappa tasto scorciatoia combinazione programma cli nircmd capslock ijkl vim hjkl esdf frecce profilo app",
-    "kw_hotkeys": "scorciatoia tasto rapido conflitto riassegna cedi escludi bypassa ssms emacs"
+    "kw_hotkeys": "scorciatoia tasto rapido conflitto riassegna cedi escludi bypassa ssms emacs",
+    "kw_notes": "note promemoria attività"
   },
   "onboarding": {
     "welcomeTitle": "Benvenuto in Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "Rimappa",
     "pillKeyboardRemapperFullDesc": "Rimappatura tastiera (rimappatura tasti e scorciatoie, avvio CLI silenzioso e livello CapsLock)",
     "pillQuickLook": "Anteprima",
-    "pillQuickLookFullDesc": "QuickLook (premi Barra spaziatrice in Esplora file, Desktop o Ricerca per l'anteprima rapida dei file)"
+    "pillQuickLookFullDesc": "QuickLook (premi Barra spaziatrice in Esplora file, Desktop o Ricerca per l'anteprima rapida dei file)",
+    "notes": "Note e attività"
   },
   "dialog": {
     "title": "Assistente finestre di dialogo file",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "Nulla archiviato",
     "emptyFavorite": "Nessuna preferita",
     "purgeConfirm": "Eliminare definitivamente? L’operazione è irreversibile.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "Modalità di visualizzazione",
+    "modeWindowed": "Finestra normale",
+    "modePin": "Fissa sul desktop",
+    "modeDock": "Aggancia al bordo dello schermo"
   }
 }

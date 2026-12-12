@@ -5,7 +5,8 @@
 // 职责:
 //   1. 独立顶层窗口承载 #/notes 前端页面，与设置中心互不干扰；
 //   2. 复用 WebViewEnvironmentManager 共享浏览器进程，闲置可整体回收；
-//   3. 仅放行 notes.* / 主题与通用只读方法，延续最小权限消息白名单。
+//   3. 仅放行 notes.* / 主题与通用只读方法，延续最小权限消息白名单；
+//   4. 支持三种显示形态：普通窗口 / 桌面固定便签 / 屏幕右缘自动隐藏停靠。
 // ─────────────────────────────────────────────────────────────────────────────
 
 #ifndef TOOLS3000_UI_NOTESWINDOW_H
@@ -18,6 +19,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <string_view>
 
 struct ICoreWebView2;
 struct ICoreWebView2Controller;
@@ -25,11 +27,13 @@ struct ICoreWebView2Environment;
 
 namespace tools3000::ui {
 
+enum class NotesDisplayMode { Windowed = 0, Pin = 1, Dock = 2 };
+
 class NotesWindow {
 public:
     static NotesWindow& instance();
 
-    /// 创建并显示窗口（已创建则直接前置）
+    /// 创建并显示窗口（已创建则恢复至配置中的显示形态）
     void show(HINSTANCE hInstance);
 
     /// 隐藏窗口（保留 WebView 与状态）
@@ -39,6 +43,15 @@ public:
 
     /// 销毁窗口与 WebView 控制器
     void destroy();
+
+    /// 当前显示形态
+    NotesDisplayMode displayMode() const { return m_mode; }
+
+    /// 切换显示形态：立即生效并持久化到 /notes/displayMode
+    bool applyDisplayMode(NotesDisplayMode mode, HINSTANCE hInstance);
+
+    static NotesDisplayMode parseDisplayMode(std::string_view value);
+    static const char* displayModeKey(NotesDisplayMode mode);
 
 private:
     NotesWindow() = default;
@@ -54,6 +67,20 @@ private:
     void registerEventPusher();
     void unregisterEventPusher();
 
+    void enterWindowedMode();
+    void enterPinMode();
+    void enterDockMode();
+    void applyOverlayStyles(bool topmost);
+    void loadPinBounds(RECT& bounds) const;
+    void savePinBounds();
+    void saveWindowedBounds();
+    void startDockWatcher();
+    void stopDockWatcher();
+    void pollDockHover();
+    void updateDockLayout(bool expanded);
+    RECT dockRect(bool expanded) const;
+    void saveDisplayMode();
+
     HWND m_hwnd = nullptr;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_controller;
     Microsoft::WRL::ComPtr<ICoreWebView2> m_webView;
@@ -62,6 +89,12 @@ private:
     std::atomic<bool> m_webViewReady{false};
     std::atomic<bool> m_surfaceLeaseHeld{false};
     std::atomic<std::uint64_t> m_generation{0};
+
+    NotesDisplayMode m_mode = NotesDisplayMode::Windowed;
+    RECT m_windowedBounds{};
+    bool m_hasWindowedBounds = false;
+    bool m_dockExpanded = false;
+    int m_dockOutsideTicks = 0;
 };
 
 }  // namespace tools3000::ui

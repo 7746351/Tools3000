@@ -1,5 +1,6 @@
 #include "ui/NotesWindow.h"
 
+#include "core/config/ConfigManager.h"
 #include "core/events/MainThreadDispatcher.h"
 #include "core/i18n/UiI18n.h"
 #include "core/ipc/MessageBridge.h"
@@ -11,6 +12,8 @@
 #include "ui/WebViewSecurity.h"
 #include "resource.h"
 
+#include <windows.h>
+#include <windowsx.h>
 #include <dwmapi.h>
 #include <wrl/event.h>
 #include <WebView2.h>
@@ -21,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 using namespace Microsoft::WRL;
 
@@ -32,6 +36,21 @@ constexpr int kBaseWidth = 900;
 constexpr int kBaseHeight = 640;
 constexpr int kBaseMinWidth = 620;
 constexpr int kBaseMinHeight = 420;
+
+// 桌面固定便签与屏幕边缘停靠
+constexpr int kPinWidth = 380;
+constexpr int kPinHeight = 560;
+constexpr int kPinMinWidth = 280;
+constexpr int kPinMinHeight = 240;
+constexpr int kPinDragStrip = 40;
+constexpr int kDockCollapsedWidth = 10;
+constexpr int kDockExpandedWidth = 400;
+constexpr UINT_PTR kDockTimerId = 0x4E54;
+constexpr UINT kDockPollIntervalMs = 120;
+constexpr int kDockCollapseTicks = 5;  // ≈600ms 悬停离开宽限期
+
+constexpr const char* kDisplayModeConfigKey = "/notes/displayMode";
+constexpr const char* kPinBoundsConfigKey = "/notes/pinBounds";
 
 std::wstring resolveEntryUrl() {
     auto exeDir = tools3000::core::WinUtils::getExeDirectory();
@@ -93,15 +112,48 @@ LRESULT CALLBACK NotesWindow::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             const float scale = tools3000::core::dpi::scaleForDpi(
                 tools3000::core::dpi::effectiveDpiForMonitor(monitor));
-            info->ptMinTrackSize.x = static_cast<LONG>(kBaseMinWidth * scale);
-            info->ptMinTrackSize.y = static_cast<LONG>(kBaseMinHeight * scale);
+            const bool pinned = self && self->m_mode == NotesDisplayMode::Pin;
+            info->ptMinTrackSize.x = static_cast<LONG>(
+                (pinned ? kPinMinWidth : kBaseMinWidth) * scale);
+            info->ptMinTrackSize.y = static_cast<LONG>(
+                (pinned ? kPinMinHeight : kBaseMinHeight) * scale);
             return 0;
         }
+        case WM_NCHITTEST: {
+            const LRESULT hit = DefWindowProcW(hwnd, msg, wParam, lParam);
+            if (self && self->m_mode == NotesDisplayMode::Pin && hit == HTCLIENT) {
+                POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                ScreenToClient(hwnd, &pt);
+                const float scale = tools3000::core::dpi::scaleForWindow(hwnd);
+                if (pt.y >= 0 && pt.y < tools3000::core::dpi::scaleMetric(kPinDragStrip, scale)) {
+                    return HTCAPTION;
+                }
+            }
+            return hit;
+        }
+        case WM_EXITSIZEMOVE:
+            if (self) {
+                if (self->m_mode == NotesDisplayMode::Pin) {
+                    self->savePinBounds();
+                } else if (self->m_mode == NotesDisplayMode::Windowed) {
+                    self->saveWindowedBounds();
+                }
+            }
+            return 0;
+        case WM_TIMER:
+            if (self && wParam == kDockTimerId) {
+                self->pollDockHover();
+                return 0;
+            }
+            break;
         case WM_CLOSE:
             if (self) self->hide();
             return 0;
         case WM_DESTROY:
-            if (self) self->m_hwnd = nullptr;
+            if (self) {
+                KillTimer(hwnd, kDockTimerId);
+                self->m_hwnd = nullptr;
+            }
             return 0;
         default:
             break;
@@ -169,6 +221,8 @@ bool NotesWindow::ensureWindow(HINSTANCE hInstance) {
     tools3000::core::WinUtils::setWindowAppUserModelId(m_hwnd, L"Yy1.Tools3000");
     const int radius = tools3000::core::dpi::scaleMetric(12, scale);
     tools3000::core::WinUtils::applyUniversalRoundedCorners(m_hwnd, width, height, radius);
+    m_windowedBounds = RECT{x, y, x + width, y + height};
+    m_hasWindowedBounds = true;
     return true;
 }
 
@@ -179,6 +233,16 @@ void NotesWindow::show(HINSTANCE hInstance) {
     if (!m_webView) {
         initWebView();
     }
+    // 记住用户上次选择的显示形态：桌面便签 / 边缘停靠 / 普通窗口
+    const auto configured = parseDisplayMode(
+        tools3000::core::ConfigManager::instance().get<std::string>(
+            kDisplayModeConfigKey, "windowed"));
+    if (configured != NotesDisplayMode::Windowed) {
+        applyDisplayMode(configured, hInstance);
+        return;
+    }
+    m_mode = NotesDisplayMode::Windowed;
+    stopDockWatcher();
     if (IsIconic(m_hwnd)) {
         ShowWindow(m_hwnd, SW_RESTORE);
     } else {
@@ -189,6 +253,9 @@ void NotesWindow::show(HINSTANCE hInstance) {
 
 void NotesWindow::hide() {
     if (m_hwnd && IsWindow(m_hwnd)) {
+        if (m_mode == NotesDisplayMode::Dock) {
+            stopDockWatcher();
+        }
         ShowWindow(m_hwnd, SW_HIDE);
     }
 }
@@ -197,6 +264,9 @@ void NotesWindow::destroy() {
     ++m_generation;
     unregisterEventPusher();
     m_webViewReady.store(false);
+    if (m_hwnd && IsWindow(m_hwnd)) {
+        KillTimer(m_hwnd, kDockTimerId);
+    }
     if (m_controller) {
         m_controller->Close();
     }
@@ -208,6 +278,8 @@ void NotesWindow::destroy() {
         DestroyWindow(m_hwnd);
     }
     m_hwnd = nullptr;
+    m_mode = NotesDisplayMode::Windowed;
+    m_dockExpanded = false;
 }
 
 void NotesWindow::updateBounds() {
@@ -427,6 +499,242 @@ void NotesWindow::initWebView() {
                         return S_OK;
                     }).Get());
         });
+}
+
+// ── 显示形态：普通窗口 / 桌面固定便签 / 屏幕右缘自动隐藏停靠 ──────────────
+
+NotesDisplayMode NotesWindow::parseDisplayMode(std::string_view value) {
+    if (value == "pin") return NotesDisplayMode::Pin;
+    if (value == "dock") return NotesDisplayMode::Dock;
+    return NotesDisplayMode::Windowed;
+}
+
+const char* NotesWindow::displayModeKey(NotesDisplayMode mode) {
+    switch (mode) {
+        case NotesDisplayMode::Pin:
+            return "pin";
+        case NotesDisplayMode::Dock:
+            return "dock";
+        case NotesDisplayMode::Windowed:
+        default:
+            return "windowed";
+    }
+}
+
+void NotesWindow::saveDisplayMode() {
+    tools3000::core::ConfigManager::instance().set<std::string>(
+        kDisplayModeConfigKey, displayModeKey(m_mode));
+}
+
+void NotesWindow::saveWindowedBounds() {
+    if (!m_hwnd || !IsWindow(m_hwnd)) return;
+    RECT rect{};
+    GetWindowRect(m_hwnd, &rect);
+    if (rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) return;
+    m_windowedBounds = rect;
+    m_hasWindowedBounds = true;
+}
+
+void NotesWindow::savePinBounds() {
+    if (!m_hwnd || !IsWindow(m_hwnd)) return;
+    RECT rect{};
+    GetWindowRect(m_hwnd, &rect);
+    if (rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) return;
+    nlohmann::json value = {
+        {"x", rect.left}, {"y", rect.top},
+        {"w", rect.right - rect.left}, {"h", rect.bottom - rect.top},
+    };
+    tools3000::core::ConfigManager::instance().set<nlohmann::json>(kPinBoundsConfigKey, value);
+}
+
+void NotesWindow::loadPinBounds(RECT& bounds) const {
+    const HMONITOR monitor = tools3000::core::dpi::activeMonitor();
+    const RECT work = tools3000::core::dpi::workArea(monitor);
+    const float scale = tools3000::core::dpi::scaleForDpi(
+        tools3000::core::dpi::effectiveDpiForMonitor(monitor));
+    const int width = std::min(tools3000::core::dpi::scaleMetric(kPinWidth, scale),
+                               static_cast<int>(work.right - work.left));
+    const int height = std::min(tools3000::core::dpi::scaleMetric(kPinHeight, scale),
+                                static_cast<int>(work.bottom - work.top));
+    RECT result{work.right - width - tools3000::core::dpi::scaleMetric(24, scale),
+                work.top + tools3000::core::dpi::scaleMetric(72, scale), 0, 0};
+    result.right = result.left + width;
+    result.bottom = result.top + height;
+
+    const auto saved = tools3000::core::ConfigManager::instance().get<nlohmann::json>(
+        kPinBoundsConfigKey, nlohmann::json::object());
+    if (saved.is_object() && saved.contains("x") && saved.contains("y") &&
+        saved.contains("w") && saved.contains("h")) {
+        const int savedW = saved.value("w", width);
+        const int savedH = saved.value("h", height);
+        if (savedW > 0 && savedH > 0) {
+            RECT restored{saved.value("x", result.left), saved.value("y", result.top), 0, 0};
+            restored.right = restored.left + savedW;
+            restored.bottom = restored.top + savedH;
+            result = tools3000::core::dpi::clampWindowToWorkArea(restored, work);
+        }
+    }
+    bounds = result;
+}
+
+void NotesWindow::applyOverlayStyles(bool topmost) {
+    SetWindowLongPtrW(m_hwnd, GWL_STYLE, WS_POPUP | WS_CLIPCHILDREN);
+    SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE,
+                      WS_EX_TOOLWINDOW | (topmost ? WS_EX_TOPMOST : 0));
+}
+
+void NotesWindow::enterWindowedMode() {
+    stopDockWatcher();
+    m_mode = NotesDisplayMode::Windowed;
+    SetWindowPos(m_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowLongPtrW(m_hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN);
+    SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, WS_EX_APPWINDOW);
+
+    RECT target = m_windowedBounds;
+    if (!m_hasWindowedBounds || target.right - target.left <= 0 ||
+        target.bottom - target.top <= 0) {
+        const HMONITOR monitor = tools3000::core::dpi::activeMonitor();
+        const RECT work = tools3000::core::dpi::workArea(monitor);
+        const float scale = tools3000::core::dpi::scaleForDpi(
+            tools3000::core::dpi::effectiveDpiForMonitor(monitor));
+        const int width = std::min(tools3000::core::dpi::scaleMetric(kBaseWidth, scale),
+                                   static_cast<int>(work.right - work.left));
+        const int height = std::min(tools3000::core::dpi::scaleMetric(kBaseHeight, scale),
+                                    static_cast<int>(work.bottom - work.top));
+        target = RECT{work.left + (work.right - work.left - width) / 2,
+                      work.top + (work.bottom - work.top - height) / 2, 0, 0};
+        target.right = target.left + width;
+        target.bottom = target.top + height;
+    }
+    SetWindowPos(m_hwnd, nullptr, target.left, target.top,
+                 target.right - target.left, target.bottom - target.top,
+                 SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (IsIconic(m_hwnd)) {
+        ShowWindow(m_hwnd, SW_RESTORE);
+    } else {
+        ShowWindow(m_hwnd, SW_SHOWNORMAL);
+    }
+    SetForegroundWindow(m_hwnd);
+}
+
+void NotesWindow::enterPinMode() {
+    stopDockWatcher();
+    m_mode = NotesDisplayMode::Pin;
+    applyOverlayStyles(true);
+    RECT target{};
+    loadPinBounds(target);
+    SetWindowPos(m_hwnd, HWND_TOPMOST, target.left, target.top,
+                 target.right - target.left, target.bottom - target.top,
+                 SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetForegroundWindow(m_hwnd);
+}
+
+void NotesWindow::enterDockMode() {
+    m_mode = NotesDisplayMode::Dock;
+    applyOverlayStyles(true);
+    m_dockExpanded = false;
+    m_dockOutsideTicks = 0;
+    const RECT target = dockRect(false);
+    SetWindowPos(m_hwnd, HWND_TOPMOST, target.left, target.top,
+                 target.right - target.left, target.bottom - target.top,
+                 SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    startDockWatcher();
+}
+
+RECT NotesWindow::dockRect(bool expanded) const {
+    const HMONITOR monitor = (m_hwnd && IsWindow(m_hwnd))
+        ? MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST)
+        : tools3000::core::dpi::activeMonitor();
+    const RECT work = tools3000::core::dpi::workArea(monitor);
+    const float scale = tools3000::core::dpi::scaleForDpi(
+        tools3000::core::dpi::effectiveDpiForMonitor(monitor));
+    const int width = std::min(
+        tools3000::core::dpi::scaleMetric(
+            expanded ? kDockExpandedWidth : kDockCollapsedWidth, scale),
+        static_cast<int>(work.right - work.left));
+    return RECT{work.right - width, work.top, work.right, work.bottom};
+}
+
+void NotesWindow::updateDockLayout(bool expanded) {
+    if (!m_hwnd || !IsWindow(m_hwnd)) return;
+    const RECT target = dockRect(expanded);
+    SetWindowPos(m_hwnd, HWND_TOPMOST, target.left, target.top,
+                 target.right - target.left, target.bottom - target.top,
+                 SWP_NOACTIVATE);
+}
+
+void NotesWindow::startDockWatcher() {
+    if (m_hwnd && IsWindow(m_hwnd)) {
+        SetTimer(m_hwnd, kDockTimerId, kDockPollIntervalMs, nullptr);
+    }
+}
+
+void NotesWindow::stopDockWatcher() {
+    if (m_hwnd && IsWindow(m_hwnd)) {
+        KillTimer(m_hwnd, kDockTimerId);
+    }
+}
+
+void NotesWindow::pollDockHover() {
+    if (!m_hwnd || !IsWindow(m_hwnd) || !IsWindowVisible(m_hwnd)) return;
+    if (m_mode != NotesDisplayMode::Dock) return;
+
+    POINT cursor{};
+    if (!GetCursorPos(&cursor)) return;
+    RECT bounds{};
+    GetWindowRect(m_hwnd, &bounds);
+    const float scale = tools3000::core::dpi::scaleForWindow(m_hwnd);
+
+    if (m_dockExpanded) {
+        // 正在编辑时不收起，避免输入过程中面板突然滑走
+        if (GetForegroundWindow() == m_hwnd) {
+            m_dockOutsideTicks = 0;
+            return;
+        }
+        if (PtInRect(&bounds, cursor)) {
+            m_dockOutsideTicks = 0;
+            return;
+        }
+        if (++m_dockOutsideTicks >= kDockCollapseTicks) {
+            m_dockOutsideTicks = 0;
+            m_dockExpanded = false;
+            updateDockLayout(false);
+        }
+        return;
+    }
+
+    // 收起态：右缘窄条及其左侧少量缓冲区内都会触发展开
+    RECT hotZone = bounds;
+    hotZone.left -= tools3000::core::dpi::scaleMetric(6, scale);
+    if (PtInRect(&hotZone, cursor)) {
+        m_dockExpanded = true;
+        m_dockOutsideTicks = 0;
+        updateDockLayout(true);
+    }
+}
+
+bool NotesWindow::applyDisplayMode(NotesDisplayMode mode, HINSTANCE hInstance) {
+    if (!ensureWindow(hInstance ? hInstance : GetModuleHandleW(nullptr))) {
+        return false;
+    }
+    if (!m_webView) {
+        initWebView();
+    }
+    switch (mode) {
+        case NotesDisplayMode::Pin:
+            enterPinMode();
+            break;
+        case NotesDisplayMode::Dock:
+            enterDockMode();
+            break;
+        case NotesDisplayMode::Windowed:
+        default:
+            enterWindowedMode();
+            break;
+    }
+    saveDisplayMode();
+    return true;
 }
 
 }  // namespace tools3000::ui

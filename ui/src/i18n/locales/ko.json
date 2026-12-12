@@ -59,7 +59,8 @@
     "performance": "메모리 정책",
     "window_manager": "창 관리",
     "keyboard_remapper": "키보드 리매퍼",
-    "hotkeys": "단축키 목록"
+    "hotkeys": "단축키 목록",
+    "notes": "메모 및 할 일"
   },
   "navSubtitle": {
     "stats": "키보드 및 마우스 사용 활동 통계",
@@ -87,7 +88,8 @@
     "performance": "하드웨어 적응형 메모리 거버넌스, 상한 정책 및 자동 회수 기준 요약",
     "window_manager": "SnapZones 화면 분할, 작업 공간, 빠른 창 전환 및 5가지 경량 창 유틸리티",
     "keyboard_remapper": "단일 키·단축키 변경, 인자 포함 무음 프로그램 실행 및 CapsLock 탐색 레이어 통합 관리",
-    "hotkeys": "단축키 확인, 사용자 지정, 충돌 검사 및 제외 앱을 한곳에서 관리합니다"
+    "hotkeys": "단축키 확인, 사용자 지정, 충돌 검사 및 제외 앱을 한곳에서 관리합니다",
+    "notes": "빠른 메모, 할 일, 마감 알림"
   },
   "extension": {
     "statusRunning": "실행 중",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "OneCommander에서 선택한 파일에 Space 키로 빠른 미리 보기 (이름 바꾸기/필터 입력 시 자동 양보)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Arke에서 선택한 파일에 Space 키로 빠른 미리 보기 (Arke 공식 통합 API 사용)"
+    "quickLookAdapterArkeHint": "Arke에서 선택한 파일에 Space 키로 빠른 미리 보기 (Arke 공식 통합 API 사용)",
+    "builtinModules": "내장 모듈",
+    "builtinNotesDescription": "사이드바의 빠른 메모와 할 일. 바탕 화면 고정과 화면 가장자리 자동 숨김 도킹을 지원합니다"
   },
   "capture": {
     "title": "스크린샷 설정",
@@ -2103,7 +2107,8 @@
     "kw_performance": "메모리 정책 회수 절전 일시중지 해제 작업집합 성능 자동적응 등급 HDD SSD GPU WebView2 공유환경",
     "kw_window_manager": "창 관리 분할 타일링 레이아웃 작업 공간 빠른 전환 항상 위 투명도 드래그 포커스 테두리 멀티 모니터 트레이 snapzones fancyzones powertoys",
     "kw_keyboard_remapper": "keyboard remapper 키보드 리매퍼 키 변경 단축키 실행 capslock ijkl vim hjkl esdf",
-    "kw_hotkeys": "단축키 핫키 키바인딩 충돌 제외 자동양보 shortcut hotkey keybind conflict"
+    "kw_hotkeys": "단축키 핫키 키바인딩 충돌 제외 자동양보 shortcut hotkey keybind conflict",
+    "kw_notes": "메모 스티커 할일 작업 알림"
   },
   "onboarding": {
     "welcomeTitle": "Tools3000에 오신 것을 환영합니다",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "키 변경",
     "pillKeyboardRemapperFullDesc": "키보드 리매퍼 (키/단축키 변경, 프로그램 실행 및 CapsLock 레이어)",
     "pillQuickLook": "미리보기",
-    "pillQuickLookFullDesc": "스페이스바 빠른 미리보기 (탐색기·바탕화면·검색 결과에서 파일 즉시 확인)"
+    "pillQuickLookFullDesc": "스페이스바 빠른 미리보기 (탐색기·바탕화면·검색 결과에서 파일 즉시 확인)",
+    "notes": "메모 및 할 일"
   },
   "dialog": {
     "title": "파일 대화상자 도우미",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "보관된 항목이 없습니다",
     "emptyFavorite": "즐겨찾기가 없습니다",
     "purgeConfirm": "영구 삭제할까요? 되돌릴 수 없습니다.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "표시 모드",
+    "modeWindowed": "일반 창",
+    "modePin": "바탕 화면에 고정",
+    "modeDock": "화면 가장자리에 도킹"
   }
 }

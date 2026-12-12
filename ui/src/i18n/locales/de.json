@@ -59,7 +59,8 @@
     "performance": "Speicherrichtlinie",
     "window_manager": "Fensterverwaltung",
     "keyboard_remapper": "Tastaturbelegung",
-    "hotkeys": "Tastenkürzel"
+    "hotkeys": "Tastenkürzel",
+    "notes": "Notizen & Aufgaben"
   },
   "navSubtitle": {
     "stats": "Tastatur- und Mausaktivitätsstatistiken",
@@ -87,7 +88,8 @@
     "performance": "Hardwareadaptive Speicherverwaltung, Budget-Obergrenzen und automatische Rückgewinnung",
     "window_manager": "Visuelles SnapZones-Tiling, Arbeitsbereiche, Fenster-Schnellwechsel & schlanke Fensterwerkzeuge",
     "keyboard_remapper": "Tasten & Tastenkürzel neu belegen, Programme/CLI-Tools lautlos starten und CapsLock als Navigationsebene nutzen",
-    "hotkeys": "Tastenkürzel einsehen, anpassen, Konflikte prüfen und bestimmte Apps zentral ausschließen"
+    "hotkeys": "Tastenkürzel einsehen, anpassen, Konflikte prüfen und bestimmte Apps zentral ausschließen",
+    "notes": "Schnellnotizen, Aufgaben und Fälligkeiten"
   },
   "extension": {
     "statusRunning": "Wird ausgeführt",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "Dateien in OneCommander per Leertaste schnell vorschauen (gibt beim Umbenennen/Filtern automatisch frei)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Dateien in Arke per Leertaste über die native Arke-Integrations-API vorschauen"
+    "quickLookAdapterArkeHint": "Dateien in Arke per Leertaste über die native Arke-Integrations-API vorschauen",
+    "builtinModules": "Integrierte Module",
+    "builtinNotesDescription": "Schnellnotizen und Aufgaben in der Seitenleiste, mit Desktop-Haftnotiz und automatisch ausblendendem Rand-Dock"
   },
   "capture": {
     "title": "Screenshot-Einstellungen",
@@ -2103,7 +2107,8 @@
     "kw_performance": "speicherrichtlinie ram arbeitssatz rückgewinnung kürzen ruhezustand entladen leerlauf zeitplan adaptiv hdd ssd gpu igpu webview2 umgebung leistung",
     "kw_window_manager": "fensterverwaltung snapzones fancyzones powertoys kacheln raster arbeitsbereiche schnellwechsel immer im vordergrund anheften deckkraft alt ziehen fokusrahmen monitor infobereich",
     "kw_keyboard_remapper": "tastaturbelegung neubelegung taste tastenkürzel kombination programm cli nircmd capslock ijkl vim hjkl esdf pfeil app profil",
-    "kw_hotkeys": "tastenkürzel hotkey tastenkombi konflikt neubelegung weichen ausschließen umgehen ssms emacs"
+    "kw_hotkeys": "tastenkürzel hotkey tastenkombi konflikt neubelegung weichen ausschließen umgehen ssms emacs",
+    "kw_notes": "notizen haftnotiz aufgaben erinnerung"
   },
   "onboarding": {
     "welcomeTitle": "Willkommen bei Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "Umbelegen",
     "pillKeyboardRemapperFullDesc": "Tastaturbelegung (Tasten-/Tastenkürzel-Neubelegung, stiller CLI-Starter & CapsLock-Ebene)",
     "pillQuickLook": "Vorschau",
-    "pillQuickLookFullDesc": "QuickLook (Leertaste im Explorer, auf dem Desktop oder in der Suche für Dateivorschau drücken)"
+    "pillQuickLookFullDesc": "QuickLook (Leertaste im Explorer, auf dem Desktop oder in der Suche für Dateivorschau drücken)",
+    "notes": "Notizen & Aufgaben"
   },
   "dialog": {
     "title": "Dateidialog-Assistent",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "Nichts archiviert",
     "emptyFavorite": "Noch keine Favoriten",
     "purgeConfirm": "Endgültig löschen? Das kann nicht rückgängig gemacht werden.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "Anzeigemodus",
+    "modeWindowed": "Normales Fenster",
+    "modePin": "Auf dem Desktop anheften",
+    "modeDock": "Am Bildschirmrand andocken"
   }
 }

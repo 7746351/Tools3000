@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  StickyNote,
   TextCursorInput,
   X,
 } from 'lucide-react';
@@ -35,6 +36,7 @@ import {
   normalizeBuiltinPluginId,
 } from '../config/routes';
 import { bridgeRequest, useBridgeEvent } from '../hooks/useBridge';
+import { setNotesModuleEnabled, useNotesModuleEnabled } from '../hooks/useNotesModule';
 import './PluginsPage.css';
 
 export interface PluginStatus {
@@ -149,6 +151,7 @@ export const PluginsPage: FC<PluginsPageProps> = ({ initialPlugins = [], onNavig
     arke: true,
   });
   const [savingAdapterKey, setSavingAdapterKey] = useState<string | null>(null);
+  const notesModuleEnabled = useNotesModuleEnabled();
 
   const loadQuickLookAdapters = useCallback(async () => {
     try {
@@ -684,6 +687,59 @@ export const PluginsPage: FC<PluginsPageProps> = ({ initialPlugins = [], onNavig
             </div>
           </section>
         ))}
+
+        {/* 内置模块：随主程序提供（非 DLL 插件），开关即时生效，无需重启 */}
+        <section className="plugins-domain-group">
+          <div className="plugins-domain-group__header">
+            <span className="plugins-domain-group__title">{t('plugins.builtinModules')}</span>
+          </div>
+          <div className="plugins-domain-card">
+            <article className={`plugin-row ${notesModuleEnabled ? 'plugin-row--active' : ''}`}>
+              <div className="plugin-row__main">
+                <span className="plugin-row__icon" aria-hidden="true">
+                  <StickyNote size={17} strokeWidth={1.85} />
+                </span>
+                <div className="plugin-row__identity">
+                  <div className="plugin-row__title-line">
+                    <h2>{t('nav.notes')}</h2>
+                    <span className="plugin-row__status-pill">
+                      <span
+                        className={`plugin-row__status-dot plugin-row__status-dot--${notesModuleEnabled ? 'success' : 'muted'}`}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className={`plugin-row__status-text plugin-row__status-text--${notesModuleEnabled ? 'success' : 'muted'}`}
+                      >
+                        {t(`plugins.state.${notesModuleEnabled ? 'running' : 'disabled'}`)}
+                      </span>
+                    </span>
+                  </div>
+                  <p className="plugin-row__description">{t('plugins.builtinNotesDescription')}</p>
+                </div>
+              </div>
+
+              <div className="plugin-row__actions">
+                {onNavigate && notesModuleEnabled && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="plugin-row__config-btn"
+                    onClick={() => onNavigate('notes')}
+                    title={t('plugins.configure')}
+                  >
+                    <SlidersHorizontal size={13} strokeWidth={1.9} />
+                    <span>{t('plugins.configure')}</span>
+                  </Button>
+                )}
+                <Toggle
+                  id="builtin-module-notes"
+                  checked={notesModuleEnabled}
+                  onChange={(value) => setNotesModuleEnabled(value)}
+                />
+              </div>
+            </article>
+          </div>
+        </section>
       </div>
 
       {plugins.length > 0 && groupedSections.length === 0 && (

@@ -59,7 +59,8 @@
     "performance": "Política de Memoria",
     "window_manager": "Gestor de ventanas",
     "keyboard_remapper": "Remapeador de Teclas",
-    "hotkeys": "Atajos"
+    "hotkeys": "Atajos",
+    "notes": "Notas y tareas"
   },
   "navSubtitle": {
     "stats": "Actividad y estadísticas de teclado y ratón",
@@ -87,7 +88,8 @@
     "performance": "Política de memoria adaptable al hardware, topes y expectativas de liberación",
     "window_manager": "Mosaico visual SnapZones, espacios de trabajo, cambio rápido y utilidades ligeras de ventana",
     "keyboard_remapper": "Remapea teclas y atajos, ejecuta programas/CLI en silencio con argumentos y usa la capa CapsLock",
-    "hotkeys": "Revisa, personaliza atajos, detecta conflictos y excluye aplicaciones específicas"
+    "hotkeys": "Revisa, personaliza atajos, detecta conflictos y excluye aplicaciones específicas",
+    "notes": "Notas rápidas, tareas y recordatorios"
   },
   "extension": {
     "statusRunning": "En ejecución",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "Pulsa Espacio sobre un archivo en OneCommander para vista previa rápida (cede al renombrar o filtrar)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Pulsa Espacio sobre un archivo en Arke para vista previa rápida mediante la API nativa de Arke"
+    "quickLookAdapterArkeHint": "Pulsa Espacio sobre un archivo en Arke para vista previa rápida mediante la API nativa de Arke",
+    "builtinModules": "Módulos integrados",
+    "builtinNotesDescription": "Notas rápidas y tareas en la barra lateral, con fijación en el escritorio y acoplado auto-oculto en el borde"
   },
   "capture": {
     "title": "Configuración de captura de pantalla",
@@ -2103,7 +2107,8 @@
     "kw_performance": "memoria política ram limpieza suspensión descarga conjunto trabajo rendimiento adaptable nivel HDD SSD GPU WebView2",
     "kw_window_manager": "gestor ventanas snapzones fancyzones powertoys mosaico cuadricula lienzo espacio trabajo cambio rapido siempre visible opacidad arrastrar alt borde foco monitor bandeja",
     "kw_keyboard_remapper": "keyboard remapper remapeador teclas atajos ejecutar programa cli capslock ijkl vim hjkl esdf",
-    "kw_hotkeys": "atajo tecla conflicto reasignar ceder excepcion shortcut hotkey keybind"
+    "kw_hotkeys": "atajo tecla conflicto reasignar ceder excepcion shortcut hotkey keybind",
+    "kw_notes": "notas recordatorio tarea"
   },
   "onboarding": {
     "welcomeTitle": "Te damos la bienvenida a Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "Teclas",
     "pillKeyboardRemapperFullDesc": "Remapeador de Teclas (teclas, atajos, ejecución silenciosa de apps y capa CapsLock)",
     "pillQuickLook": "Vista",
-    "pillQuickLookFullDesc": "Vista Previa Rápida (Pulsa Espacio en el Explorador o Búsqueda para previsualizar archivos)"
+    "pillQuickLookFullDesc": "Vista Previa Rápida (Pulsa Espacio en el Explorador o Búsqueda para previsualizar archivos)",
+    "notes": "Notas y tareas"
   },
   "dialog": {
     "title": "Asistente de diálogos de archivo",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "Nada archivado",
     "emptyFavorite": "Aún no hay favoritas",
     "purgeConfirm": "¿Eliminar definitivamente? No se puede deshacer.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "Modo de visualización",
+    "modeWindowed": "Ventana normal",
+    "modePin": "Fijar al escritorio",
+    "modeDock": "Anclar al borde de la pantalla"
   }
 }

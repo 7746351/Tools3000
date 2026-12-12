@@ -59,7 +59,8 @@
     "performance": "Memory Policy",
     "window_manager": "Window Manager",
     "keyboard_remapper": "Keyboard Remapper",
-    "hotkeys": "Shortcuts"
+    "hotkeys": "Shortcuts",
+    "notes": "Notes & To-dos"
   },
   "navSubtitle": {
     "stats": "Keystrokes and mouse usage activity",
@@ -87,7 +88,8 @@
     "performance": "Hardware-adaptive memory governance, budget caps, and automatic reclamation expectations",
     "window_manager": "SnapZones visual tiling, desktop workspaces, quick window switcher & lightweight window utilities",
     "keyboard_remapper": "Remap keys & shortcuts, silently launch programs/CLI tools, and use CapsLock as a navigation layer",
-    "hotkeys": "Review, customize shortcuts, check conflicts, and exclude specific apps in one place"
+    "hotkeys": "Review, customize shortcuts, check conflicts, and exclude specific apps in one place",
+    "notes": "Quick notes, to-dos and due reminders"
   },
   "extension": {
     "statusRunning": "Running",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "Press Space on selected files in OneCommander to preview (automatically yields while renaming or filtering)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Press Space on selected files in Arke to preview via the native Arke integration API"
+    "quickLookAdapterArkeHint": "Press Space on selected files in Arke to preview via the native Arke integration API",
+    "builtinModules": "Built-in modules",
+    "builtinNotesDescription": "Quick notes and to-dos in the sidebar, with desktop sticky mode and an auto-hiding edge dock"
   },
   "capture": {
     "title": "Screen Capture Settings",
@@ -2103,7 +2107,8 @@
     "kw_performance": "memory policy ram working set reclaim trim suspend unload destroy idle schedule adaptive tier hdd ssd gpu igpu webview2 shared env zero preload performance",
     "kw_window_manager": "window manager snapzones fancyzones powertoys tiling grid canvas workspace quick switch always on top pin opacity alt drag focus border monitor tray rescue",
     "kw_keyboard_remapper": "keyboard remapper remap key shortcut combo program cli nircmd capslock ijkl vim hjkl esdf arrow app profile",
-    "kw_hotkeys": "shortcut hotkey keybind conflict rebind yield exclude bypass ssms emacs"
+    "kw_hotkeys": "shortcut hotkey keybind conflict rebind yield exclude bypass ssms emacs",
+    "kw_notes": "notes memo sticky todo task reminder capture quick"
   },
   "onboarding": {
     "welcomeTitle": "Welcome to Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "Remap",
     "pillKeyboardRemapperFullDesc": "Keyboard Remapper (Key/shortcut remapping, silent CLI launcher & CapsLock layer)",
     "pillQuickLook": "Preview",
-    "pillQuickLookFullDesc": "QuickLook (Press Spacebar in Explorer, Desktop, or Search to preview files)"
+    "pillQuickLookFullDesc": "QuickLook (Press Spacebar in Explorer, Desktop, or Search to preview files)",
+    "notes": "Notes & To-dos"
   },
   "dialog": {
     "title": "File Dialog Enhancer",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "Nothing archived",
     "emptyFavorite": "No favorites yet",
     "purgeConfirm": "Delete permanently? This cannot be undone.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "Display mode",
+    "modeWindowed": "Normal window",
+    "modePin": "Pin to desktop",
+    "modeDock": "Dock to screen edge"
   }
 }

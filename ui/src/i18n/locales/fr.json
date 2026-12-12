@@ -59,7 +59,8 @@
     "performance": "Politique mémoire",
     "window_manager": "Gestionnaire de fenêtres",
     "keyboard_remapper": "Remappage clavier",
-    "hotkeys": "Raccourcis"
+    "hotkeys": "Raccourcis",
+    "notes": "Notes et tâches"
   },
   "navSubtitle": {
     "stats": "Statistiques d'utilisation du clavier et de la souris",
@@ -87,7 +88,8 @@
     "performance": "Gouvernance mémoire adaptative au matériel, plafonds et attentes de récupération automatique",
     "window_manager": "Mosaïque visuelle SnapZones, espaces de travail, basculement rapide et utilitaires de fenêtres",
     "keyboard_remapper": "Remappez touches et raccourcis, lancez silencieusement programmes/CLI et utilisez CapsLock comme couche de navigation",
-    "hotkeys": "Consultez et personnalisez les raccourcis, détectez les conflits et excluez des applications"
+    "hotkeys": "Consultez et personnalisez les raccourcis, détectez les conflits et excluez des applications",
+    "notes": "Notes rapides, tâches et rappels"
   },
   "extension": {
     "statusRunning": "En cours",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "Appuyez sur Espace sur un fichier dans OneCommander pour l’aperçu rapide (cède automatiquement lors du renommage/filtrage)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Appuyez sur Espace sur un fichier dans Arke pour l’aperçu rapide via l’API officielle Arke"
+    "quickLookAdapterArkeHint": "Appuyez sur Espace sur un fichier dans Arke pour l’aperçu rapide via l’API officielle Arke",
+    "builtinModules": "Modules intégrés",
+    "builtinNotesDescription": "Notes rapides et tâches dans la barre latérale, avec épinglage sur le bureau et dock masqué automatiquement au bord de l'écran"
   },
   "capture": {
     "title": "Paramètres de capture d'écran",
@@ -2103,7 +2107,8 @@
     "kw_performance": "mémoire politique ram jeu de travail libérer suspendre décharger inactif adaptatif hdd ssd gpu igpu webview2 environnement partagé préchargement performance",
     "kw_window_manager": "gestionnaire fenêtres snapzones fancyzones powertoys mosaïque grille espace travail basculement rapide premier plan opacité alt glisser bordure moniteur",
     "kw_keyboard_remapper": "remappage clavier touche raccourci combinaison programme cli nircmd capslock ijkl vim hjkl esdf flèche profil application",
-    "kw_hotkeys": "raccourci touche conflit réaffecter céder exclure contourner ssms emacs"
+    "kw_hotkeys": "raccourci touche conflit réaffecter céder exclure contourner ssms emacs",
+    "kw_notes": "notes mémo tâche rappel"
   },
   "onboarding": {
     "welcomeTitle": "Bienvenue dans Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "Remappage",
     "pillKeyboardRemapperFullDesc": "Remappage clavier (remappage de touches/raccourcis, lanceur CLI silencieux et couche CapsLock)",
     "pillQuickLook": "Aperçu",
-    "pillQuickLookFullDesc": "QuickLook (appuyez sur Espace dans l'Explorateur, le Bureau ou la Recherche pour prévisualiser les fichiers)"
+    "pillQuickLookFullDesc": "QuickLook (appuyez sur Espace dans l'Explorateur, le Bureau ou la Recherche pour prévisualiser les fichiers)",
+    "notes": "Notes et tâches"
   },
   "dialog": {
     "title": "Assistant de boîtes de dialogue de fichiers",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "Rien d’archivé",
     "emptyFavorite": "Aucun favori",
     "purgeConfirm": "Supprimer définitivement ? Action irréversible.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "Mode d'affichage",
+    "modeWindowed": "Fenêtre normale",
+    "modePin": "Épingler au bureau",
+    "modeDock": "Ancrer au bord de l'écran"
   }
 }

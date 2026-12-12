@@ -11,7 +11,10 @@ import {
   FileText,
   History,
   ListTodo,
+  Maximize2,
+  PanelRight,
   Pencil,
+  Pin,
   Plus,
   Star,
   Tag,
@@ -81,6 +84,7 @@ interface SnapshotListResponse {
 type Tab = 'notes' | 'todos';
 type Scope = 'all' | 'favorite' | 'archived' | 'trash';
 type NoteView = 'edit' | 'preview';
+type DisplayMode = 'windowed' | 'pin' | 'dock';
 
 const DEFAULT_SETTINGS: NotesSettings = { remindersEnabled: true, defaultRemindBeforeMinutes: 10 };
 const EMPTY_STATE: NotesState = { notes: [], todos: [], settings: DEFAULT_SETTINGS };
@@ -132,6 +136,7 @@ export function NotesApp() {
   const [tagDraft, setTagDraft] = useState('');
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [snapshotItems, setSnapshotItems] = useState<SnapshotInfo[]>([]);
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('windowed');
 
   const stateRef = useRef(state);
   const pendingSaves = useRef(new Map<string, NoteItem>());
@@ -162,6 +167,29 @@ export function NotesApp() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // 显示形态由原生窗口持有：查询一次即可与当前窗口形态保持一致
+  useEffect(() => {
+    bridgeRequest<{ success?: boolean; mode?: DisplayMode }>('notes.getDisplayMode')
+      .then((result) => {
+        if (result?.mode) setDisplayMode(result.mode);
+      })
+      .catch(() => {});
+  }, []);
+
+  const changeDisplayMode = useCallback(async (mode: DisplayMode) => {
+    if (mode === displayMode) return;
+    try {
+      const result = await bridgeRequest<{ success?: boolean; mode?: DisplayMode }>(
+        'notes.setDisplayMode',
+        { mode },
+      );
+      if (!result?.success) throw new Error('failed to switch display mode');
+      setDisplayMode(result.mode ?? mode);
+    } catch (error) {
+      toast.error(t('common.saveFailed'), { description: String(error) });
+    }
+  }, [displayMode, t]);
 
   const flushNoteSaves = useCallback(async () => {
     const pending = pendingSaves.current;
@@ -467,13 +495,42 @@ export function NotesApp() {
   };
 
   return (
-    <div className="notes-app">
+    <div className={`notes-app${displayMode === 'windowed' ? '' : ' notes-app--compact'}`} data-mode={displayMode}>
       <header className="notes-header">
         <div className="notes-title">
           <FileText size={18} />
           <h1>{t('notes.title')}</h1>
         </div>
         <div className="notes-header-actions">
+          <div className="notes-mode-switch" role="group" aria-label={t('notes.displayMode')}>
+            <button
+              type="button"
+              className={`notes-icon-btn${displayMode === 'windowed' ? ' is-active' : ''}`}
+              title={t('notes.modeWindowed')}
+              aria-pressed={displayMode === 'windowed'}
+              onClick={() => void changeDisplayMode('windowed')}
+            >
+              <Maximize2 size={15} />
+            </button>
+            <button
+              type="button"
+              className={`notes-icon-btn${displayMode === 'pin' ? ' is-active' : ''}`}
+              title={t('notes.modePin')}
+              aria-pressed={displayMode === 'pin'}
+              onClick={() => void changeDisplayMode('pin')}
+            >
+              <Pin size={15} />
+            </button>
+            <button
+              type="button"
+              className={`notes-icon-btn${displayMode === 'dock' ? ' is-active' : ''}`}
+              title={t('notes.modeDock')}
+              aria-pressed={displayMode === 'dock'}
+              onClick={() => void changeDisplayMode('dock')}
+            >
+              <PanelRight size={15} />
+            </button>
+          </div>
           <button
             type="button"
             className="notes-icon-btn"

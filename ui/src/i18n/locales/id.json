@@ -59,7 +59,8 @@
     "performance": "Kebijakan Memori",
     "window_manager": "Pengelola Jendela",
     "keyboard_remapper": "Pemetaan Papan Ketik",
-    "hotkeys": "Pintasan"
+    "hotkeys": "Pintasan",
+    "notes": "Catatan & Tugas"
   },
   "navSubtitle": {
     "stats": "Statistik penggunaan tombol dan aktivitas tetikus",
@@ -87,7 +88,8 @@
     "performance": "Tata kelola memori adaptif perangkat keras, batas kapasitas, dan ekspektasi reklamasi otomatis",
     "window_manager": "Penataan visual SnapZones, Ruang Kerja desktop, Alih Cepat jendela & utilitas jendela ringan",
     "keyboard_remapper": "Petakan ulang tombol & pintasan, jalankan program/alat CLI secara senyap, dan gunakan CapsLock sebagai lapisan navigasi",
-    "hotkeys": "Tinjau, sesuaikan pintasan, periksa konflik, dan kecualikan aplikasi tertentu di satu tempat"
+    "hotkeys": "Tinjau, sesuaikan pintasan, periksa konflik, dan kecualikan aplikasi tertentu di satu tempat",
+    "notes": "Catatan cepat, tugas, dan pengingat"
   },
   "extension": {
     "statusRunning": "Berjalan",
@@ -595,7 +597,9 @@
     "quickLookAdapterOneCommander": "OneCommander",
     "quickLookAdapterOneCommanderHint": "Tekan Spasi pada file di OneCommander untuk pratinjau cepat (otomatis mengalah saat mengganti nama/memfilter)",
     "quickLookAdapterArke": "Arke",
-    "quickLookAdapterArkeHint": "Tekan Spasi pada file di Arke untuk pratinjau cepat melalui API integrasi bawaan Arke"
+    "quickLookAdapterArkeHint": "Tekan Spasi pada file di Arke untuk pratinjau cepat melalui API integrasi bawaan Arke",
+    "builtinModules": "Modul bawaan",
+    "builtinNotesDescription": "Catatan cepat dan tugas di bilah samping, dengan penyematan desktop dan dok tepi yang otomatis tersembunyi"
   },
   "capture": {
     "title": "Pengaturan Tangkapan Layar",
@@ -2103,7 +2107,8 @@
     "kw_performance": "kebijakan memori ram working set reklamasi pangkas tangguhkan bongkar hancurkan diam jadwal adaptif tingkat hdd ssd gpu igpu webview2 lingkungan bersama nol pramuat performa",
     "kw_window_manager": "pengelola jendela snapzones fancyzones powertoys ubin kisi kanvas ruang kerja alih cepat selalu di atas sematkan opasitas seret alt batas fokus monitor baki penyelamatan",
     "kw_keyboard_remapper": "pemetaan papan ketik petakan ulang tombol pintasan kombinasi program cli nircmd capslock ijkl vim hjkl esdf panah profil aplikasi",
-    "kw_hotkeys": "pintasan tombol pintas konflik ikat ulang mengalah kecualikan lewati ssms emacs"
+    "kw_hotkeys": "pintasan tombol pintas konflik ikat ulang mengalah kecualikan lewati ssms emacs",
+    "kw_notes": "catatan tempel tugas pengingat"
   },
   "onboarding": {
     "welcomeTitle": "Selamat Datang di Tools3000",
@@ -3092,7 +3097,8 @@
     "pillKeyboardRemapper": "Petakan",
     "pillKeyboardRemapperFullDesc": "Pemetaan Papan Ketik (Pemetaan ulang tombol/Pintasan, peluncur CLI senyap & lapisan CapsLock)",
     "pillQuickLook": "Pratinjau",
-    "pillQuickLookFullDesc": "QuickLook (Tekan Spasi di Explorer, Desktop, atau Pencarian untuk pratinjau berkas)"
+    "pillQuickLookFullDesc": "QuickLook (Tekan Spasi di Explorer, Desktop, atau Pencarian untuk pratinjau berkas)",
+    "notes": "Catatan & Tugas"
   },
   "dialog": {
     "title": "Pengoptimal Dialog Berkas",
@@ -5110,6 +5116,10 @@
     "emptyArchived": "Tidak ada yang diarsipkan",
     "emptyFavorite": "Belum ada favorit",
     "purgeConfirm": "Hapus permanen? Tidak dapat dibatalkan.",
-    "hotkeyOpen": "Open Notes"
+    "hotkeyOpen": "Open Notes",
+    "displayMode": "Mode tampilan",
+    "modeWindowed": "Jendela normal",
+    "modePin": "Sematkan ke desktop",
+    "modeDock": "Dok ke tepi layar"
   }
 }

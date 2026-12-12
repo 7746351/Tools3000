@@ -87,6 +87,7 @@
 #include "ui/NotesWindow.h"
 #include "notes/NotesStore.h"
 #include "notes/NotesIpc.h"
+#include "notes/NotesSettings.h"
 #include "notes/ReminderService.h"
 #include "ui/IClipboardPopupHost.h"
 #include "ui/SlintClipboardWindow.h"
@@ -1403,11 +1404,24 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
     // 待办提醒：独立巡检线程，命中后复用托盘气泡（线程安全，自动切回主线程）
     tools3000::notes::ReminderService::instance().start(
         [](const std::wstring& title, const std::wstring& message) {
+            if (!tools3000::notes::isNotesModuleEnabled()) {
+                return;
+            }
             tools3000::tray::TrayIcon::instance().showNotification(title, message, NIIF_INFO, 8000);
             // 应用内 Toast 同步提醒（EventBus 订阅端会切回主线程）
             tools3000::core::EventBus::instance().publish(
                 tools3000::core::ShowToastEvent{title + L" · " + message});
         });
+
+    // 模块关闭时立即收起已打开的随笔窗口，避免悬挂在桌面
+    tools3000::core::ConfigManager::instance().onChange([](const std::string& key) {
+        if (key != "/notes/moduleEnabled") return;
+        tools3000::core::MainThreadDispatcher::instance().post([]() {
+            if (!tools3000::notes::isNotesModuleEnabled()) {
+                tools3000::ui::NotesWindow::instance().hide();
+            }
+        });
+    });
 
     tray.onOpenSettings([]() { showSettingsWindow(); });
     tray.onExit([hwnd]() { PostMessageW(hwnd, WM_CLOSE, 0, 0); });
@@ -1423,6 +1437,13 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
         tools3000::ui::activeClipboardPopupHost().show(GetModuleHandleW(nullptr));
     });
     tray.onNotes([]() {
+        if (!tools3000::notes::isNotesModuleEnabled()) {
+            tools3000::core::EventBus::instance().publish(tools3000::core::ShowToastEvent{
+                tools3000::core::trWCstr(
+                    L"请先在「功能模块」中开启随笔与待办",
+                    L"Enable Notes & To-dos in Modules first")});
+            return;
+        }
         tools3000::ui::NotesWindow::instance().show(GetModuleHandleW(nullptr));
     });
     tray.onPauseGesture([]() { tools3000::core::EventBus::instance().publish(tools3000::core::ActionToggleGesturePauseEvent{}); });
@@ -2026,6 +2047,9 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
         HWND fg = GetForegroundWindow();
         if (fg && (tools3000::core::WinUtils::shouldSuspendHotkeysForWindow(fg) ||
                    tools3000::core::WinUtils::isWindowGloballyExcluded(fg))) {
+            return;
+        }
+        if (!tools3000::notes::isNotesModuleEnabled()) {
             return;
         }
         tools3000::ui::NotesWindow::instance().show(GetModuleHandleW(nullptr));
@@ -2657,6 +2681,11 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
             else searchWnd.show(GetModuleHandleW(nullptr));
         } else if (action == "clipboard") {
             tools3000::ui::activeClipboardPopupHost().show(GetModuleHandleW(nullptr));
+        } else if (action == "notes") {
+            if (!tools3000::notes::isNotesModuleEnabled()) {
+                return {{"success", false}, {"error", "notes module disabled"}};
+            }
+            tools3000::ui::NotesWindow::instance().show(GetModuleHandleW(nullptr));
         } else if (action == "screenshot") {
             tools3000::core::EventBus::instance().publish(tools3000::core::ActionTriggerScreenshotEvent{});
         } else if (action == "recording") {

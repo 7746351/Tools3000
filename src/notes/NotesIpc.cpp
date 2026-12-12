@@ -1,8 +1,10 @@
 #include "notes/NotesIpc.h"
 
 #include "core/ipc/MessageBridge.h"
+#include "notes/NotesSettings.h"
 #include "notes/NotesStore.h"
 #include "notes/ReminderService.h"
+#include "ui/NotesWindow.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -290,6 +292,28 @@ void registerNotesHandlers() {
     mb.registerHostHandler("notes.checkRemindersNow", [](const json&) -> json {
         ReminderService::instance().checkNow();
         return {{"success", true}, {"state", snapshotJson()}};
+    });
+
+    // ── 显示形态：普通窗口 / 桌面固定便签 / 屏幕右缘自动隐藏停靠 ──────────
+    mb.registerHostHandler("notes.getDisplayMode", [](const json&) -> json {
+        return {{"success", true},
+                {"mode", tools3000::ui::NotesWindow::displayModeKey(
+                             tools3000::ui::NotesWindow::instance().displayMode())}};
+    });
+
+    mb.registerHostHandler("notes.setDisplayMode", [](const json& params) -> json {
+        if (!params.is_object() || !params.contains("mode") || !params["mode"].is_string()) {
+            return {{"success", false}, {"error", "invalid display mode"}};
+        }
+        if (!isNotesModuleEnabled()) {
+            return {{"success", false}, {"error", "notes module disabled"}};
+        }
+        const auto mode = tools3000::ui::NotesWindow::parseDisplayMode(
+            params["mode"].get<std::string>());
+        const bool ok = tools3000::ui::NotesWindow::instance().applyDisplayMode(
+            mode, GetModuleHandleW(nullptr));
+        return {{"success", ok},
+                {"mode", tools3000::ui::NotesWindow::displayModeKey(mode)}};
     });
 }
 

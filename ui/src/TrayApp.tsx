@@ -11,8 +11,10 @@ import {
   RotateCw,
   RotateCcw,
   Pin,
+  StickyNote,
 } from 'lucide-react';
 import { bridgeRequest, useBridgeEvent } from './hooks/useBridge';
+import { useNotesModuleEnabled } from './hooks/useNotesModule';
 import { useTranslation } from 'react-i18next';
 import { useAppearance } from './hooks/useAppearance';
 import { Tools3000Bolt } from './components/Tools3000Bolt';
@@ -39,6 +41,7 @@ interface TrayShortcuts {
   pinPaste: string;
   search: string;
   clipboard: string;
+  notes: string;
   emergencyFlush: string;
 }
 
@@ -48,6 +51,7 @@ const EMPTY_SHORTCUTS: TrayShortcuts = {
   pinPaste: '',
   search: '',
   clipboard: '',
+  notes: '',
   emergencyFlush: '',
 };
 
@@ -187,6 +191,7 @@ export default function TrayApp() {
             pinPaste: byName.get('Pin Paste') ?? prev.pinPaste,
             search: byName.get('Toggle Search') ?? prev.search,
             clipboard: byName.get('Toggle Clipboard') ?? prev.clipboard,
+            notes: byName.get('Open Notes') ?? prev.notes,
             emergencyFlush: prev.emergencyFlush,
           };
           if (
@@ -194,7 +199,8 @@ export default function TrayApp() {
             prev.recording === next.recording &&
             prev.pinPaste === next.pinPaste &&
             prev.search === next.search &&
-            prev.clipboard === next.clipboard
+            prev.clipboard === next.clipboard &&
+            prev.notes === next.notes
           ) {
             return prev;
           }
@@ -738,6 +744,7 @@ export default function TrayApp() {
   const captureActive = activePlugins.has('capture');
   const searchActive = activePlugins.has('search');
   const clipboardActive = activePlugins.has('clipboard');
+  const notesEnabled = useNotesModuleEnabled();
 
   // 触发全局命令动作（立即乐观收起托盘，带来零延迟体验）
   const handleAction = async (action: string) => {
@@ -969,6 +976,22 @@ export default function TrayApp() {
                 <span className="tray-menu__label">{t('tray.clipboard', 'Clipboard History')}</span>
                 {shortcuts.clipboard && (
                   <kbd className="tray-menu__shortcut">{shortcuts.clipboard}</kbd>
+                )}
+              </button>
+            )}
+
+            {notesEnabled && (
+              <button
+                type="button"
+                role="menuitem"
+                className="tray-menu__item"
+                disabled={busy}
+                onClick={() => void handleAction('notes')}
+              >
+                <StickyNote size={15} className="tray-menu__icon" aria-hidden="true" />
+                <span className="tray-menu__label">{t('tray.notes', 'Notes & To-dos')}</span>
+                {shortcuts.notes && (
+                  <kbd className="tray-menu__shortcut">{shortcuts.notes}</kbd>
                 )}
               </button>
             )}

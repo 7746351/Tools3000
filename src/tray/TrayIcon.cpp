@@ -15,6 +15,7 @@
 #include "core/utils/DWriteFontUtils.h"
 #include "core/utils/ThemeUtils.h"
 #include "core/utils/WinUtils.h"
+#include "notes/NotesSettings.h"
 #include "ui/TrayWindow.h"
 #include <algorithm>
 #include <chrono>
@@ -962,7 +963,10 @@ void TrayIcon::showNativeContextMenu(POINT pt) {
 
     AppendMenuW(hMenu, MF_STRING, static_cast<UINT_PTR>(TrayMenuId::Search), tools3000::core::trWCstr(L"文件搜索", L"File Search"));
     AppendMenuW(hMenu, MF_STRING, static_cast<UINT_PTR>(TrayMenuId::Clipboard), tools3000::core::trWCstr(L"历史剪贴板", L"Clipboard History"));
-    AppendMenuW(hMenu, MF_STRING, static_cast<UINT_PTR>(TrayMenuId::Notes), tools3000::core::trWCstr(L"随笔与待办", L"Notes & To-dos"));
+    // 随笔与待办为可在「功能模块」中关闭的内置模块，关闭后托盘菜单同步隐藏
+    if (tools3000::notes::isNotesModuleEnabled()) {
+        AppendMenuW(hMenu, MF_STRING, static_cast<UINT_PTR>(TrayMenuId::Notes), tools3000::core::trWCstr(L"随笔与待办", L"Notes & To-dos"));
+    }
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hMenu, MF_STRING, static_cast<UINT_PTR>(TrayMenuId::PauseGesture),
                 m_gesturePaused.load(std::memory_order_acquire)
