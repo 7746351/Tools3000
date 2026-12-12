@@ -619,6 +619,8 @@ set(HOST_OTHER_SOURCES
     src/notes/ReminderService.cpp
     src/notes/NotesIpc.cpp
     src/launcher/LauncherService.cpp
+    src/search/InstalledAppIndex.cpp
+    src/search/SystemCommandCatalog.cpp
     src/ui/ToastOverlay.cpp
     src/ui/TrayWindow.cpp
     src/Tools3000.rc
