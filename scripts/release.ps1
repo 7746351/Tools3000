@@ -615,6 +615,44 @@ if (Test-Path -LiteralPath $LauncherUiRcPath) {
     Write-Host "[OK] src/launcher_ui/launcher_ui.rc 版本资源已同步为: $TargetVersion ($TargetVersion.0)" -ForegroundColor Green
 }
 
+$NotesUiCargoTomlPath = Join-Path $ScriptDir "src\notes_ui\Cargo.toml"
+if (Test-Path -LiteralPath $NotesUiCargoTomlPath) {
+    $notesCargoRaw = [System.IO.File]::ReadAllText($NotesUiCargoTomlPath, [System.Text.Encoding]::UTF8)
+    $notesCargoUpdated = [regex]::Replace(
+        $notesCargoRaw,
+        '(?ms)(^\[package\][^\[]*?^version\s*=\s*")[^"]+(")',
+        "`${1}$TargetVersion`${2}",
+        1
+    )
+    Write-TextIfChanged -Path $NotesUiCargoTomlPath -Original $notesCargoRaw -Updated $notesCargoUpdated -Encoding $Utf8NoBom
+    Write-Host "[OK] src/notes_ui/Cargo.toml version 已同步为: $TargetVersion" -ForegroundColor Green
+}
+
+$NotesUiCargoLockPath = Join-Path $ScriptDir "src\notes_ui\Cargo.lock"
+if (Test-Path -LiteralPath $NotesUiCargoLockPath) {
+    $notesLockRaw = [System.IO.File]::ReadAllText($NotesUiCargoLockPath, [System.Text.Encoding]::UTF8)
+    $notesLockUpdated = [regex]::Replace(
+        $notesLockRaw,
+        '(?ms)(name\s*=\s*"tools3000_notes_ui"\r?\nversion\s*=\s*")[^"]+(")',
+        "`${1}$TargetVersion`${2}",
+        1
+    )
+    Write-TextIfChanged -Path $NotesUiCargoLockPath -Original $notesLockRaw -Updated $notesLockUpdated -Encoding $Utf8NoBom
+    Write-Host "[OK] src/notes_ui/Cargo.lock 主包 version 已同步为: $TargetVersion" -ForegroundColor Green
+}
+
+$NotesUiRcPath = Join-Path $ScriptDir "src\notes_ui\notes_ui.rc"
+if (Test-Path -LiteralPath $NotesUiRcPath) {
+    $notesRcRaw = [System.IO.File]::ReadAllText($NotesUiRcPath, [System.Text.Encoding]::UTF8)
+    $notesRcUpdated = $notesRcRaw
+    $notesRcUpdated = [regex]::Replace($notesRcUpdated, '(?m)(^\s*FILEVERSION\s+)\d+,\d+,\d+,\d+', "`${1}$TargetMajor,$TargetMinor,$TargetPatch,0")
+    $notesRcUpdated = [regex]::Replace($notesRcUpdated, '(?m)(^\s*PRODUCTVERSION\s+)\d+,\d+,\d+,\d+', "`${1}$TargetMajor,$TargetMinor,$TargetPatch,0")
+    $notesRcUpdated = [regex]::Replace($notesRcUpdated, '(VALUE\s+"FileVersion"\s*,\s*")[^"]+(")', "`${1}$TargetVersion.0`${2}")
+    $notesRcUpdated = [regex]::Replace($notesRcUpdated, '(VALUE\s+"ProductVersion"\s*,\s*")[^"]+(")', "`${1}$TargetVersion`${2}")
+    Write-TextIfChanged -Path $NotesUiRcPath -Original $notesRcRaw -Updated $notesRcUpdated -Encoding $Utf8NoBom
+    Write-Host "[OK] src/notes_ui/notes_ui.rc 版本资源已同步为: $TargetVersion ($TargetVersion.0)" -ForegroundColor Green
+}
+
 $SiteIndexPath = Join-Path $ScriptDir "docs\site\index.html"
 if (Test-Path -LiteralPath $SiteIndexPath) {
     $siteRaw = [System.IO.File]::ReadAllText($SiteIndexPath, [System.Text.Encoding]::UTF8)
@@ -654,6 +692,8 @@ if (Test-Path -LiteralPath $WindowKitCargoLockPath) { $FilesToStage += "src/wind
 if (Test-Path -LiteralPath $WindowKitRcPath) { $FilesToStage += "src/window_kit/window_kit.rc" }
 if (Test-Path -LiteralPath $WindowKitManifestPath) { $FilesToStage += "src/window_kit/window_kit.manifest" }
 if (Test-Path -LiteralPath $ClipboardUiCargoTomlPath) { $FilesToStage += "src/clipboard_ui/Cargo.toml" }
+if (Test-Path -LiteralPath $NotesUiCargoTomlPath) { $FilesToStage += "src/notes_ui/Cargo.toml" }
+if (Test-Path -LiteralPath $NotesUiCargoLockPath) { $FilesToStage += "src/notes_ui/Cargo.lock" }
 if (Test-Path -LiteralPath $ClipboardUiCargoLockPath) { $FilesToStage += "src/clipboard_ui/Cargo.lock" }
 if (Test-Path -LiteralPath $ClipboardUiRcPath) { $FilesToStage += "src/clipboard_ui/clipboard_ui.rc" }
 git add -- @FilesToStage

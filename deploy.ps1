@@ -475,6 +475,8 @@ $ClipboardUiProjectDir = Join-Path $ScriptDir "src\clipboard_ui"
 $ClipboardUiDllName = "Tools3000_ClipboardUi.dll"
 $LauncherUiProjectDir = Join-Path $ScriptDir "src\launcher_ui"
 $LauncherUiDllName = "Tools3000_LauncherUi.dll"
+$NotesUiProjectDir = Join-Path $ScriptDir "src\notes_ui"
+$NotesUiDllName = "Tools3000_NotesUi.dll"
 $CliProjectDir = Join-Path $ScriptDir "src\cli"
 $CliExeName = "tools3000-cli.exe"
 $ViewerRustTarget = if ($Arch -eq "arm64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" }
@@ -486,6 +488,8 @@ $ClipboardUiTargetBinPath = Join-Path $ClipboardUiProjectDir "target\$ViewerRust
 $ClipboardUiBinCandidates = @($ClipboardUiTargetBinPath)
 $LauncherUiTargetBinPath = Join-Path $LauncherUiProjectDir "target\$ViewerRustTarget\release\$LauncherUiDllName"
 $LauncherUiBinCandidates = @($LauncherUiTargetBinPath)
+$NotesUiTargetBinPath = Join-Path $NotesUiProjectDir "target\$ViewerRustTarget\release\$NotesUiDllName"
+$NotesUiBinCandidates = @($NotesUiTargetBinPath)
 $CliTargetBinPath = Join-Path $CliProjectDir "target\$ViewerRustTarget\release\$CliExeName"
 $CliBinCandidates = @($CliTargetBinPath)
 if ($Arch -eq "x64" -and -not $RequireSigning -and -not $RequirePublicTrust) {
@@ -493,6 +497,7 @@ if ($Arch -eq "x64" -and -not $RequireSigning -and -not $RequirePublicTrust) {
     $WindowKitBinCandidates += (Join-Path $WindowKitProjectDir "target\release\$WindowKitExeName")
     $ClipboardUiBinCandidates += (Join-Path $ClipboardUiProjectDir "target\release\$ClipboardUiDllName")
     $LauncherUiBinCandidates += (Join-Path $LauncherUiProjectDir "target\release\$LauncherUiDllName")
+    $NotesUiBinCandidates += (Join-Path $NotesUiProjectDir "target\release\$NotesUiDllName")
     $CliBinCandidates += (Join-Path $CliProjectDir "target\release\$CliExeName")
 }
 
@@ -531,6 +536,7 @@ try {
             "-WindowKitProjectDir", $WindowKitProjectDir,
             "-ClipboardUiProjectDir", $ClipboardUiProjectDir,
             "-LauncherUiProjectDir", $LauncherUiProjectDir,
+            "-NotesUiProjectDir", $NotesUiProjectDir,
             "-Arch", $Arch,
             "-CargoPath", $CargoCmd.Source
         )
@@ -725,6 +731,15 @@ if (-not $BuiltLauncherUiDll) {
 Assert-PeMachineArchitecture -FilePath $BuiltLauncherUiDll -ExpectedArch $Arch
 if (Test-Path -LiteralPath $BuiltExeCheck) {
     Copy-Item -LiteralPath $BuiltLauncherUiDll -Destination (Join-Path (Split-Path -Parent $BuiltExeCheck) $LauncherUiDllName) -Force
+}
+
+$BuiltNotesUiDll = $NotesUiBinCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $BuiltNotesUiDll) {
+    throw "找不到编译后的 $NotesUiDllName (架构: $Arch, 目标: $ViewerRustTarget)。请安装 Rust 工具链 (cargo) 后重试。"
+}
+Assert-PeMachineArchitecture -FilePath $BuiltNotesUiDll -ExpectedArch $Arch
+if (Test-Path -LiteralPath $BuiltExeCheck) {
+    Copy-Item -LiteralPath $BuiltNotesUiDll -Destination (Join-Path (Split-Path -Parent $BuiltExeCheck) $NotesUiDllName) -Force
 }
 
 # ------------------------------------------------------------------------------
@@ -935,6 +950,11 @@ if (Test-Path $ExePath) {
     Assert-PeMachineArchitecture -FilePath $StagedLauncherUiDll -ExpectedArch $Arch
     Write-Log "已复制并校验 Rust/Slint 启动器原生界面动态库: $LauncherUiDllName"
 
+    $StagedNotesUiDll = Join-Path $StagingDir $NotesUiDllName
+    Copy-Item -LiteralPath $BuiltNotesUiDll -Destination $StagedNotesUiDll -Force
+    Assert-PeMachineArchitecture -FilePath $StagedNotesUiDll -ExpectedArch $Arch
+    Write-Log "已复制并校验 Rust/Slint 侧笺原生界面动态库: $NotesUiDllName"
+
     # 基于全量自有 EXE + Core + Plugin_*.dll 的 PE 常规导入表与 /DELAYLOAD 延迟导入表递归可达闭包，
     # 100% 精准拉取生产真实依赖的第三方运行库（零漏缺、零死库冗余、同步加速签名/解压/安装）。
     $DelaySyncScript = Join-Path $ScriptDir "scripts\sync-delayed-dlls.ps1"
@@ -1111,9 +1131,10 @@ $ViewerExeArtifact = "Tools3000_Picasa_Viewer.exe"
 $WindowKitExeArtifact = "Tools3000_WindowKit.exe"
 $ClipboardUiDllArtifact = "Tools3000_ClipboardUi.dll"
 $LauncherUiDllArtifact = "Tools3000_LauncherUi.dll"
+$NotesUiDllArtifact = "Tools3000_NotesUi.dll"
 
 $RequiredArtifacts = @(
-    $MainExeArtifact, $ServiceExeArtifact, $ViewerExeArtifact, $WindowKitExeArtifact, $ClipboardUiDllArtifact, $LauncherUiDllArtifact, $CliExeName, "Tools3000Core.dll",
+    $MainExeArtifact, $ServiceExeArtifact, $ViewerExeArtifact, $WindowKitExeArtifact, $ClipboardUiDllArtifact, $LauncherUiDllArtifact, $NotesUiDllArtifact, $CliExeName, "Tools3000Core.dll",
     "LICENSE", "LICENSE-EXCEPTION.md", "THIRD_PARTY_NOTICES.txt", "SBOM.spdx.json",
     "ui\index.html", "plugins\Plugin_Gesture.dll", "plugins\Plugin_Capture.dll",
     "plugins\Plugin_Keycast.dll", "plugins\Plugin_Search.dll",
@@ -1166,6 +1187,7 @@ $OwnedArtifacts = @(
     (Join-Path $StagingDir $WindowKitExeArtifact),
     (Join-Path $StagingDir $ClipboardUiDllArtifact),
     (Join-Path $StagingDir $LauncherUiDllArtifact),
+    (Join-Path $StagingDir $NotesUiDllArtifact),
     (Join-Path $StagingDir $CliExeName),
     (Join-Path $StagingDir "Tools3000Core.dll")
 ) + @(Get-ChildItem -LiteralPath (Join-Path $StagingDir "plugins") -Filter "Plugin_*.dll" -File |
@@ -1331,6 +1353,7 @@ Assert-PeMachineArchitecture -FilePath (Join-Path $DeployDir $ViewerExeArtifact)
 Assert-PeMachineArchitecture -FilePath (Join-Path $DeployDir $WindowKitExeArtifact) -ExpectedArch $Arch
 Assert-PeMachineArchitecture -FilePath (Join-Path $DeployDir $ClipboardUiDllArtifact) -ExpectedArch $Arch
 Assert-PeMachineArchitecture -FilePath (Join-Path $DeployDir $LauncherUiDllArtifact) -ExpectedArch $Arch
+Assert-PeMachineArchitecture -FilePath (Join-Path $DeployDir $NotesUiDllArtifact) -ExpectedArch $Arch
 Assert-PeMachineArchitecture -FilePath (Join-Path $DeployDir $CliExeName) -ExpectedArch $Arch
 if ($RequireSigning -or $RequirePublicTrust) {
     & $SignScript -VerifyOnly -Required:$RequireSigning -RequirePublicTrust:$RequirePublicTrust -Paths @(
@@ -1340,6 +1363,7 @@ if ($RequireSigning -or $RequirePublicTrust) {
         (Join-Path $DeployDir $WindowKitExeArtifact),
         (Join-Path $DeployDir $ClipboardUiDllArtifact),
         (Join-Path $DeployDir $LauncherUiDllArtifact),
+        (Join-Path $DeployDir $NotesUiDllArtifact),
         (Join-Path $DeployDir $CliExeName),
         (Join-Path $DeployDir "Tools3000Core.dll")
     )
@@ -1486,7 +1510,7 @@ if ((Test-Path -LiteralPath $MpCmdRun) -and $env:CI -ne 'true' -and $env:GITHUB_
     $AvGateDir = Join-Path ([System.IO.Path]::GetTempPath()) "tools3000_av_gate_$TraceID"
     New-Item -ItemType Directory -Path $AvGateDir -Force | Out-Null
     try {
-        foreach ($CoreBin in @("Tools3000.exe", "Tools3000_Service.exe", "Tools3000_Picasa_Viewer.exe", "Tools3000_WindowKit.exe", "Tools3000_ClipboardUi.dll", "Tools3000_LauncherUi.dll", "Tools3000Core.dll")) {
+        foreach ($CoreBin in @("Tools3000.exe", "Tools3000_Service.exe", "Tools3000_Picasa_Viewer.exe", "Tools3000_WindowKit.exe", "Tools3000_ClipboardUi.dll", "Tools3000_LauncherUi.dll", "Tools3000_NotesUi.dll", "Tools3000Core.dll")) {
             $SrcBin = Join-Path $DeployDir $CoreBin
             if (Test-Path -LiteralPath $SrcBin) {
                 Copy-Item -LiteralPath $SrcBin -Destination (Join-Path $AvGateDir $CoreBin) -Force

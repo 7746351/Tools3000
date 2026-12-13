@@ -33,6 +33,16 @@ struct NoteItem {
     std::int64_t deletedAt = 0;  // Unix 秒，>0 表示在回收站
     std::int64_t createdAt = 0;  // Unix 秒
     std::int64_t updatedAt = 0;  // Unix 秒
+
+    // 侧笺桌面形态（物理像素；x/y < 0 表示尚未定位，宽高为展开态尺寸）
+    bool docked = false;
+    std::string dockSide = "right";  // right / left
+    int dockSlot = 0;                // 贴边书签条排序槽位
+    bool collapsed = false;          // 是否收起为书签条
+    int x = -1;
+    int y = -1;
+    int width = 0;
+    int height = 0;
 };
 
 struct TodoItem {
@@ -82,6 +92,17 @@ public:
                       std::optional<bool> favorite,
                       std::optional<bool> archived,
                       std::optional<std::int64_t> deletedAt);
+
+    /// 仅更新桌面形态（位置/尺寸/停靠/收起），不触碰正文与标签
+    bool setNoteLayout(const std::string& id,
+                       int x,
+                       int y,
+                       int width,
+                       int height,
+                       bool docked,
+                       const std::string& dockSide,
+                       int dockSlot,
+                       bool collapsed);
 
     std::string upsertTodo(const TodoItem& todo);
     bool deleteTodo(const std::string& id);

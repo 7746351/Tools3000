@@ -1,0 +1,1287 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/notes.slint — 侧笺方案：屏幕边缘入口 + 待办面板 + 多张桌面便签/书签条
+//
+//   1. 每张便签、入口、面板都是独立 Slint 窗口，由 Rust 侧逐个 show/定位；
+//   2. 窗口拖拽/缩放交给 Win32 命中测试（标题栏抓手 = HTCAPTION），界面只绘制；
+//   3. 所有文案、主题色由 Rust 下发，界面层零硬编码语言判断。
+// ─────────────────────────────────────────────────────────────────────────────
+
+import { NotesTheme, NotesStrings, TodoRow, NoteRow, FilterChip, ReminderOption, MdBlock } from "tokens.slint";
+import { TextEdit, ListView, ScrollView, Palette } from "std-widgets.slint";
+
+export { NotesTheme, NotesStrings, TodoRow, NoteRow, FilterChip, ReminderOption, MdBlock }
+
+// ── 基础控件 ────────────────────────────────────────────────────────────────
+
+component IconBtn inherits Rectangle {
+    in property <string> glyph: "×";
+    in property <color> tint: NotesTheme.text-secondary;
+    in property <bool> active: false;
+    in property <length> glyph-size: 15px;
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: btn-ta.has-hover ? NotesTheme.hover-bg : transparent;
+
+    Text {
+        text: root.glyph;
+        color: root.active ? NotesTheme.accent : root.tint;
+        font-family: NotesTheme.font-family;
+        font-size: root.glyph-size;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: 100%;
+        height: 100%;
+    }
+    btn-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> label: "";
+    in property <color> tint: NotesTheme.text-secondary;
+    in property <color> fill: NotesTheme.chip-bg;
+    callback clicked();
+
+    height: 20px;
+    min-width: 30px;
+    border-radius: 10px;
+    background: chip-ta.has-hover ? NotesTheme.hover-bg : root.fill;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.tint;
+            font-family: NotesTheme.font-family;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+    }
+    chip-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Toggle inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.checked ? NotesTheme.accent : NotesTheme.chip-bg;
+    border-width: 1px;
+    border-color: root.checked ? NotesTheme.accent : NotesTheme.border;
+
+    Rectangle {
+        x: root.checked ? parent.width - 20px : 2px;
+        y: 2px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #ffffff;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+component ThemeSwatch inherits Rectangle {
+    in property <string> label: "";
+    in property <color> swatch-bg: #232529;
+    in property <color> swatch-fg: #eef0f4;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 54px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    background: root.swatch-bg;
+    border-width: root.active ? 2px : 1px;
+    border-color: root.active ? NotesTheme.accent : NotesTheme.border;
+
+    Text {
+        text: root.label;
+        color: root.swatch-fg;
+        font-family: NotesTheme.font-family;
+        font-size: 10px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: bottom;
+        y: 30px;
+        height: 18px;
+        width: 100%;
+    }
+    sw-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TabBtn inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: false;
+    callback clicked();
+
+    width: 64px;
+    height: 36px;
+    background: transparent;
+
+    Text {
+        text: root.label;
+        color: root.active ? NotesTheme.text-primary : NotesTheme.text-muted;
+        font-family: NotesTheme.font-family;
+        font-size: 13px;
+        font-weight: root.active ? 650 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: 100%;
+        height: 100%;
+    }
+    Rectangle {
+        x: 10px;
+        y: parent.height - 3px;
+        width: parent.width - 20px;
+        height: 2px;
+        border-radius: 1px;
+        background: root.active ? NotesTheme.accent : transparent;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component FilterBtn inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: false;
+    callback clicked();
+
+    width: 60px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.active ? NotesTheme.accent : NotesTheme.chip-bg;
+
+    Text {
+        text: root.label;
+        color: root.active ? #ffffff : NotesTheme.text-secondary;
+        font-family: NotesTheme.font-family;
+        font-size: 10px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: 100%;
+        height: 100%;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TodoRowView inherits Rectangle {
+    in property <TodoRow> item;
+    callback toggle-done(string, bool);
+    callback edit-title(string, string);
+    callback toggle-important(string);
+    callback delete-row(string);
+    callback open-picker(string);
+    callback open-reminder(string);
+
+    height: 58px;
+    background: row-ta.has-hover ? NotesTheme.hover-bg : transparent;
+
+    // 只负责悬停背景，实际交互在子控件上（必须声明在最底层）
+    row-ta := TouchArea {
+    }
+
+    // 勾选圈
+    Rectangle {
+        x: 10px;
+        y: 18px;
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        border-width: 1.5px;
+        border-color: root.item.done ? NotesTheme.accent : NotesTheme.border;
+        background: root.item.done ? NotesTheme.accent : transparent;
+
+        if root.item.done : Text {
+            text: "✓";
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: 100%;
+            height: 100%;
+        }
+        check-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.toggle-done(root.item.id, !root.item.done); }
+        }
+    }
+
+    TextInput {
+        x: 36px;
+        y: 4px;
+        width: parent.width - 124px;
+        height: 26px;
+        text: root.item.title;
+        color: root.item.done ? NotesTheme.text-muted : NotesTheme.text-primary;
+        font-family: NotesTheme.font-family;
+        font-size: 12px;
+        vertical-alignment: center;
+        edited => { root.edit-title(root.item.id, self.text); }
+    }
+
+    IconBtn {
+        x: parent.width - 84px;
+        y: 2px;
+        glyph: root.item.important ? "★" : "☆";
+        active: root.item.important;
+        glyph-size: 14px;
+        clicked => { root.toggle-important(root.item.id); }
+    }
+    IconBtn {
+        x: parent.width - 52px;
+        y: 2px;
+        glyph: "✕";
+        tint: NotesTheme.danger;
+        glyph-size: 13px;
+        clicked => { root.delete-row(root.item.id); }
+    }
+
+    HorizontalLayout {
+        x: 36px;
+        y: 32px;
+        width: parent.width - 46px;
+        height: 20px;
+        spacing: 6px;
+        alignment: start;
+
+        Chip {
+            label: root.item.due-label;
+            tint: root.item.overdue ? NotesTheme.danger : NotesTheme.text-secondary;
+            fill: root.item.overdue ? NotesTheme.danger.with-alpha(0.16) : NotesTheme.chip-bg;
+            clicked => { root.open-picker(root.item.id); }
+        }
+        Chip {
+            label: root.item.remind-label;
+            clicked => { root.open-reminder(root.item.id); }
+        }        if root.item.overdue : Chip {
+            label: NotesStrings.overdue;
+            tint: NotesTheme.danger;
+            fill: NotesTheme.danger.with-alpha(0.16);
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width - 20px;
+        height: 1px;
+        background: NotesTheme.rule;
+    }
+}
+
+component NoteRowView inherits Rectangle {
+    in property <NoteRow> item;
+    callback open-note(string);
+
+    height: 60px;
+    background: note-ta.has-hover ? NotesTheme.hover-bg : transparent;
+
+    Text {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 40px;
+        height: 20px;
+        text: root.item.title;
+        color: NotesTheme.text-primary;
+        font-family: NotesTheme.font-family;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: 12px;
+        y: 30px;
+        width: parent.width - 24px;
+        height: 18px;
+        text: root.item.excerpt;
+        color: NotesTheme.text-muted;
+        font-family: NotesTheme.font-family;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.item.favorite : Text {
+        x: parent.width - 22px;
+        y: 8px;
+        width: 14px;
+        height: 16px;
+        text: "★";
+        color: NotesTheme.accent;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: NotesTheme.rule;
+    }
+    note-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open-note(root.item.id); }
+    }
+}
+
+// ── 屏幕边缘悬浮入口 ────────────────────────────────────────────────────────
+
+export component EntryUi inherits Window {
+    in property <string> badge-text: "";
+    in property <int> pending-count: 0;
+    callback activate();
+    callback secondary();
+
+    width: 56px;
+    height: 56px;
+    background: transparent;
+
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: 52px;
+        height: 52px;
+        border-radius: 15px;
+        background: NotesTheme.card-bg;
+        border-width: 1px;
+        border-color: NotesTheme.border;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000070;
+        drop-shadow-offset-y: 4px;
+
+        // 便签图形：纸页 + 横线 + 勾
+        Rectangle {
+            x: 15px;
+            y: 12px;
+            width: 22px;
+            height: 27px;
+            border-radius: 4px;
+            border-width: 1.6px;
+            border-color: NotesTheme.text-secondary;
+            background: transparent;
+        }
+        Rectangle { x: 19px; y: 19px; width: 14px; height: 1.6px; border-radius: 1px; background: NotesTheme.text-secondary; }
+        Rectangle { x: 19px; y: 24px; width: 14px; height: 1.6px; border-radius: 1px; background: NotesTheme.text-secondary; }
+        Rectangle { x: 19px; y: 29px; width: 8px; height: 1.6px; border-radius: 1px; background: NotesTheme.accent; }
+
+        if root.pending-count > 0 : Rectangle {
+            x: 33px;
+            y: 1px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: NotesTheme.danger;
+            Text {
+                text: root.badge-text;
+                color: #ffffff;
+                font-family: NotesTheme.font-family;
+                font-size: 9px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: 100%;
+                height: 100%;
+            }
+        }
+
+        entry-ta := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                    root.secondary();
+                }
+                if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                    root.activate();
+                }
+            }
+        }
+    }
+}
+
+// ── 待办 / 便签面板 ─────────────────────────────────────────────────────────
+
+export component NotesPanel inherits Window {
+    in-out property <[TodoRow]> todos: [];
+    in-out property <[NoteRow]> note-items: [];
+    in-out property <[FilterChip]> filters: [];
+    in-out property <[ReminderOption]> reminder-options: [];
+    in-out property <int> filter: 0;
+    in-out property <int> tab: 0;
+    in-out property <string> pending-summary: "";
+    in-out property <string> draft: "";
+    in-out property <bool> picker-open: false;
+    in-out property <string> picker-date-text: "";
+    in-out property <string> picker-time-text: "";
+    in-out property <bool> settings-open: false;
+    in-out property <int> theme-index: 0;
+    in-out property <bool> show-lines: true;
+    in-out property <bool> reminders-enabled: true;
+    in-out property <bool> reminder-open: false;
+    in-out property <int> reminder-current: 10;
+    in property <bool> dark-theme: true;
+
+    init => {
+        Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed dark-theme => {
+        Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
+    }
+
+
+    callback close-requested();
+    callback new-note-requested();
+    callback new-todo-requested(string);
+    callback open-note(string);
+    callback delete-note(string);
+    callback toggle-done(string, bool);
+    callback edit-todo(string, string);
+    callback toggle-important(string);
+    callback delete-todo(string);
+    callback open-picker(string);
+    callback picker-shift(int, int);
+    callback picker-quick(int);
+    callback picker-clear();
+    callback picker-confirm();
+    callback picker-cancel();
+    callback open-reminder(string);
+    callback pick-reminder(int);
+    callback set-filter(int);
+    callback set-tab(int);
+    callback open-settings();
+    callback set-theme(int);
+    callback toggle-lines(bool);
+    callback toggle-reminders(bool);
+    callback close-settings();
+
+    width: 340px;
+    height: 588px;
+    background: transparent;
+
+    content := Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 14px;
+        background: NotesTheme.window-bg;
+        border-width: 1px;
+        border-color: NotesTheme.border;
+        drop-shadow-blur: 22px;
+        drop-shadow-color: #00000080;
+        drop-shadow-offset-y: 6px;
+        clip: true;
+
+        VerticalLayout {
+            spacing: 0px;
+
+            // 头部
+            Rectangle {
+                height: 46px;
+                background: NotesTheme.header-bg;
+                border-width: 1px;
+                border-color: NotesTheme.border;
+
+                HorizontalLayout {
+                    x: 14px;
+                    width: parent.width - 20px;
+                    height: 100%;
+                    spacing: 4px;
+                    alignment: start;
+
+                    Text {
+                        text: root.pending-summary;
+                        color: NotesTheme.text-primary;
+                        font-family: NotesTheme.font-family;
+                        font-size: 13px;
+                        font-weight: 650;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    IconBtn { glyph: "＋"; clicked => { root.new-note-requested(); } }
+                    IconBtn { glyph: "⚙"; glyph-size: 14px; clicked => { root.open-settings(); } }
+                    IconBtn { glyph: "✕"; glyph-size: 13px; clicked => { root.close-requested(); } }
+                }
+            }
+
+            // 标签页
+            Rectangle {
+                height: 36px;
+                background: NotesTheme.header-bg;
+
+                HorizontalLayout {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    height: 100%;
+                    spacing: 8px;
+                    alignment: start;
+                    TabBtn { label: NotesStrings.tab-todos; active: root.tab == 0; clicked => { root.set-tab(0); } }
+                    TabBtn { label: NotesStrings.tab-notes; active: root.tab == 1; clicked => { root.set-tab(1); } }
+                }
+            }
+
+            // 主体
+            Rectangle {
+                vertical-stretch: 1;
+                background: NotesTheme.window-bg;
+
+                if root.tab == 0 : Rectangle {
+                    width: 100%;
+                    height: 100%;
+                    background: transparent;
+
+                    VerticalLayout {
+                        spacing: 0px;
+
+                        // 快速添加
+                        Rectangle {
+                            height: 44px;
+                            background: transparent;
+                            Rectangle {
+                                x: 12px;
+                                y: 8px;
+                                width: parent.width - 24px;
+                                height: 30px;
+                                border-radius: 8px;
+                                background: NotesTheme.chip-bg;
+                                border-width: 1px;
+                                border-color: NotesTheme.border;
+
+                                TextInput {
+                                    x: 8px;
+                                    width: parent.width - 66px;
+                                    height: 100%;
+                                    text: root.draft;
+                                    color: NotesTheme.text-primary;
+                                    font-family: NotesTheme.font-family;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                    edited => { root.draft = self.text; }
+                                    accepted => { root.new-todo-requested(root.draft); }
+                                }
+                                if root.draft == "" : Text {
+                                    x: 10px;
+                                    width: parent.width - 72px;
+                                    height: 100%;
+                                    text: NotesStrings.todo-placeholder;
+                                    color: NotesTheme.text-muted;
+                                    font-family: NotesTheme.font-family;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Rectangle {
+                                    x: parent.width - 54px;
+                                    y: 3px;
+                                    width: 50px;
+                                    height: 24px;
+                                    border-radius: 6px;
+                                    background: add-ta.has-hover ? NotesTheme.accent.with-alpha(0.82) : NotesTheme.accent;
+                                    Text {
+                                        text: NotesStrings.add;
+                                        color: #ffffff;
+                                        font-family: NotesTheme.font-family;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        width: 100%;
+                                        height: 100%;
+                                    }
+                                    add-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.new-todo-requested(root.draft); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 看板筛选
+                        Rectangle {
+                            height: 32px;
+                            background: transparent;
+                            HorizontalLayout {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: 100%;
+                                spacing: 4px;
+                                alignment: start;
+                                for chip in root.filters : FilterBtn {
+                                    label: chip.label;
+                                    active: root.filter == chip.id;
+                                    clicked => { root.set-filter(chip.id); }
+                                }
+                            }
+                        }
+
+                        // 待办列表
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+                            clip: true;
+
+                            if root.todos.length == 0 : Text {
+                                text: NotesStrings.empty-todos;
+                                color: NotesTheme.text-muted;
+                                font-family: NotesTheme.font-family;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: 100%;
+                                height: 100%;
+                            }
+
+                            ListView {
+                                width: 100%;
+                                height: 100%;
+                                for todo in root.todos : TodoRowView {
+                                    item: todo;
+                                    toggle-done(id, done) => { root.toggle-done(id, done); }
+                                    edit-title(id, text) => { root.edit-todo(id, text); }
+                                    toggle-important(id) => { root.toggle-important(id); }
+                                    delete-row(id) => { root.delete-todo(id); }
+                                    open-picker(id) => { root.open-picker(id); }
+                                    open-reminder(id) => { root.open-reminder(id); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.tab == 1 : Rectangle {
+                    width: 100%;
+                    height: 100%;
+                    background: transparent;
+
+                    if root.note-items.length == 0 : Text {
+                        text: NotesStrings.empty-notes;
+                        color: NotesTheme.text-muted;
+                        font-family: NotesTheme.font-family;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: 100%;
+                        height: 100%;
+                        wrap: TextWrap.word-wrap;
+                    }
+
+                    ListView {
+                        width: 100%;
+                        height: 100%;
+                        for entry in root.note-items : NoteRowView {
+                            item: entry;
+                            open-note(id) => { root.open-note(id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 日期与提醒弹层 ────────────────────────────────────────────────
+        if root.picker-open : Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #00000070;
+            picker-backdrop := TouchArea {
+                clicked => { root.picker-cancel(); }
+            }
+            Rectangle {
+                x: (parent.width - 296px) / 2;
+                y: (parent.height - 264px) / 2;
+                width: 296px;
+                height: 264px;
+                border-radius: 12px;
+                background: NotesTheme.card-bg;
+                border-width: 1px;
+                border-color: NotesTheme.border;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: #00000090;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+
+                    Text {
+                        text: NotesStrings.pick-date;
+                        color: NotesTheme.text-primary;
+                        font-family: NotesTheme.font-family;
+                        font-size: 13px;
+                        font-weight: 650;
+                        height: 22px;
+                    }
+                    Text {
+                        text: root.picker-date-text;
+                        color: NotesTheme.text-primary;
+                        font-family: NotesTheme.font-family;
+                        font-size: 16px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        height: 26px;
+                    }
+                    Text {
+                        text: root.picker-time-text;
+                        color: NotesTheme.accent;
+                        font-family: NotesTheme.font-family;
+                        font-size: 22px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        height: 30px;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: center;
+                        Chip { label: "−1d"; clicked => { root.picker-shift(-1, 0); } }
+                        Chip { label: "+1d"; clicked => { root.picker-shift(1, 0); } }
+                        Chip { label: "−1h"; clicked => { root.picker-shift(0, -60); } }
+                        Chip { label: "+1h"; clicked => { root.picker-shift(0, 60); } }
+                        Chip { label: "−5m"; clicked => { root.picker-shift(0, -5); } }
+                        Chip { label: "+5m"; clicked => { root.picker-shift(0, 5); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: center;
+                        Chip { label: NotesStrings.today; clicked => { root.picker-quick(0); } }
+                        Chip { label: NotesStrings.tomorrow; clicked => { root.picker-quick(1); } }
+                        Chip { label: NotesStrings.day-after; clicked => { root.picker-quick(2); } }
+                        Chip { label: NotesStrings.next-week; clicked => { root.picker-quick(3); } }
+                    }
+                    Rectangle {
+                        height: 8px;
+                        background: transparent;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        Rectangle {
+                            width: 74px;
+                            height: 30px;
+                            border-radius: 8px;
+                            background: NotesTheme.chip-bg;
+                            Text {
+                                text: NotesStrings.clear-date;
+                                color: NotesTheme.text-secondary;
+                                font-family: NotesTheme.font-family;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: 100%;
+                                height: 100%;
+                            }
+                            clear-ta := TouchArea { clicked => { root.picker-clear(); } }
+                        }
+                        Rectangle {
+                            width: 66px;
+                            height: 30px;
+                            border-radius: 8px;
+                            background: NotesTheme.chip-bg;
+                            Text {
+                                text: NotesStrings.cancel;
+                                color: NotesTheme.text-secondary;
+                                font-family: NotesTheme.font-family;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: 100%;
+                                height: 100%;
+                            }
+                            cancel-ta := TouchArea { clicked => { root.picker-cancel(); } }
+                        }
+                        Rectangle {
+                            width: 66px;
+                            height: 30px;
+                            border-radius: 8px;
+                            background: NotesTheme.accent;
+                            Text {
+                                text: NotesStrings.confirm;
+                                color: #ffffff;
+                                font-family: NotesTheme.font-family;
+                                font-size: 11px;
+                                font-weight: 650;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: 100%;
+                                height: 100%;
+                            }
+                            ok-ta := TouchArea { clicked => { root.picker-confirm(); } }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 提醒提前量弹层 ───────────────────────────────────────────────
+        if root.reminder-open : Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #00000060;
+            rem-backdrop := TouchArea { clicked => { root.reminder-open = false; } }
+            Rectangle {
+                x: (parent.width - 220px) / 2;
+                y: (parent.height - 276px) / 2;
+                width: 220px;
+                height: 276px;
+                border-radius: 12px;
+                background: NotesTheme.card-bg;
+                border-width: 1px;
+                border-color: NotesTheme.border;
+                drop-shadow-blur: 22px;
+                drop-shadow-color: #00000090;
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 4px;
+                    Text {
+                        text: NotesStrings.remind;
+                        color: NotesTheme.text-muted;
+                        font-family: NotesTheme.font-family;
+                        font-size: 11px;
+                        height: 22px;
+                        vertical-alignment: center;
+                    }
+                    for opt in root.reminder-options : Rectangle {
+                        height: 34px;
+                        border-radius: 8px;
+                        background: opt-ta.has-hover ? NotesTheme.hover-bg : (root.reminder-current == opt.minutes ? NotesTheme.accent.with-alpha(0.16) : transparent);
+                        Text {
+                            text: opt.label;
+                            color: root.reminder-current == opt.minutes ? NotesTheme.accent : NotesTheme.text-primary;
+                            font-family: NotesTheme.font-family;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            x: 10px;
+                            width: parent.width - 20px;
+                            height: 100%;
+                        }
+                        opt-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.pick-reminder(opt.minutes); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 外观设置弹层 ─────────────────────────────────────────────────
+        if root.settings-open : Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #00000070;
+            settings-backdrop := TouchArea { clicked => { root.close-settings(); } }
+            Rectangle {
+                x: (parent.width - 300px) / 2;
+                y: (parent.height - 330px) / 2;
+                width: 300px;
+                height: 330px;
+                border-radius: 12px;
+                background: NotesTheme.card-bg;
+                border-width: 1px;
+                border-color: NotesTheme.border;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: #00000090;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        height: 22px;
+                        Text {
+                            text: NotesStrings.settings;
+                            color: NotesTheme.text-primary;
+                            font-family: NotesTheme.font-family;
+                            font-size: 13px;
+                            font-weight: 650;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        IconBtn { glyph: "✕"; glyph-size: 12px; clicked => { root.close-settings(); } }
+                    }
+
+                    Text {
+                        text: NotesStrings.theme;
+                        color: NotesTheme.text-muted;
+                        font-family: NotesTheme.font-family;
+                        font-size: 11px;
+                        height: 16px;
+                    }
+
+                    HorizontalLayout {
+                        height: 58px;
+                        spacing: 6px;
+                        alignment: start;
+                        ThemeSwatch {
+                            label: NotesStrings.theme-graphite;
+                            swatch-bg: #232529;
+                            swatch-fg: #eef0f4;
+                            active: root.theme-index == 0;
+                            clicked => { root.set-theme(0); }
+                        }
+                        ThemeSwatch {
+                            label: NotesStrings.theme-cloud;
+                            swatch-bg: #fbf8f0;
+                            swatch-fg: #2c2a26;
+                            active: root.theme-index == 1;
+                            clicked => { root.set-theme(1); }
+                        }
+                        ThemeSwatch {
+                            label: NotesStrings.theme-rain;
+                            swatch-bg: #1e2b38;
+                            swatch-fg: #e8f0f8;
+                            active: root.theme-index == 2;
+                            clicked => { root.set-theme(2); }
+                        }
+                        ThemeSwatch {
+                            label: NotesStrings.theme-amber;
+                            swatch-bg: #fffaea;
+                            swatch-fg: #3a3220;
+                            active: root.theme-index == 3;
+                            clicked => { root.set-theme(3); }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: NotesTheme.rule;
+                    }
+
+                    HorizontalLayout {
+                        height: 30px;
+                        Text {
+                            text: NotesStrings.show-lines;
+                            color: NotesTheme.text-primary;
+                            font-family: NotesTheme.font-family;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Toggle {
+                            checked: root.show-lines;
+                            toggled(v) => { root.toggle-lines(v); }
+                        }
+                    }
+                    HorizontalLayout {
+                        height: 30px;
+                        Text {
+                            text: NotesStrings.reminders-enabled;
+                            color: NotesTheme.text-primary;
+                            font-family: NotesTheme.font-family;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Toggle {
+                            checked: root.reminders-enabled;
+                            toggled(v) => { root.toggle-reminders(v); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── 桌面便签（展开态 / 书签条收起态共用同一窗口） ─────────────────────────
+
+export component NoteCard inherits Window {
+    in property <string> note-id: "";
+    in-out property <string> note-title: "";
+    in-out property <string> note-content: "";
+    in property <bool> collapsed: false;
+    in property <bool> favorite: false;
+    in property <bool> show-lines: true;
+    in property <bool> dark-theme: true;
+    in-out property <bool> preview: false;
+    in-out property <[MdBlock]> blocks: [];
+
+    init => {
+        Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed dark-theme => {
+        Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
+    }
+
+
+    callback title-edited(string);
+    callback content-edited(string);
+    callback collapse-requested();
+    callback expand-requested();
+    callback delete-requested();
+    callback favorite-requested();
+
+    width: 300px;
+    height: 360px;
+    background: transparent;
+
+    if root.collapsed : Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 8px;
+        background: NotesTheme.header-bg;
+        border-width: 1px;
+        border-color: NotesTheme.border;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000066;
+        drop-shadow-offset-y: 2px;
+
+        Text {
+            x: 10px;
+            width: parent.width - 38px;
+            height: 100%;
+            text: root.note-title;
+            color: NotesTheme.text-primary;
+            font-family: NotesTheme.font-family;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            x: parent.width - 26px;
+            y: 3px;
+            width: 22px;
+            height: parent.height - 6px;
+            border-radius: 5px;
+            background: exp-ta.has-hover ? NotesTheme.hover-bg : transparent;
+            Text {
+                text: "›";
+                color: NotesTheme.text-secondary;
+                font-size: 14px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: 100%;
+                height: 100%;
+            }
+            exp-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.expand-requested(); }
+            }
+        }
+    }
+
+    if !root.collapsed : Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 12px;
+        background: NotesTheme.card-bg;
+        border-width: 1px;
+        border-color: NotesTheme.border;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: #00000070;
+        drop-shadow-offset-y: 5px;
+        clip: true;
+
+        // 标题栏
+        Rectangle {
+            y: 0px;
+            width: 100%;
+            height: 36px;
+            background: NotesTheme.header-bg;
+
+            // 拖拽抓手（Win32 命中测试把这块映射为 HTCAPTION）
+            Rectangle {
+                x: 4px;
+                y: 8px;
+                width: 16px;
+                height: 20px;
+                background: transparent;
+                Rectangle { x: 2px; y: 3px; width: 2px; height: 2px; border-radius: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 7px; y: 3px; width: 2px; height: 2px; border-radius: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 12px; y: 3px; width: 2px; height: 2px; border-radius: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 2px; y: 9px; width: 2px; height: 2px; border-radius: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 7px; y: 9px; width: 2px; height: 2px; border-radius: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 12px; y: 9px; width: 2px; height: 2px; border-radius: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 2px; y: 15px; width: 2px; height: 2px; border-radius: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 7px; y: 15px; width: 2px; height: 2px; border-radius: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 12px; y: 15px; width: 2px; height: 2px; border-radius: 1px; background: NotesTheme.text-muted; }
+            }
+
+            TextInput {
+                x: 24px;
+                y: 5px;
+                width: parent.width - 148px;
+                height: 26px;
+                text: root.note-title;
+                color: NotesTheme.text-primary;
+                font-family: NotesTheme.font-family;
+                font-size: 12px;
+                font-weight: 650;
+                vertical-alignment: center;
+                edited => { root.title-edited(self.text); }
+            }
+            if root.note-title == "" : Text {
+                x: 26px;
+                y: 5px;
+                width: parent.width - 152px;
+                height: 26px;
+                text: NotesStrings.title-placeholder;
+                color: NotesTheme.text-muted;
+                font-family: NotesTheme.font-family;
+                font-size: 12px;
+                font-weight: 650;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            IconBtn {
+                x: parent.width - 118px;
+                y: 4px;
+                glyph: root.preview ? "✎" : "M";
+                active: root.preview;
+                glyph-size: 13px;
+                clicked => { root.preview = !root.preview; }
+            }
+            IconBtn {
+                x: parent.width - 92px;
+                y: 4px;
+                glyph: root.favorite ? "★" : "☆";
+                active: root.favorite;
+                glyph-size: 14px;
+                clicked => { root.favorite-requested(); }
+            }
+            IconBtn {
+                x: parent.width - 66px;
+                y: 4px;
+                glyph: "−";
+                glyph-size: 16px;
+                clicked => { root.collapse-requested(); }
+            }
+            IconBtn {
+                x: parent.width - 40px;
+                y: 4px;
+                glyph: "✕";
+                tint: NotesTheme.danger;
+                glyph-size: 13px;
+                clicked => { root.delete-requested(); }
+            }
+        }
+
+        // 正文
+        Rectangle {
+            y: 36px;
+            width: 100%;
+            height: parent.height - 36px;
+            background: NotesTheme.card-bg;
+
+            if !root.preview : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                background: transparent;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    background: transparent;
+                    visible: root.show-lines;
+                    for i in 22 : Rectangle {
+                        x: 0px;
+                        y: 24px + i * 26px;
+                        width: 100%;
+                        height: 1px;
+                        background: NotesTheme.rule;
+                    }
+                }
+
+                TextEdit {
+                    x: 12px;
+                    y: 8px;
+                    width: parent.width - 24px;
+                    height: parent.height - 18px;
+                    text: root.note-content;
+                    font-family: NotesTheme.font-family;
+                    font-size: 12px;
+                    wrap: TextWrap.word-wrap;
+                    placeholder-text: NotesStrings.content-placeholder;
+                    edited(t) => { root.content-edited(t); }
+                }
+            }
+
+            // Markdown 预览
+            if root.preview : ScrollView {
+                x: 8px;
+                y: 42px;
+                width: parent.width - 16px;
+                height: parent.height - 50px;
+                VerticalLayout {
+                    spacing: 0px;
+                    for b in root.blocks : Rectangle {
+                        height: b.height * 1px;
+                        background: b.kind == 7 ? NotesTheme.chip-bg : transparent;
+                        border-radius: b.kind == 7 ? 6px : 0px;
+
+                        if b.kind == 8 : Rectangle {
+                            x: 2px;
+                            y: parent.height / 2;
+                            width: parent.width - 4px;
+                            height: 1px;
+                            background: NotesTheme.rule;
+                        }
+                        if b.kind == 6 : Rectangle {
+                            x: 2px;
+                            y: 2px;
+                            width: 3px;
+                            height: parent.height - 4px;
+                            border-radius: 2px;
+                            background: NotesTheme.accent;
+                        }
+                        if b.kind != 8 : Text {
+                            x: b.kind == 6 ? 10px : 4px;
+                            y: 2px;
+                            width: parent.width - 8px;
+                            height: parent.height - 4px;
+                            text: b.text;
+                            color: b.kind == 6 ? NotesTheme.text-secondary : NotesTheme.text-primary;
+                            font-family: b.kind == 7 ? "Consolas" : NotesTheme.font-family;
+                            font-size: b.kind == 1 ? 17px : (b.kind == 2 ? 15px : (b.kind == 3 ? 14px : (b.kind == 7 ? 11px : 12px)));
+                            font-weight: b.kind <= 3 ? 700 : 400;
+                            wrap: TextWrap.word-wrap;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            // 右下角缩放标记（Win32 命中测试映射为 HTBOTTOMRIGHT）
+            Rectangle {
+                x: parent.width - 14px;
+                y: parent.height - 14px;
+                width: 14px;
+                height: 14px;
+                background: transparent;
+                Rectangle { x: 4px; y: 10px; width: 8px; height: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 8px; y: 6px; width: 4px; height: 1px; background: NotesTheme.text-muted; }
+                Rectangle { x: 10px; y: 4px; width: 2px; height: 1px; background: NotesTheme.text-muted; }
+            }
+        }
+    }
+}

@@ -8,6 +8,7 @@
 #include "core/utils/DpiUtils.h"
 #include "core/utils/WinUtils.h"
 #include "ui/KeyboardPipeline.h"
+#include "ui/SlintNotesHost.h"
 #include "ui/WebViewDpi.h"
 #include "ui/WebViewSecurity.h"
 #include "resource.h"
@@ -89,6 +90,10 @@ NotesWindow& NotesWindow::instance() {
 }
 
 bool NotesWindow::isVisible() const {
+    auto& host = SlintNotesHost::instance();
+    if (host.isActive()) {
+        return host.isVisible();
+    }
     return m_hwnd != nullptr && IsWindowVisible(m_hwnd);
 }
 
@@ -251,6 +256,10 @@ bool NotesWindow::ensureWindow(HINSTANCE hInstance) {
 }
 
 void NotesWindow::show(HINSTANCE hInstance) {
+    // 侧笺方案优先：多桌面便签 + 边缘入口；DLL 不可用时无缝回退 WebView2
+    if (SlintNotesHost::instance().show(hInstance)) {
+        return;
+    }
     if (!ensureWindow(hInstance)) {
         return;
     }
@@ -276,6 +285,10 @@ void NotesWindow::show(HINSTANCE hInstance) {
 }
 
 void NotesWindow::hide() {
+    if (SlintNotesHost::instance().isActive()) {
+        SlintNotesHost::instance().hide();
+        return;
+    }
     if (m_hwnd && IsWindow(m_hwnd)) {
         if (m_mode == NotesDisplayMode::Dock) {
             stopDockWatcher();
@@ -285,6 +298,7 @@ void NotesWindow::hide() {
 }
 
 void NotesWindow::destroy() {
+    SlintNotesHost::instance().destroy();
     ++m_generation;
     unregisterEventPusher();
     m_webViewReady.store(false);
@@ -851,6 +865,10 @@ void NotesWindow::pollDockHover() {
 }
 
 bool NotesWindow::applyDisplayMode(NotesDisplayMode mode, HINSTANCE hInstance) {
+    if (SlintNotesHost::instance().isActive()) {
+        // 侧笺形态下不再区分普通/便签/停靠三种窗口模式
+        return SlintNotesHost::instance().show(hInstance);
+    }
     if (!ensureWindow(hInstance ? hInstance : GetModuleHandleW(nullptr))) {
         return false;
     }

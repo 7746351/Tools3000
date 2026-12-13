@@ -1,0 +1,102 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// tokens.slint — 侧笺风格设计令牌、文案与数据行结构（4 套热门主题）
+// ─────────────────────────────────────────────────────────────────────────────
+
+export global NotesTheme {
+    in-out property <color> window-bg: #1a1c20;
+    in-out property <color> card-bg: #232529;
+    in-out property <color> header-bg: #2a2d33;
+    in-out property <color> hover-bg: #ffffff12;
+    in-out property <color> text-primary: #eef0f4;
+    in-out property <color> text-secondary: #a9aeb8;
+    in-out property <color> text-muted: #7d838d;
+    in-out property <color> border: #383c44;
+    in-out property <color> accent: #7fb2ff;
+    in-out property <color> danger: #f07178;
+    in-out property <color> rule: #ffffff16;
+    in-out property <color> chip-bg: #ffffff10;
+    in-out property <string> font-family: "Microsoft YaHei UI";
+}
+
+export global NotesStrings {
+    in-out property <string> app-title: "侧笺";
+    in-out property <string> pending-summary: "0 待完成";
+    in-out property <string> tab-todos: "待办";
+    in-out property <string> tab-notes: "便签";
+    in-out property <string> new-note: "新建便签";
+    in-out property <string> new-todo: "新建待办";
+    in-out property <string> add: "添加";
+    in-out property <string> delete: "删除";
+    in-out property <string> done: "完成";
+    in-out property <string> save: "保存";
+    in-out property <string> cancel: "取消";
+    in-out property <string> close: "关闭";
+    in-out property <string> confirm: "确定";
+    in-out property <string> untitled: "未命名";
+    in-out property <string> empty-todos: "还没有待办";
+    in-out property <string> empty-notes: "还没有便签，右键屏幕边缘图标即可新建";
+    in-out property <string> empty-preview: "暂无内容";
+    in-out property <string> todo-placeholder: "要做什么？回车添加";
+    in-out property <string> title-placeholder: "标题";
+    in-out property <string> content-placeholder: "随手记点什么…";
+    in-out property <string> due: "截止";
+    in-out property <string> remind: "提醒";
+    in-out property <string> overdue: "已逾期";
+    in-out property <string> board-all: "全部";
+    in-out property <string> board-today: "今天";
+    in-out property <string> board-overdue: "逾期";
+    in-out property <string> board-important: "重要";
+    in-out property <string> board-done: "已完成";
+    in-out property <string> mark-important: "标记重要";
+    in-out property <string> pick-date: "日期与提醒";
+    in-out property <string> clear-date: "清除日期";
+    in-out property <string> settings: "外观设置";
+    in-out property <string> theme: "主题";
+    in-out property <string> show-lines: "显示便签横线";
+    in-out property <string> reminders-enabled: "桌面提醒";
+    in-out property <string> today: "今天";
+    in-out property <string> tomorrow: "明天";
+    in-out property <string> day-after: "后天";
+    in-out property <string> next-week: "下周一";
+    in-out property <string> theme-graphite: "石墨";
+    in-out property <string> theme-cloud: "云纸";
+    in-out property <string> theme-rain: "雨蓝";
+    in-out property <string> theme-amber: "暖黄";
+    in-out property <string> collapse-hint: "收起为书签";
+    in-out property <string> expand-hint: "展开便签";
+    in-out property <string> favorite-hint: "收藏";
+}
+
+export struct TodoRow {
+    id: string,
+    title: string,
+    due-label: string,
+    remind-label: string,
+    overdue: bool,
+    important: bool,
+    done: bool,
+}
+
+export struct NoteRow {
+    id: string,
+    title: string,
+    excerpt: string,
+    favorite: bool,
+}
+
+export struct FilterChip {
+    id: int,
+    label: string,
+    count: int,
+}
+
+export struct ReminderOption {
+    minutes: int,
+    label: string,
+}
+
+export struct MdBlock {
+    kind: int,
+    text: string,
+    height: int,
+}

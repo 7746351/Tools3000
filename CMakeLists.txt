@@ -609,6 +609,7 @@ set(HOST_OTHER_SOURCES
     src/main.cpp
     src/ui/SlintClipboardWindow.cpp
     src/ui/SlintLauncherWindow.cpp
+    src/ui/SlintNotesHost.cpp
     src/ui/FileLocksmithWindow.cpp
     src/ui/KeyboardPipeline.cpp
     src/ui/QuickLookWindow.cpp

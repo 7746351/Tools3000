@@ -19,6 +19,7 @@ param(
     [string]$WindowKitProjectDir = "",
     [string]$ClipboardUiProjectDir = "",
     [string]$LauncherUiProjectDir = "",
+    [string]$NotesUiProjectDir = "",
     [Parameter(Mandatory = $true)]
     [ValidateSet("x64", "arm64")]
     [string]$Arch,
@@ -124,7 +125,7 @@ foreach ($toml in $DiscoveredTomls) {
     }
 }
 # 兼容显式指定的外部目录（若不在 src/ 树内）
-foreach ($explicitDir in @($ViewerProjectDir, $CliProjectDir, $WindowKitProjectDir, $ClipboardUiProjectDir, $LauncherUiProjectDir)) {
+foreach ($explicitDir in @($ViewerProjectDir, $CliProjectDir, $WindowKitProjectDir, $ClipboardUiProjectDir, $LauncherUiProjectDir, $NotesUiProjectDir)) {
     if (-not [string]::IsNullOrWhiteSpace($explicitDir) -and (Test-Path -LiteralPath (Join-Path $explicitDir "Cargo.toml"))) {
         $resolved = (Resolve-Path -LiteralPath $explicitDir).Path
         if (-not $BinCrateDirs.Contains($resolved)) {

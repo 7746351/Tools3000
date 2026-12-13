@@ -35,6 +35,14 @@ json noteJson(const NoteItem& note) {
         {"deletedAt", note.deletedAt},
         {"createdAt", note.createdAt},
         {"updatedAt", note.updatedAt},
+        {"docked", note.docked},
+        {"dockSide", note.dockSide},
+        {"dockSlot", note.dockSlot},
+        {"collapsed", note.collapsed},
+        {"x", note.x},
+        {"y", note.y},
+        {"width", note.width},
+        {"height", note.height},
     };
 }
 
@@ -263,6 +271,39 @@ void registerNotesHandlers() {
         if (ok) {
             pushChanged();
         }
+        return {{"success", ok}, {"state", snapshotJson()}};
+    });
+
+    mb.registerHostHandler("notes.updateNoteLayout", [](const json& params) -> json {
+        if (!params.is_object() || !params.contains("id") || !isValidId(params["id"])) {
+            return {{"success", false}, {"error", "invalid note id"}};
+        }
+        if (params.contains("x") && !params["x"].is_number_integer()) {
+            return {{"success", false}, {"error", "invalid x"}};
+        }
+        if (params.contains("y") && !params["y"].is_number_integer()) {
+            return {{"success", false}, {"error", "invalid y"}};
+        }
+        if (params.contains("width") && !params["width"].is_number_integer()) {
+            return {{"success", false}, {"error", "invalid width"}};
+        }
+        if (params.contains("height") && !params["height"].is_number_integer()) {
+            return {{"success", false}, {"error", "invalid height"}};
+        }
+        const std::string side = params.value("dockSide", std::string{"right"});
+        if (side != "left" && side != "right") {
+            return {{"success", false}, {"error", "invalid dockSide"}};
+        }
+        const bool ok = NotesStore::instance().setNoteLayout(
+            params["id"].get<std::string>(),
+            params.value("x", -1),
+            params.value("y", -1),
+            params.value("width", 0),
+            params.value("height", 0),
+            params.value("docked", false),
+            side,
+            params.value("dockSlot", 0),
+            params.value("collapsed", false));
         return {{"success", ok}, {"state", snapshotJson()}};
     });
 

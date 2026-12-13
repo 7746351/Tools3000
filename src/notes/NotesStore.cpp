@@ -59,6 +59,14 @@ nlohmann::json noteToJson(const NoteItem& note) {
         {"deletedAt", note.deletedAt},
         {"createdAt", note.createdAt},
         {"updatedAt", note.updatedAt},
+        {"docked", note.docked},
+        {"dockSide", note.dockSide},
+        {"dockSlot", note.dockSlot},
+        {"collapsed", note.collapsed},
+        {"x", note.x},
+        {"y", note.y},
+        {"width", note.width},
+        {"height", note.height},
     };
 }
 
@@ -92,6 +100,14 @@ NoteItem noteFromJson(const nlohmann::json& value) {
     note.deletedAt = value.value("deletedAt", std::int64_t{0});
     note.createdAt = value.value("createdAt", std::int64_t{0});
     note.updatedAt = value.value("updatedAt", std::int64_t{0});
+    note.docked = value.value("docked", false);
+    note.dockSide = value.value("dockSide", std::string{"right"});
+    note.dockSlot = value.value("dockSlot", 0);
+    note.collapsed = value.value("collapsed", false);
+    note.x = value.value("x", -1);
+    note.y = value.value("y", -1);
+    note.width = value.value("width", 0);
+    note.height = value.value("height", 0);
     return note;
 }
 
@@ -377,6 +393,31 @@ bool NotesStore::setNoteFlags(const std::string& id,
         if (archived.has_value()) note.archived = *archived;
         if (deletedAt.has_value()) note.deletedAt = *deletedAt;
         note.updatedAt = nowSeconds();
+        return saveLocked();
+    }
+    return false;
+}
+
+bool NotesStore::setNoteLayout(const std::string& id,
+                               int x,
+                               int y,
+                               int width,
+                               int height,
+                               bool docked,
+                               const std::string& dockSide,
+                               int dockSlot,
+                               bool collapsed) {
+    std::lock_guard lock(m_mutex);
+    for (auto& note : m_notes) {
+        if (note.id != id) continue;
+        note.x = x;
+        note.y = y;
+        note.width = std::max(width, 0);
+        note.height = std::max(height, 0);
+        note.docked = docked;
+        note.dockSide = dockSide.empty() ? std::string{"right"} : dockSide;
+        note.dockSlot = std::max(dockSlot, 0);
+        note.collapsed = collapsed;
         return saveLocked();
     }
     return false;

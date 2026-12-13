@@ -440,6 +440,7 @@ jobs:
             "Tools3000_WindowKit.exe",
             "Tools3000_ClipboardUi.dll",
             "Tools3000_LauncherUi.dll",
+            "Tools3000_NotesUi.dll",
             "tools3000-cli.exe",
             "Tools3000Core.dll"
           )
@@ -609,6 +610,7 @@ jobs:
             "deploy_dist\Tools3000_WindowKit.exe",
             "deploy_dist\Tools3000_ClipboardUi.dll",
             "deploy_dist\Tools3000_LauncherUi.dll",
+            "deploy_dist\Tools3000_NotesUi.dll",
             "deploy_dist\tools3000-cli.exe",
             "deploy_dist\Tools3000Core.dll",
             (Join-Path "Output" $env:SETUP_FILENAME)
