@@ -21,9 +21,10 @@ use windows::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_R
 use windows::Win32::UI::Shell::{
     DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, SetWindowSubclass,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    SetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE,
+    SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, HTCAPTION, HWND_TOPMOST,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WM_NCLBUTTONDOWN,
 };
 
 const SUBCLASS_ID: usize = 0x5433_4C4C; // "T3LL"
@@ -156,6 +157,19 @@ pub fn focus_window(hwnd: HWND) {
     }
     unsafe {
         let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+/// 无边框窗口拖动：交回系统标题栏拖动循环，避免自行追踪鼠标产生抖动。
+pub fn begin_window_drag() {
+    let raw = ACTIVE_HWND.load(Ordering::Acquire);
+    if raw == 0 {
+        return;
+    }
+    let hwnd = HWND(raw as *mut c_void);
+    unsafe {
+        let _ = ReleaseCapture();
+        SendMessageW(hwnd, WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), LPARAM(0));
     }
 }
 

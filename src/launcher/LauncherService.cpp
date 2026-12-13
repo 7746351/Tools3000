@@ -84,7 +84,7 @@ json favoritesWithIcons() {
         std::string icon;
         if (GetFileAttributesW(wide.c_str()) != INVALID_FILE_ATTRIBUTES) {
             const std::wstring ext = std::filesystem::path(wide).extension().wstring();
-            icon = tools3000::core::WinUtils::getFileTypeIconBase64(ext, false, wide);
+            icon = tools3000::core::WinUtils::getFileTypeIconBase64(ext, false, wide, 256);
         }
         items.push_back({
             {"name", item.value("name", path)},

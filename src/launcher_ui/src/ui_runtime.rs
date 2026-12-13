@@ -153,7 +153,10 @@ fn slint_thread_main(ready: mpsc::SyncSender<bool>) {
         .renderer_name("software".to_string())
         .with_winit_event_loop_builder(el_builder)
         .with_winit_window_attributes_hook(|mut attrs| {
-            attrs = attrs.with_transparent(false).with_skip_taskbar(true);
+            attrs = attrs
+                .with_transparent(false)
+                .with_decorations(false)
+                .with_skip_taskbar(true);
             if let Some(hints) = crate::win32_host::current_create_hints() {
                 attrs = attrs.with_active(hints.active);
                 if let Some((x, y, w, h)) = hints.initial_rect {
@@ -197,6 +200,8 @@ fn wire_callbacks(ui: &Launcher) {
     ui.on_search_requested(|| set_search_mode(true));
     ui.on_back_requested(|| set_search_mode(false));
     ui.on_escape_pressed(handle_escape);
+    ui.on_close_requested(|| emit_action("{\"action\":\"hide\"}"));
+    ui.on_drag_window(|| crate::win32_host::begin_window_drag());
     ui.on_select(move |delta| {
         move_selection(delta);
     });

@@ -113,6 +113,8 @@ export component Launcher inherits Window {
     callback search-requested();
     callback back-requested();
     callback escape-pressed();
+    callback close-requested();
+    callback drag-window();
     callback select(int);
     callback select-at(int);
     callback activate-at(int);
@@ -157,6 +159,19 @@ export component Launcher inherits Window {
         border-width: 1px;
         border-color: ThemeTokens.border-subtle;
 
+        // 顶部栏拖动区：按钮与搜索框层级在其之上，空白处按住即可拖动窗口
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    root.drag-window();
+                }
+            }
+        }
+
         if !root.search-mode : HorizontalLayout {
             x: 16px;
             y: 0;
@@ -184,6 +199,19 @@ export component Launcher inherits Window {
                     accent: true;
                     PlusGlyph { x: 8px; y: 8px; }
                     clicked => { root.pick-requested(); }
+                }
+                IconButton {
+                    Text {
+                        text: "×";
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: ThemeTokens.text-muted;
+                        font-size: 17px;
+                        font-family: ThemeTokens.font-family;
+                    }
+                    clicked => { root.close-requested(); }
                 }
             }
         }
@@ -227,6 +255,19 @@ export component Launcher inherits Window {
                 vertical-alignment: center;
                 width: 76px;
                 horizontal-alignment: right;
+            }
+            IconButton {
+                Text {
+                    text: "×";
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    color: ThemeTokens.text-muted;
+                    font-size: 17px;
+                    font-family: ThemeTokens.font-family;
+                }
+                clicked => { root.close-requested(); }
             }
         }
     }

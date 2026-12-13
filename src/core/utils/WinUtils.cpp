@@ -1436,7 +1436,7 @@ std::string encodeBgraBufferToPngDataUri(const BYTE* pixels, int width, int heig
     return out;
 }
 
-std::string extractShellItemImageBase64(const std::wstring& parsingName) {
+std::string extractShellItemImageBase64(const std::wstring& parsingName, int requestedSize = 32) {
     if (parsingName.empty()) return {};
     Microsoft::WRL::ComPtr<IShellItem> shellItem;
     if (FAILED(SHCreateItemFromParsingName(parsingName.c_str(), nullptr, IID_PPV_ARGS(&shellItem))) ||
@@ -1448,7 +1448,7 @@ std::string extractShellItemImageBase64(const std::wstring& parsingName) {
         return {};
     }
     HBITMAP hBmp = nullptr;
-    const SIZE targetSize{32, 32};
+    const SIZE targetSize{requestedSize, requestedSize};
     HRESULT hr = factory->GetImage(targetSize, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &hBmp);
     if (FAILED(hr) || !hBmp) {
         hr = factory->GetImage(targetSize, SIIGBF_RESIZETOFIT, &hBmp);
@@ -1511,7 +1511,8 @@ size_t WinUtils::getFileTypeIconCacheSizeForTesting() {
 
 std::string WinUtils::getFileTypeIconBase64(const std::wstring& extension,
                                             bool isDirectory,
-                                            const std::wstring& filePath) {
+                                            const std::wstring& filePath,
+                                            int preferredIconSize) {
     std::wstring effectiveFilePath = filePath;
     int explicitResourceIndex = 0;
     const bool hasExplicitResourceIndex =
@@ -1563,6 +1564,10 @@ std::string WinUtils::getFileTypeIconBase64(const std::wstring& extension,
     } else {
         key = L"ext:" + normalizedExt;
     }
+    if (preferredIconSize > 0) {
+        // 尺寸参与缓存键，避免 32px 与高清图标互相污染
+        key += L"@sz" + std::to_wstring(preferredIconSize);
+    }
 
     {
         std::lock_guard<std::mutex> lock(fileTypeIconCacheMutex());
@@ -1592,6 +1597,20 @@ std::string WinUtils::getFileTypeIconBase64(const std::wstring& extension,
     // 1. 仅对自带实例级自定义图标的动态后缀（.exe/.lnk/.ico/.cur/.ani/.scr/.msc/.cpl/.dll/.appref-ms/.url）
     //    访问真实本地路径提取内嵌图标；其余所有静态后缀与普通目录 100% 走内存虚拟属性零磁盘 I/O 提取。
     if (useInstanceIcon && !isShellUri) {
+        // 0b. 高清图标：启动器等界面按物理像素请求更大尺寸，避免 SHGetFileInfo 的 32px 图标在高 DPI 下被放大发虚
+        if (preferredIconSize >= 64 && !hasExplicitResourceIndex) {
+            std::string hiResBase64 =
+                extractShellItemImageBase64(effectiveFilePath, preferredIconSize);
+            if (!hiResBase64.empty()) {
+                std::lock_guard<std::mutex> lock(fileTypeIconCacheMutex());
+                auto& cache = fileTypeIconCache();
+                if (cache.size() >= 2048) {
+                    cache.clear();
+                }
+                cache[key] = hiResBase64;
+                return hiResBase64;
+            }
+        }
         // 机械硬盘 (HDD) 并发寻道护栏 (#59)：
         // 避免多个 IPC 线程同时对同一块机械盘发起随机 SHGetFileInfoW/LNK 目标解析打满磁盘队列。
         constexpr int kMaxConcurrentHddProbes = 2;

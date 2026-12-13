@@ -191,7 +191,8 @@ public:
     /// 获取文件扩展名或具体文件路径对应的 Windows 原生高清图标（自动重建 32 位 ARGB Alpha 通道彻底消灭黑边，并进行单例字典缓存）
     static std::string getFileTypeIconBase64(const std::wstring& extension,
                                              bool isDirectory,
-                                             const std::wstring& filePath = L"");
+                                             const std::wstring& filePath = L"",
+                                             int preferredIconSize = 0);
 
     /// 清空文件类型图标内存缓存（仅供单元测试隔离验证）
     static void clearFileTypeIconCacheForTesting();
