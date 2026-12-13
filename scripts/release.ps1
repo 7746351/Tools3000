@@ -576,6 +576,45 @@ if (Test-Path -LiteralPath $ClipboardUiRcPath) {
     Write-Host "[OK] src/clipboard_ui/clipboard_ui.rc 版本资源已同步为: $TargetVersion ($TargetVersion.0)" -ForegroundColor Green
 }
 
+# 同步更新 Rust/Slint 原生启动器动态库版本号（Cargo.toml / Cargo.lock / launcher_ui.rc）
+$LauncherUiCargoTomlPath = Join-Path $ScriptDir "src\launcher_ui\Cargo.toml"
+if (Test-Path -LiteralPath $LauncherUiCargoTomlPath) {
+    $launcherCargoRaw = [System.IO.File]::ReadAllText($LauncherUiCargoTomlPath, [System.Text.Encoding]::UTF8)
+    $launcherCargoUpdated = [regex]::Replace(
+        $launcherCargoRaw,
+        '(?ms)(^\[package\][^\[]*?^version\s*=\s*")[^"]+(")',
+        "`${1}$TargetVersion`${2}",
+        1
+    )
+    Write-TextIfChanged -Path $LauncherUiCargoTomlPath -Original $launcherCargoRaw -Updated $launcherCargoUpdated -Encoding $Utf8NoBom
+    Write-Host "[OK] src/launcher_ui/Cargo.toml version 已同步为: $TargetVersion" -ForegroundColor Green
+}
+
+$LauncherUiCargoLockPath = Join-Path $ScriptDir "src\launcher_ui\Cargo.lock"
+if (Test-Path -LiteralPath $LauncherUiCargoLockPath) {
+    $launcherLockRaw = [System.IO.File]::ReadAllText($LauncherUiCargoLockPath, [System.Text.Encoding]::UTF8)
+    $launcherLockUpdated = [regex]::Replace(
+        $launcherLockRaw,
+        '(?ms)(name\s*=\s*"tools3000_launcher_ui"\r?\nversion\s*=\s*")[^"]+(")',
+        "`${1}$TargetVersion`${2}",
+        1
+    )
+    Write-TextIfChanged -Path $LauncherUiCargoLockPath -Original $launcherLockRaw -Updated $launcherLockUpdated -Encoding $Utf8NoBom
+    Write-Host "[OK] src/launcher_ui/Cargo.lock 主包 version 已同步为: $TargetVersion" -ForegroundColor Green
+}
+
+$LauncherUiRcPath = Join-Path $ScriptDir "src\launcher_ui\launcher_ui.rc"
+if (Test-Path -LiteralPath $LauncherUiRcPath) {
+    $launcherRcRaw = [System.IO.File]::ReadAllText($LauncherUiRcPath, [System.Text.Encoding]::UTF8)
+    $launcherRcUpdated = $launcherRcRaw
+    $launcherRcUpdated = [regex]::Replace($launcherRcUpdated, '(?m)(^\s*FILEVERSION\s+)\d+,\d+,\d+,\d+', "`${1}$TargetMajor,$TargetMinor,$TargetPatch,0")
+    $launcherRcUpdated = [regex]::Replace($launcherRcUpdated, '(?m)(^\s*PRODUCTVERSION\s+)\d+,\d+,\d+,\d+', "`${1}$TargetMajor,$TargetMinor,$TargetPatch,0")
+    $launcherRcUpdated = [regex]::Replace($launcherRcUpdated, '(VALUE\s+"FileVersion"\s*,\s*")[^"]+(")', "`${1}$TargetVersion.0`${2}")
+    $launcherRcUpdated = [regex]::Replace($launcherRcUpdated, '(VALUE\s+"ProductVersion"\s*,\s*")[^"]+(")', "`${1}$TargetVersion`${2}")
+    Write-TextIfChanged -Path $LauncherUiRcPath -Original $launcherRcRaw -Updated $launcherRcUpdated -Encoding $Utf8NoBom
+    Write-Host "[OK] src/launcher_ui/launcher_ui.rc 版本资源已同步为: $TargetVersion ($TargetVersion.0)" -ForegroundColor Green
+}
+
 $SiteIndexPath = Join-Path $ScriptDir "docs\site\index.html"
 if (Test-Path -LiteralPath $SiteIndexPath) {
     $siteRaw = [System.IO.File]::ReadAllText($SiteIndexPath, [System.Text.Encoding]::UTF8)

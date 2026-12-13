@@ -1,0 +1,50 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/tokens.slint — 启动器设计令牌与 16 语种文案单一事实源
+//                   视觉对齐 ui/src/index.css（Studio Alabaster / Obsidian Atelier）
+// ─────────────────────────────────────────────────────────────────────────────
+
+export global ThemeTokens {
+    in-out property <bool> dark: true;
+    in-out property <color> accent: #3b82f6;
+    in-out property <string> font-family: "Microsoft YaHei UI";
+    in-out property <bool> is-rtl: false;
+
+    out property <color> bg-base: root.dark ? #111216 : #fafafa;
+    out property <color> bg-surface: root.dark ? #0b0c0f : #f2f3f5;
+    out property <color> bg-elevated: root.dark ? #1c1e26 : #ffffff;
+    out property <color> ghost-hover: root.dark ? #ffffff10 : #18181b0a;
+    out property <color> border-subtle: root.dark ? #ffffff14 : #e4e4e7;
+    out property <color> border-strong: root.dark ? #ffffff24 : #d1d5db;
+    out property <color> text-primary: root.dark ? #f4f4f6 : #18181b;
+    out property <color> text-secondary: root.dark ? #a8acb8 : #52525b;
+    out property <color> text-muted: root.dark ? #7e8393 : #71717a;
+    out property <color> accent-soft-bg: root.dark ? root.accent.with-alpha(0.18) : root.accent.with-alpha(0.09);
+    out property <color> accent-border: root.dark ? root.accent.with-alpha(0.75) : root.accent.with-alpha(0.72);
+    out property <color> danger: root.dark ? #f87171 : #dc2626;
+}
+
+export global LauncherStrings {
+    in-out property <string> brand: "Favorites";
+    in-out property <string> placeholder: "Search apps and commands, or type a calculation or URL";
+    in-out property <string> empty: "No matching results";
+    in-out property <string> group-recent: "Recently used";
+    in-out property <string> group-commands: "System command";
+    in-out property <string> calc-copy: "Press Enter to copy result";
+    in-out property <string> open-url: "Open in browser";
+    in-out property <string> web-search: "Search";
+    in-out property <string> web-hint: "Search the web in your default browser";
+    in-out property <string> hint-navigate: "↑↓ Navigate";
+    in-out property <string> hint-run: "Enter Run";
+    in-out property <string> hint-close: "Esc Close";
+    in-out property <string> add-favorite: "Add program";
+    in-out property <string> remove-favorite: "Remove from launcher";
+    in-out property <string> search-apps: "Search apps";
+    in-out property <string> empty-board: "No programs pinned yet";
+    in-out property <string> drop-hint: "Drag programs or shortcuts here, or click + to add";
+    in-out property <string> drop-to-add: "Drop to add to launcher";
+    in-out property <string> reorder-hint: "Drag icons to rearrange";
+    in-out property <string> favorites-full: "Up to 24 programs can be pinned";
+    in-out property <string> add-failed: "Some items could not be added";
+    in-out property <string> notice: "";
+    in-out property <string> shortcut: "Alt+Space";
+}

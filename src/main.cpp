@@ -89,6 +89,7 @@
 #include "notes/NotesIpc.h"
 #include "launcher/LauncherService.h"
 #include "ui/LauncherWindow.h"
+#include "ui/SlintLauncherWindow.h"
 #include "notes/NotesSettings.h"
 #include "notes/ReminderService.h"
 #include "ui/IClipboardPopupHost.h"
@@ -1553,7 +1554,11 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
         });
         cmdBus.registerHandler(BuiltinCommand::OpenLauncher, []() {
             tools3000::core::MainThreadDispatcher::instance().post([]() {
-                tools3000::ui::LauncherWindow::instance().toggle(GetModuleHandleW(nullptr));
+                if (tools3000::ui::SlintLauncherWindow::isDllAvailable()) {
+                    tools3000::ui::SlintLauncherWindow::instance().toggle(GetModuleHandleW(nullptr));
+                } else {
+                    tools3000::ui::LauncherWindow::instance().toggle(GetModuleHandleW(nullptr));
+                }
             });
         });
         cmdBus.registerHandler(BuiltinCommand::PasteAsPin, []() {
@@ -2076,7 +2081,11 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
                    tools3000::core::WinUtils::isWindowGloballyExcluded(fg))) {
             return;
         }
-        tools3000::ui::LauncherWindow::instance().toggle(GetModuleHandleW(nullptr));
+        if (tools3000::ui::SlintLauncherWindow::isDllAvailable()) {
+            tools3000::ui::SlintLauncherWindow::instance().toggle(GetModuleHandleW(nullptr));
+        } else {
+            tools3000::ui::LauncherWindow::instance().toggle(GetModuleHandleW(nullptr));
+        }
     });
 
     tools3000::core::HotkeyManager::instance().registerHotkey("Translate Selection", translateHotkey, []() {
@@ -4546,6 +4555,7 @@ void shutdownSubsystems() {
     tools3000::notes::ReminderService::instance().stop();
     tools3000::ui::NotesWindow::instance().destroy();
     tools3000::ui::LauncherWindow::instance().destroy();
+    tools3000::ui::SlintLauncherWindow::instance().destroy();
     tools3000::ui::WebViewEnvironmentManager::instance().shutdown();
     tools3000::core::RemoteMasterEngine::instance().shutdown();
     tools3000::core::WinUtils::emergencyFlushInputState();

@@ -91,6 +91,7 @@ jobs:
             src/cli
             src/clipboard/rust_clipboard
             src/clipboard_ui
+            src/launcher_ui
             src/service/rust_content
             src/viewer
             src/window_kit
@@ -325,6 +326,7 @@ jobs:
           $Manifests = @(
             "src\window_kit\Cargo.toml",
             "src\clipboard_ui\Cargo.toml",
+            "src\launcher_ui\Cargo.toml",
             "src\viewer\Cargo.toml",
             "src\cli\Cargo.toml",
             "src\clipboard\rust_clipboard\Cargo.toml",
@@ -437,6 +439,7 @@ jobs:
             "Tools3000_Picasa_Viewer.exe",
             "Tools3000_WindowKit.exe",
             "Tools3000_ClipboardUi.dll",
+            "Tools3000_LauncherUi.dll",
             "tools3000-cli.exe",
             "Tools3000Core.dll"
           )
@@ -605,6 +608,7 @@ jobs:
             "deploy_dist\Tools3000_Picasa_Viewer.exe",
             "deploy_dist\Tools3000_WindowKit.exe",
             "deploy_dist\Tools3000_ClipboardUi.dll",
+            "deploy_dist\Tools3000_LauncherUi.dll",
             "deploy_dist\tools3000-cli.exe",
             "deploy_dist\Tools3000Core.dll",
             (Join-Path "Output" $env:SETUP_FILENAME)

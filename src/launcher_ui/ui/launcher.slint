@@ -1,0 +1,572 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/launcher.slint — Tools3000 原生 Slint 启动器程序面板
+//
+//   1. 默认视图：已固定程序图标网格（拖拽换位、悬停删除、拖入添加）；
+//   2. 搜索视图：应用 / 系统命令 / 算式 / 网址 / 网页搜索（原生键盘上下选择）；
+//   3. 布局几何全部由 Rust 计算后以像素坐标下发，界面层零隐式重排。
+// ─────────────────────────────────────────────────────────────────────────────
+
+import { ThemeTokens, LauncherStrings } from "tokens.slint";
+
+// 供 Rust 侧 ui.global::<ThemeTokens>() / LauncherStrings 访问
+export { ThemeTokens, LauncherStrings }
+
+export struct TileData {
+    name: string,
+    path: string,
+    icon: image,
+    letter: string,
+    has-icon: bool,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    col: int,
+    row: int,
+}
+
+export struct ResultData {
+    kind: string,
+    title: string,
+    subtitle: string,
+}
+
+component IconButton inherits Rectangle {
+    in property <bool> accent: false;
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border-width: accent ? 1px : 0px;
+    border-color: ThemeTokens.border-subtle;
+    background: accent
+        ? (btn-ta.has-hover ? ThemeTokens.border-strong : ThemeTokens.ghost-hover)
+        : (btn-ta.has-hover ? ThemeTokens.ghost-hover : transparent);
+    btn-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SearchGlyph inherits Rectangle {
+    width: 14px;
+    height: 14px;
+    background: transparent;
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        border-width: 1.6px;
+        border-color: ThemeTokens.text-muted;
+        background: transparent;
+    }
+    Rectangle {
+        x: 10px;
+        y: 10px;
+        width: 4px;
+        height: 1.6px;
+        border-radius: 1px;
+        background: ThemeTokens.text-muted;
+    }
+}
+
+component PlusGlyph inherits Rectangle {
+    width: 14px;
+    height: 14px;
+    background: transparent;
+    Rectangle {
+        x: 0px;
+        y: 6.2px;
+        width: 14px;
+        height: 1.6px;
+        border-radius: 1px;
+        background: ThemeTokens.text-secondary;
+    }
+    Rectangle {
+        x: 6.2px;
+        y: 0px;
+        width: 1.6px;
+        height: 14px;
+        border-radius: 1px;
+        background: ThemeTokens.text-secondary;
+    }
+}
+
+export component Launcher inherits Window {
+    in-out property <[TileData]> tiles: [];
+    in-out property <[ResultData]> results: [];
+    in-out property <int> selected: 0;
+    in-out property <bool> search-mode: false;
+    in-out property <string> query: "";
+    in-out property <bool> drag-active: false;
+    in-out property <string> drag-path: "";
+    in-out property <int> hover-col: -1;
+    in-out property <int> hover-row: -1;
+    in property <string> title-text: LauncherStrings.brand;
+
+    callback open-tile(string);
+    callback remove-tile(string);
+    callback add-requested();
+    callback pick-requested();
+    callback search-requested();
+    callback back-requested();
+    callback escape-pressed();
+    callback select(int);
+    callback select-at(int);
+    callback activate-at(int);
+    callback query-changed(string);
+    callback drag-start(string, length, length);
+    callback drag-move(length, length);
+    callback drag-end(length, length);
+
+    background: ThemeTokens.bg-surface;
+
+    // 全局键盘：Esc / Ctrl+F（搜索框获得焦点时由原生宿主拦截上下键与回车）
+    key-scope := FocusScope {
+        init => { key-scope.focus(); }
+        key-pressed(event) => {
+            if (event.modifiers.control && event.text == "f") {
+                root.search-requested();
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                root.escape-pressed();
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.select(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.select(1);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // ── 顶部栏 ──────────────────────────────────────────────────────────────
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 52px;
+        background: transparent;
+        border-width: 1px;
+        border-color: ThemeTokens.border-subtle;
+
+        if !root.search-mode : HorizontalLayout {
+            x: 16px;
+            y: 0;
+            width: parent.width - 32px;
+            height: parent.height;
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: root.title-text;
+                color: ThemeTokens.text-secondary;
+                font-size: 13px;
+                font-weight: 650;
+                font-family: ThemeTokens.font-family;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                IconButton {
+                    SearchGlyph { x: 8px; y: 8px; }
+                    clicked => { root.search-requested(); }
+                }
+                IconButton {
+                    accent: true;
+                    PlusGlyph { x: 8px; y: 8px; }
+                    clicked => { root.pick-requested(); }
+                }
+            }
+        }
+
+        if root.search-mode : HorizontalLayout {
+            x: 10px;
+            y: 0;
+            width: parent.width - 20px;
+            height: parent.height;
+            spacing: 6px;
+            alignment: start;
+            IconButton {
+                Text {
+                    text: "←";
+                    width: 30px;
+                    height: 30px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    color: ThemeTokens.text-muted;
+                    font-size: 15px;
+                    font-family: ThemeTokens.font-family;
+                }
+                clicked => { root.back-requested(); }
+            }
+            search-input := TextInput {
+                single-line: true;
+                text <=> root.query;
+                color: ThemeTokens.text-primary;
+                font-size: 16px;
+                font-family: ThemeTokens.font-family;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                edited => { root.query = self.text; root.query-changed(self.text); }
+                init => { self.focus(); }
+            }
+            Text {
+                text: LauncherStrings.shortcut;
+                color: ThemeTokens.text-muted;
+                font-size: 12px;
+                font-family: ThemeTokens.font-family;
+                vertical-alignment: center;
+                width: 76px;
+                horizontal-alignment: right;
+            }
+        }
+    }
+
+    // 搜索占位提示（TextInput 无原生 placeholder）
+    if root.search-mode && root.query == "" : Text {
+        x: 56px;
+        y: 0;
+        height: 52px;
+        width: parent.width - 150px;
+        text: LauncherStrings.placeholder;
+        color: ThemeTokens.text-muted;
+        font-size: 16px;
+        font-family: ThemeTokens.font-family;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: no-wrap;
+    }
+
+    // ── 程序图标板 ──────────────────────────────────────────────────────────
+    Rectangle {
+        x: 0;
+        y: 52px;
+        width: parent.width;
+        height: Math.max(0px, parent.height - 86px);
+        background: transparent;
+        clip: true;
+        visible: !root.search-mode;
+
+        if root.tiles.length == 0 : Rectangle {
+            x: 14px;
+            y: 14px;
+            width: parent.width - 28px;
+            height: Math.max(0px, parent.height - 24px);
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: empty-ta.has-hover ? ThemeTokens.accent-border : ThemeTokens.border-subtle;
+            background: empty-ta.has-hover ? ThemeTokens.ghost-hover : transparent;
+
+            empty-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.pick-requested(); }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 16px;
+                    background: ThemeTokens.ghost-hover;
+                    PlusGlyph { x: 21px; y: 21px; }
+                }
+                Text {
+                    text: LauncherStrings.empty-board;
+                    color: ThemeTokens.text-primary;
+                    font-size: 14px;
+                    font-weight: 600;
+                    font-family: ThemeTokens.font-family;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: LauncherStrings.drop-hint;
+                    color: ThemeTokens.text-muted;
+                    font-size: 12px;
+                    font-family: ThemeTokens.font-family;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        for t in root.tiles : Rectangle {
+            x: t.x;
+            y: t.y;
+            width: t.w;
+            height: t.h;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: (root.drag-active && t.col == root.hover-col && t.row == root.hover-row)
+                ? ThemeTokens.accent-border
+                : (tile-ta.has-hover ? ThemeTokens.border-subtle : transparent);
+            background: (root.drag-active && t.col == root.hover-col && t.row == root.hover-row)
+                ? ThemeTokens.accent-soft-bg
+                : (tile-ta.has-hover ? ThemeTokens.ghost-hover : transparent);
+            opacity: root.drag-path == t.path ? 0.35 : 1.0;
+
+            tile-ta := TouchArea {
+                mouse-cursor: pointer;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) {
+                        root.drag-start(t.path, self.mouse-x + t.x, self.mouse-y + t.y);
+                    } else if (e.kind == PointerEventKind.up) {
+                        root.drag-end(self.mouse-x + t.x, self.mouse-y + t.y);
+                    }
+                }
+                moved => {
+                    root.drag-move(self.mouse-x + t.x, self.mouse-y + t.y);
+                }
+            }
+
+            if t.has-icon : Image {
+                x: (parent.width - 32px) / 2;
+                y: 12px;
+                width: 32px;
+                height: 32px;
+                source: t.icon;
+                image-fit: contain;
+            }
+
+            if !t.has-icon : Rectangle {
+                x: (parent.width - 32px) / 2;
+                y: 12px;
+                width: 32px;
+                height: 32px;
+                border-radius: 8px;
+                background: ThemeTokens.ghost-hover;
+                Text {
+                    text: t.letter;
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    color: ThemeTokens.text-secondary;
+                    font-size: 14px;
+                    font-weight: 600;
+                    font-family: ThemeTokens.font-family;
+                }
+            }
+
+            Text {
+                x: 4px;
+                y: parent.height - 26px;
+                width: parent.width - 8px;
+                height: 18px;
+                text: t.name;
+                color: ThemeTokens.text-primary;
+                font-size: 12px;
+                font-weight: 500;
+                font-family: ThemeTokens.font-family;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                wrap: no-wrap;
+            }
+
+            // 悬停删除：右上角圆形 ×，不触发启动
+            if tile-ta.has-hover : Rectangle {
+                x: parent.width - 20px;
+                y: 2px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: ThemeTokens.bg-elevated;
+                remove-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.remove-tile(t.path); }
+                }
+                Text {
+                    text: "×";
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    color: remove-ta.has-hover ? ThemeTokens.danger : ThemeTokens.text-muted;
+                    font-size: 12px;
+                    font-family: ThemeTokens.font-family;
+                }
+            }
+        }
+
+        if LauncherStrings.notice != "" : Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - 44px;
+            width: Math.min(notice-text.preferred-width + 28px, parent.width - 40px);
+            height: 30px;
+            border-radius: 15px;
+            border-width: 1px;
+            border-color: ThemeTokens.border-subtle;
+            background: ThemeTokens.bg-elevated;
+
+            notice-text := Text {
+                text: LauncherStrings.notice;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: ThemeTokens.text-primary;
+                font-size: 12px;
+                font-family: ThemeTokens.font-family;
+                overflow: elide;
+            }
+        }
+    }
+
+    // ── 搜索结果 ────────────────────────────────────────────────────────────
+    if root.search-mode : Rectangle {
+        x: 0;
+        y: 52px;
+        width: parent.width;
+        height: Math.max(0px, parent.height - 52px);
+        background: transparent;
+        clip: true;
+
+        if root.results.length == 0 : Text {
+            x: 16px;
+            y: 24px;
+            width: parent.width - 32px;
+            text: LauncherStrings.empty;
+            color: ThemeTokens.text-muted;
+            font-size: 13px;
+            font-family: ThemeTokens.font-family;
+            horizontal-alignment: center;
+        }
+
+        VerticalLayout {
+            x: 8px;
+            y: 6px;
+            width: parent.width - 16px;
+            spacing: 0px;
+
+            for r[i] in root.results : Rectangle {
+                height: 40px;
+                border-radius: 8px;
+                background: i == root.selected
+                    ? ThemeTokens.accent-soft-bg
+                    : (item-ta.has-hover ? ThemeTokens.ghost-hover : transparent);
+
+                item-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    changed has-hover => { if (item-ta.has-hover) { root.select-at(i); } }
+                    clicked => { root.activate-at(i); }
+                }
+
+                HorizontalLayout {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: r.kind == "command" ? #0ea5e9
+                            : (r.kind == "calc" ? #22c55e
+                            : ((r.kind == "web" || r.kind == "url") ? #8b5cf6 : ThemeTokens.text-muted));
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: r.title;
+                            color: ThemeTokens.text-primary;
+                            font-size: 13px;
+                            font-weight: 600;
+                            font-family: ThemeTokens.font-family;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                        Text {
+                            text: r.subtitle;
+                            color: ThemeTokens.text-muted;
+                            font-size: 12px;
+                            font-family: ThemeTokens.font-family;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                    }
+
+                    if i == root.selected : Text {
+                        text: "↵";
+                        color: ThemeTokens.text-muted;
+                        font-size: 13px;
+                        font-family: ThemeTokens.font-family;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        width: 20px;
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 底部提示 ────────────────────────────────────────────────────────────
+    Rectangle {
+        x: 0;
+        y: parent.height - 34px;
+        width: parent.width;
+        height: 34px;
+        background: transparent;
+        border-width: 1px;
+        border-color: ThemeTokens.border-subtle;
+
+        HorizontalLayout {
+            x: 16px;
+            width: parent.width - 32px;
+            height: parent.height;
+            spacing: 16px;
+            alignment: start;
+
+            Text {
+                text: root.search-mode ? LauncherStrings.hint-navigate : LauncherStrings.reorder-hint;
+                color: ThemeTokens.text-muted;
+                font-size: 12px;
+                font-family: ThemeTokens.font-family;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: root.search-mode ? LauncherStrings.hint-run : LauncherStrings.drop-hint;
+                color: ThemeTokens.text-muted;
+                font-size: 12px;
+                font-family: ThemeTokens.font-family;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: LauncherStrings.hint-close;
+                color: ThemeTokens.text-muted;
+                font-size: 12px;
+                font-family: ThemeTokens.font-family;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+        }
+    }
+
+    Timer {
+        interval: 2600ms;
+        running: LauncherStrings.notice != "";
+        triggered => { LauncherStrings.notice = ""; }
+    }
+
+    changed search-mode => {
+        if (!self.search-mode) {
+            key-scope.focus();
+        }
+    }
+}

@@ -7,6 +7,7 @@
 #include "search/InstalledAppIndex.h"
 #include "search/SystemCommandCatalog.h"
 #include "ui/LauncherWindow.h"
+#include "ui/SlintLauncherWindow.h"
 
 #include <windows.h>
 #include <commdlg.h>
@@ -40,6 +41,7 @@ bool isCommandUri(const std::string& value) {
 
 void hideLauncherAsync() {
     tools3000::core::MainThreadDispatcher::instance().post([]() {
+        tools3000::ui::SlintLauncherWindow::instance().hide();
         tools3000::ui::LauncherWindow::instance().hide();
     });
 }
@@ -267,6 +269,10 @@ void registerLauncherIpc() {
         }
         // 文件对话框会让启动器失焦收起，选完后重新前置，继续添加
         tools3000::core::MainThreadDispatcher::instance().post([]() {
+            if (tools3000::ui::SlintLauncherWindow::instance().isVisible()) {
+                tools3000::ui::SlintLauncherWindow::instance().focus();
+                return;
+            }
             if (!tools3000::ui::LauncherWindow::instance().isVisible()) {
                 tools3000::ui::LauncherWindow::instance().show(GetModuleHandleW(nullptr));
             }
