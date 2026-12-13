@@ -1385,5 +1385,12 @@
   "Untitled task": "Untitled task",
   "Task Reminder": "Task Reminder",
   "Notes & To-dos": "Notes & To-dos",
-  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6"
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Downloading": "Wird heruntergeladen",
+  "HD OCR (~30MB)": "HD-OCR (~30 MB)",
+  "Started Offline HD OCR download": "Download für Offline-HD-OCR gestartet",
+  "Offline HD OCR ready & re-recognized": "Offline-HD-OCR bereit und neu erkannt",
+  "Re-recognizing...": "Wird neu erkannt...",
+  "Download Failed · Retry": "Download fehlgeschlagen · Erneut versuchen",
+  "Enable Offline HD OCR (~30MB)": "Offline-HD-OCR aktivieren (~30 MB)"
 }

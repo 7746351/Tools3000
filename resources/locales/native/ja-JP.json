@@ -1385,5 +1385,12 @@
   "Untitled task": "Untitled task",
   "Task Reminder": "Task Reminder",
   "Notes & To-dos": "Notes & To-dos",
-  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6"
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Downloading": "ダウンロード中",
+  "HD OCR (~30MB)": "高精度 OCR (~30MB)",
+  "Started Offline HD OCR download": "高精度オフライン OCR のダウンロードを開始しました",
+  "Offline HD OCR ready & re-recognized": "高精度オフライン OCR が準備完了し、再認識しました",
+  "Re-recognizing...": "再認識中...",
+  "Download Failed · Retry": "ダウンロード失敗 · 再試行",
+  "Enable Offline HD OCR (~30MB)": "高精度オフライン OCR を有効化 (~30MB)"
 }

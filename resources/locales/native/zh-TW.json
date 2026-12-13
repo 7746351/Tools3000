@@ -1385,5 +1385,12 @@
   "Untitled task": "未命名待辦",
   "Task Reminder": "待辦提醒",
   "Notes & To-dos": "隨記與待辦",
-  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6"
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Downloading": "下載中",
+  "HD OCR (~30MB)": "高精度 OCR (~30MB)",
+  "Started Offline HD OCR download": "已啟動高精度離線 OCR 下載",
+  "Offline HD OCR ready & re-recognized": "高精度離線引擎已就緒並已重新辨識",
+  "Re-recognizing...": "高精度重辨識中...",
+  "Download Failed · Retry": "下載失敗 · 重試",
+  "Enable Offline HD OCR (~30MB)": "啟用高精度離線 OCR (~30MB)"
 }

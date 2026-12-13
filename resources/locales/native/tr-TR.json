@@ -1385,5 +1385,12 @@
   "Untitled task": "Untitled task",
   "Task Reminder": "Task Reminder",
   "Notes & To-dos": "Notes & To-dos",
-  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6"
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Downloading": "İndiriliyor",
+  "HD OCR (~30MB)": "HD OCR (~30 MB)",
+  "Started Offline HD OCR download": "Çevrimdışı HD OCR indirmesi başlatıldı",
+  "Offline HD OCR ready & re-recognized": "Çevrimdışı HD OCR hazır ve yeniden tanındı",
+  "Re-recognizing...": "Yeniden tanınıyor...",
+  "Download Failed · Retry": "İndirme Başarısız · Yeniden Dene",
+  "Enable Offline HD OCR (~30MB)": "Çevrimdışı HD OCR Etkinleştir (~30 MB)"
 }

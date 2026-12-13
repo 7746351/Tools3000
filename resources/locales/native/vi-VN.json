@@ -1385,5 +1385,12 @@
   "Untitled task": "Untitled task",
   "Task Reminder": "Task Reminder",
   "Notes & To-dos": "Notes & To-dos",
-  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6"
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Downloading": "Đang tải xuống",
+  "HD OCR (~30MB)": "OCR HD (~30MB)",
+  "Started Offline HD OCR download": "Đã bắt đầu tải xuống OCR HD ngoại tuyến",
+  "Offline HD OCR ready & re-recognized": "OCR HD ngoại tuyến đã sẵn sàng và nhận dạng lại",
+  "Re-recognizing...": "Đang nhận dạng lại...",
+  "Download Failed · Retry": "Tải thất bại · Thử lại",
+  "Enable Offline HD OCR (~30MB)": "Bật OCR HD ngoại tuyến (~30MB)"
 }

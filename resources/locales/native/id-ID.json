@@ -1385,5 +1385,12 @@
   "Untitled task": "Untitled task",
   "Task Reminder": "Task Reminder",
   "Notes & To-dos": "Notes & To-dos",
-  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6"
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Downloading": "Mengunduh",
+  "HD OCR (~30MB)": "OCR HD (~30MB)",
+  "Started Offline HD OCR download": "Unduhan OCR HD luring dimulai",
+  "Offline HD OCR ready & re-recognized": "OCR HD luring siap dan dikenali ulang",
+  "Re-recognizing...": "Mengenali ulang...",
+  "Download Failed · Retry": "Unduhan Gagal · Coba Lagi",
+  "Enable Offline HD OCR (~30MB)": "Aktifkan OCR HD Luring (~30MB)"
 }

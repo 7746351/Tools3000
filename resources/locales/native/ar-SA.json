@@ -1385,5 +1385,12 @@
   "Untitled task": "Untitled task",
   "Task Reminder": "Task Reminder",
   "Notes & To-dos": "Notes & To-dos",
-  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6"
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Downloading": "جارٍ التنزيل",
+  "HD OCR (~30MB)": "التعرف الدقيق على النص (~30MB)",
+  "Started Offline HD OCR download": "بدأ تنزيل محرك التعرف الدقيق دون اتصال",
+  "Offline HD OCR ready & re-recognized": "المحرك الدقيق دون اتصال جاهز وتمت إعادة التعرف",
+  "Re-recognizing...": "جارٍ إعادة التعرف...",
+  "Download Failed · Retry": "فشل التنزيل · إعادة المحاولة",
+  "Enable Offline HD OCR (~30MB)": "تفعيل التعرف الدقيق دون اتصال (~30MB)"
 }
