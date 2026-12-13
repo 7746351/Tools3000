@@ -64,10 +64,14 @@ namespace tools3000::ui {
 namespace {
 
 bool isSettingsDarkTheme() {
-    const std::string theme = tools3000::core::ConfigManager::instance().get<std::string>("/general/theme", "dark");
+    const std::string theme = tools3000::core::ConfigManager::instance().get<std::string>("/general/theme", "system");
     if (theme == "light") return false;
     if (theme == "dark") return true;
     return tools3000::core::WinUtils::isSystemDarkMode();
+}
+
+COLORREF settingsWindowBackdropColor() {
+    return isSettingsDarkTheme() ? RGB(32, 32, 36) : RGB(247, 247, 249);
 }
 
 LRESULT CALLBACK WebViewResizeSubclassProc(
@@ -588,7 +592,7 @@ void SettingsWindow::onWebView2Ready() {
     // ── 调整控件尺寸以填满窗口并确保可见 ─────────────────────────────────
     ComPtr<ICoreWebView2Controller2> controller2;
     if (SUCCEEDED(m_controller.As(&controller2))) {
-        const COLORREF bg = isSettingsDarkTheme() ? RGB(15, 23, 42) : RGB(248, 250, 252);
+        const COLORREF bg = settingsWindowBackdropColor();
         COREWEBVIEW2_COLOR solidBg = {255, GetRValue(bg), GetGValue(bg), GetBValue(bg)};
         controller2->put_DefaultBackgroundColor(solidBg);
     }
@@ -1302,7 +1306,7 @@ LRESULT CALLBACK SettingsWindow::windowProc(HWND hwnd, UINT msg, WPARAM wParam, 
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
             // 按当前深浅色主题自适应填充背景底色，彻底消除浅色模式拖拽拉伸闪黑
-            const COLORREF bgColor = isSettingsDarkTheme() ? RGB(15, 23, 42) : RGB(248, 250, 252);
+            const COLORREF bgColor = settingsWindowBackdropColor();
             HBRUSH hBrush = CreateSolidBrush(bgColor);
             if (hBrush) {
                 FillRect(hdc, &ps.rcPaint, hBrush);

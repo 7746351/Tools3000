@@ -135,7 +135,7 @@ OverlayPalette resolveOverlayPalette() {
     const bool isDark = (themePref == "light")
         ? false
         : (themePref == "dark" ? true : tools3000::core::WinUtils::isSystemDarkMode());
-    const std::string accentStr = cfg.get<std::string>("/general/accentColor", "blue");
+    const std::string accentStr = cfg.get<std::string>("/general/accentColor", "violet");
     const auto rgb = (!accentStr.empty() && accentStr.front() == '#')
         ? tools3000::core::parseHexColor(accentStr)
         : tools3000::core::getAccentColorRGB(accentStr == "emerald" ? "mint" : accentStr);

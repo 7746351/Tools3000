@@ -24,11 +24,11 @@
 
 /* ── CSS 变量 (暗色主题 = 默认 · 曜石工坊 Obsidian Atelier) ──────────────── */
 :root {
-  /* 主色调: 温润紫罗兰 (动态强调色会覆写) */
+  /* 主色调: 保留现有紫罗兰，仅收敛光晕强度 (动态强调色会覆写) */
   --primary: #8b5cf6;
   --primary-hover: #a78bfa;
-  --primary-dim: rgba(139, 92, 246, 0.14);
-  --primary-glow: rgba(139, 92, 246, 0.28);
+  --primary-dim: rgba(167, 139, 250, 0.13);
+  --primary-glow: rgba(139, 92, 246, 0.20);
 
   /* 语义色 */
   --success: #34d399;
@@ -36,52 +36,52 @@
   --danger: #f87171;
   --info: #60a5fa;
 
-  /* 建筑级中性炭黑三层表面 (Linear / Raycast 级沉静温润对比) */
-  --bg-base: #111216;
-  --bg-surface: #0b0c0f;
-  --bg-elevated: #1c1e26;
-  --bg-overlay: rgba(5, 6, 9, 0.72);
+  /* Fluent 风格中性深灰表面：侧栏 / 工作画布 / 卡片 / 浮层 */
+  --bg-base: #202024;
+  --bg-surface: #19191d;
+  --bg-elevated: #2b2b31;
+  --bg-overlay: rgba(0, 0, 0, 0.68);
 
   /* 卡片层级 */
-  --card-bg: #17191f;
-  --card-border: rgba(255, 255, 255, 0.072);
-  --card-hover: #1e212a;
+  --card-bg: #28282e;
+  --card-border: rgba(255, 255, 255, 0.078);
+  --card-hover: #303037;
 
-  /* 物理触感沉降槽与微立体滑块令牌 */
-  --well-bg: rgba(0, 0, 0, 0.34);
-  --well-border: rgba(255, 255, 255, 0.068);
-  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42);
-  --thumb-bg: #232631;
-  --thumb-border: rgba(255, 255, 255, 0.11);
-  --thumb-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --ghost-hover-bg: rgba(255, 255, 255, 0.048);
-  --hairline: rgba(255, 255, 255, 0.062);
+  /* 沉降控件与滑块令牌 */
+  --well-bg: rgba(0, 0, 0, 0.24);
+  --well-border: rgba(255, 255, 255, 0.075);
+  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
+  --thumb-bg: #2f2f36;
+  --thumb-border: rgba(255, 255, 255, 0.10);
+  --thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --ghost-hover-bg: rgba(255, 255, 255, 0.055);
+  --hairline: rgba(255, 255, 255, 0.060);
 
-  /* 温润精工氛围与单色微刻图标令牌 (Warm Precision) */
-  --surface-sheen: radial-gradient(640px 210px at 14% -40px, color-mix(in srgb, var(--primary) 11%, transparent) 0%, transparent 72%);
-  --icon-tile-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.025) 100%);
-  --icon-tile-border: rgba(255, 255, 255, 0.095);
-  --icon-tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.35);
-  --nav-active-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.045) 100%);
-  --nav-active-border: rgba(255, 255, 255, 0.095);
-  --nav-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  /* 克制的 Mica 层次氛围与图标容器 */
+  --surface-sheen: radial-gradient(760px 280px at 12% -70px, color-mix(in srgb, var(--primary) 6%, transparent) 0%, transparent 72%);
+  --icon-tile-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.050) 0%, rgba(255, 255, 255, 0.028) 100%);
+  --icon-tile-border: rgba(255, 255, 255, 0.080);
+  --icon-tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.040), 0 1px 2px rgba(0, 0, 0, 0.18);
+  --nav-active-bg: color-mix(in srgb, var(--primary) 13%, rgba(255, 255, 255, 0.035));
+  --nav-active-border: color-mix(in srgb, var(--primary) 20%, rgba(255, 255, 255, 0.060));
+  --nav-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   --content-max-width-reading: 960px;
   --content-max-width-workspace: 1280px;
   --content-max-width: var(--content-max-width-reading);
 
-  /* 文本 (高清晰度克制中性阶梯) */
-  --text-primary: #f4f4f6;
-  --text-secondary: #a8acb8;
-  --text-muted: #787d8c;
-  --text-disabled: #4e5361;
+  /* 文本：Fluent 常用三级灰度，弱化蓝紫偏移 */
+  --text-primary: #f5f5f7;
+  --text-secondary: #c4c4cc;
+  --text-muted: #96969f;
+  --text-disabled: #686872;
 
   /* 输入框 */
-  --input-bg: rgba(0, 0, 0, 0.26);
-  --input-border: rgba(255, 255, 255, 0.095);
+  --input-bg: rgba(255, 255, 255, 0.045);
+  --input-border: rgba(255, 255, 255, 0.090);
   --input-focus: var(--primary);
 
   /* 滚动条 */
-  --scrollbar-thumb: rgba(255, 255, 255, 0.13);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
   --scrollbar-hover: rgba(255, 255, 255, 0.24);
 
   /* 间距 */
@@ -91,16 +91,17 @@
   --spacing-lg: 24px;
   --spacing-xl: 32px;
 
-  /* 圆角 */
-  --radius-sm: 8px;
-  --radius-md: 11px;
-  --radius-lg: 14px;
+  /* 圆角：WinUI 控件以 4/6/8px 为主，卡片与弹层略大 */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
   --radius-full: 9999px;
 
-  /* 阴影 (多层空气深度) */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.02);
-  --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.46), 0 2px 6px rgba(0, 0, 0, 0.26);
-  --shadow-lg: 0 24px 56px -12px rgba(0, 0, 0, 0.65), 0 8px 20px rgba(0, 0, 0, 0.35);
+  /* 阴影：主要用于浮层，普通卡片依靠描边与层级区分 */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.14);
+  --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.36), 0 2px 6px rgba(0, 0, 0, 0.20);
+  --shadow-lg: 0 24px 56px -12px rgba(0, 0, 0, 0.56), 0 8px 20px rgba(0, 0, 0, 0.28);
 
   /* 动画 & 物理弹簧曲线 */
   --transition-fast: 150ms cubic-bezier(0.215, 0.61, 0.355, 1);
@@ -109,8 +110,8 @@
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* 物理高光边 (Specular Inset Line) */
-  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  /* 顶部仅保留极轻高光，避免塑料浮雕感 */
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.032);
 
   /* 侧边栏 */
   --sidebar-width: 224px;
@@ -245,51 +246,51 @@
   --danger: #dc2626;
   --info: #1d4ed8;
 
-  /* 建筑级温润暖灰三层深度: 侧栏外壳 (#f3f3f5) -> 净白画布 (#fafafa) -> 雕塑白瓷卡片 (#ffffff) */
-  --bg-base: #fafafa;
-  --bg-surface: #f2f3f5;
-  --bg-elevated: #ffffff;
-  --bg-overlay: rgba(24, 24, 27, 0.36);
+  /* Mica 浅灰外壳 -> 柔白画布 -> 白色卡片 */
+  --bg-base: #f7f7f9;
+  --bg-surface: #eeeef2;
+  --bg-elevated: #fdfdfd;
+  --bg-overlay: rgba(17, 17, 20, 0.32);
 
   --card-bg: #ffffff;
-  --card-border: rgba(24, 24, 27, 0.075);
-  --card-hover: #fbfbfc;
+  --card-border: rgba(24, 24, 32, 0.075);
+  --card-hover: #f8f8fa;
 
-  /* 物理触感沉降槽与白瓷微立体滑块令牌 */
-  --well-bg: rgba(24, 24, 27, 0.044);
-  --well-border: rgba(24, 24, 27, 0.068);
-  --well-shadow: inset 0 1px 1.5px rgba(24, 24, 27, 0.055);
-  --thumb-bg: #ffffff;
-  --thumb-border: rgba(24, 24, 27, 0.085);
-  --thumb-shadow: 0 1px 3px rgba(24, 24, 27, 0.08), 0 1px 1px rgba(24, 24, 27, 0.04);
-  --ghost-hover-bg: rgba(24, 24, 27, 0.042);
-  --hairline: rgba(24, 24, 27, 0.062);
+  /* 沉降控件与滑块令牌 */
+  --well-bg: rgba(24, 24, 32, 0.038);
+  --well-border: rgba(24, 24, 32, 0.075);
+  --well-shadow: inset 0 1px 1px rgba(24, 24, 32, 0.035);
+  --thumb-bg: #fbfbfc;
+  --thumb-border: rgba(24, 24, 32, 0.090);
+  --thumb-shadow: 0 1px 2px rgba(24, 24, 32, 0.10), 0 0 1px rgba(24, 24, 32, 0.08);
+  --ghost-hover-bg: rgba(24, 24, 32, 0.045);
+  --hairline: rgba(24, 24, 32, 0.060);
 
-  /* 温润精工氛围与单色微刻图标令牌 */
-  --surface-sheen: radial-gradient(640px 210px at 14% -40px, color-mix(in srgb, var(--primary) 6.5%, transparent) 0%, transparent 72%);
-  --icon-tile-bg: linear-gradient(180deg, #ffffff 0%, #f6f6f8 100%);
-  --icon-tile-border: rgba(24, 24, 27, 0.09);
-  --icon-tile-shadow: 0 1px 2px rgba(24, 24, 27, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --nav-active-bg: #ffffff;
-  --nav-active-border: rgba(24, 24, 27, 0.08);
-  --nav-active-shadow: 0 1px 3px rgba(24, 24, 27, 0.06), 0 0.5px 1px rgba(24, 24, 27, 0.04);
+  /* 克制的紫色环境光与图标容器 */
+  --surface-sheen: radial-gradient(760px 280px at 12% -70px, color-mix(in srgb, var(--primary) 4.5%, transparent) 0%, transparent 72%);
+  --icon-tile-bg: linear-gradient(180deg, #ffffff 0%, #f5f5f7 100%);
+  --icon-tile-border: rgba(24, 24, 32, 0.080);
+  --icon-tile-shadow: 0 1px 1px rgba(24, 24, 32, 0.035), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --nav-active-bg: color-mix(in srgb, var(--primary) 8%, #ffffff);
+  --nav-active-border: color-mix(in srgb, var(--primary) 15%, rgba(24, 24, 32, 0.060));
+  --nav-active-shadow: 0 1px 2px rgba(24, 24, 32, 0.045);
 
-  /* 暖墨黑中性文本阶梯 */
-  --text-primary: #18181b;
-  --text-secondary: #52525b;
-  --text-muted: #71717a;
-  --text-disabled: #a1a1aa;
+  /* 中性墨色文本阶梯 */
+  --text-primary: #1b1b1f;
+  --text-secondary: #4f4f58;
+  --text-muted: #74747e;
+  --text-disabled: #a3a3ac;
 
-  --input-bg: #ffffff;
-  --input-border: rgba(24, 24, 27, 0.12);
+  --input-bg: rgba(255, 255, 255, 0.72);
+  --input-border: rgba(24, 24, 32, 0.115);
 
-  --scrollbar-thumb: rgba(24, 24, 27, 0.14);
-  --scrollbar-hover: rgba(24, 24, 27, 0.25);
+  --scrollbar-thumb: rgba(24, 24, 32, 0.16);
+  --scrollbar-hover: rgba(24, 24, 32, 0.26);
 
-  --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.035), 0 2px 8px -4px rgba(24, 24, 27, 0.04);
-  --shadow-md: 0 8px 24px -6px rgba(24, 24, 27, 0.08), 0 2px 6px -1px rgba(24, 24, 27, 0.04);
-  --shadow-lg: 0 20px 48px -12px rgba(24, 24, 27, 0.15), 0 4px 16px rgba(24, 24, 27, 0.06);
-  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-sm: 0 1px 2px rgba(24, 24, 32, 0.035);
+  --shadow-md: 0 8px 24px -6px rgba(24, 24, 32, 0.10), 0 2px 6px -1px rgba(24, 24, 32, 0.045);
+  --shadow-lg: 0 20px 48px -12px rgba(24, 24, 32, 0.18), 0 4px 16px rgba(24, 24, 32, 0.07);
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 
   /* 兼容与层级别名 (Foundational Token Aliases) */
   --bg-primary: var(--bg-base);
@@ -331,15 +332,15 @@
 [data-accent="violet"] {
   --primary: #8b5cf6;
   --primary-hover: #a78bfa;
-  --primary-dim: rgba(139, 92, 246, 0.15);
-  --primary-glow: rgba(139, 92, 246, 0.30);
+  --primary-dim: rgba(167, 139, 250, 0.13);
+  --primary-glow: rgba(139, 92, 246, 0.20);
 }
 [data-theme="light"][data-accent="violet"],
 [data-theme="light"] [data-accent="violet"] {
   --primary: #7c3aed;
   --primary-hover: #6d28d9;
-  --primary-dim: rgba(124, 58, 237, 0.10);
-  --primary-glow: rgba(124, 58, 237, 0.22);
+  --primary-dim: rgba(124, 58, 237, 0.09);
+  --primary-glow: rgba(124, 58, 237, 0.16);
 }
 
 [data-accent="cyan"] {
@@ -441,8 +442,8 @@ body {
   /* ClearType 硬件加速次像素渲染优化 */
   background-color: var(--bg-base);
   background-image:
-    radial-gradient(ellipse 68% 45% at 15% -5%, color-mix(in srgb, var(--primary) 4.5%, transparent) 0%, transparent 70%),
-    radial-gradient(ellipse 55% 40% at 95% 0%, color-mix(in srgb, var(--primary-hover) 3%, transparent) 0%, transparent 65%);
+    radial-gradient(ellipse 68% 45% at 15% -5%, color-mix(in srgb, var(--primary) 3.2%, transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 55% 40% at 95% 0%, color-mix(in srgb, var(--primary-hover) 1.8%, transparent) 0%, transparent 65%);
   color: var(--text-primary);
   line-height: 1.5;
   overflow: hidden;

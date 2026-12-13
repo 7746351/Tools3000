@@ -991,7 +991,7 @@ nlohmann::json WindowKitController::buildResponseJsonLocked() const {
 nlohmann::json WindowKitController::buildRustRuntimePayloadLocked(const std::string& traceId) const {
     auto& cfg = ConfigManager::instance();
     const std::string theme = cfg.get<std::string>("/general/theme", "system");
-    const std::string accentColor = resolveAccentHex(cfg.get<std::string>("/general/accentColor", "blue"));
+    const std::string accentColor = resolveAccentHex(cfg.get<std::string>("/general/accentColor", "violet"));
     const std::string logLevel = cfg.get<std::string>("/general/logLevel", Logger::kDefaultLogLevel);
 
     const auto& s = m_settings;

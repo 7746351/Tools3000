@@ -235,9 +235,9 @@ export const KeycastPage: FC = () => {
   const [loading, setLoading] = useState(true);
   const [accent, setAccent] = useState<string>(() => {
     try {
-      return localStorage.getItem('tools3000:accent-color') || 'blue';
+      return localStorage.getItem('tools3000:accent-color') || 'violet';
     } catch {
-      return 'blue';
+      return 'violet';
     }
   });
 

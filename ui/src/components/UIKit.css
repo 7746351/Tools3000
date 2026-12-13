@@ -7,10 +7,10 @@
   position: relative;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
-  border-radius: 12px;
+  border-radius: 8px;
   overflow: visible;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-  box-shadow: var(--shadow-sm), var(--card-highlight);
+  box-shadow: var(--card-highlight);
 }
 
 .uikit-card:focus-within,
@@ -19,7 +19,7 @@
 }
 
 .uikit-card:hover {
-  border-color: color-mix(in srgb, var(--text-muted) 18%, var(--card-border));
+  border-color: color-mix(in srgb, var(--text-muted) 14%, var(--card-border));
 }
 
 .uikit-card__header {
@@ -175,15 +175,10 @@
   box-shadow: inset 0 1.5px 3px rgba(0, 0, 0, 0.48), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-/* 激活态（克制温润立体色轨，杜绝廉价霓虹外发晕） */
+/* 激活态：纯色填充与细描边，减少塑料渐变和外发光 */
 .uikit-toggle__switch input:checked + .uikit-toggle__slider {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, #ffffff 8%, var(--primary)) 0%,
-    var(--primary) 100%
-  );
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.28),
-              inset 0 -1px 1.5px rgba(0, 0, 0, 0.14);
+  background: var(--primary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #000000 8%, transparent);
 }
 
 /* 激活态（语义翡翠绿） */
@@ -565,7 +560,7 @@
   gap: 10px;
   width: 100%;
   padding: 6.5px 11px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--input-border);
   background: var(--input-bg);
   color: var(--text-primary);
@@ -630,7 +625,7 @@
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid var(--card-border);
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
@@ -765,7 +760,7 @@
   justify-content: center;
   gap: 6px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-family: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -784,18 +779,14 @@
 .uikit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .uikit-btn--primary {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, #ffffff 10%, var(--primary)) 0%,
-    var(--primary) 100%
-  );
-  border-color: color-mix(in srgb, #000000 12%, var(--primary));
+  background: var(--primary);
+  border-color: color-mix(in srgb, #000000 8%, var(--primary));
   color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(0, 0, 0, 0.16);
+  box-shadow: none;
 }
 .uikit-btn--primary:not(:disabled):hover {
-  filter: brightness(1.05);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 14px -2px var(--primary-glow);
+  filter: brightness(1.08);
+  box-shadow: none;
 }
 
 .uikit-btn--secondary {
@@ -835,7 +826,7 @@
 .uikit-input {
   width: 100%;
   padding: 8px 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--input-border);
   background: var(--input-bg);
   color: var(--text-primary);

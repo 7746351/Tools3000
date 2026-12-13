@@ -250,7 +250,7 @@
   gap: 10px;
   padding-block: 7px;
   padding-inline: 12px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -322,7 +322,7 @@
   background: var(--primary);
   border-radius: 999px;
   opacity: 0;
-  box-shadow: 0 0 8px var(--primary-glow);
+  box-shadow: none;
   transition: height 0.26s var(--ease-spring), opacity 0.16s ease;
 }
 

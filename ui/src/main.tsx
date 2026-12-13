@@ -71,7 +71,7 @@ try {
   document.documentElement.setAttribute('data-theme', resolvedTheme);
   document.documentElement.style.colorScheme = resolvedTheme;
 
-  const initialAccent = localStorage.getItem('tools3000:accent-color') || 'blue';
+  const initialAccent = localStorage.getItem('tools3000:accent-color') || 'violet';
   document.documentElement.setAttribute('data-accent', initialAccent);
 } catch (e) {
   void e;

@@ -386,7 +386,7 @@ bool KeycastOverlay::autoBypassFullscreen() const {
 
 D2D1_COLOR_F KeycastOverlay::parseColor(const std::string& hex, float alpha) const {
     if (hex == "auto" || hex.empty()) {
-        std::string accent = tools3000::core::ConfigManager::instance().get<std::string>("/general/accentColor", "blue");
+        std::string accent = tools3000::core::ConfigManager::instance().get<std::string>("/general/accentColor", "violet");
         tools3000::core::AccentColorRGB rgb = tools3000::core::getAccentColorRGB(accent);
         return D2D1::ColorF(rgb.r, rgb.g, rgb.b, alpha);
     }
@@ -613,7 +613,7 @@ bool KeycastOverlay::createResourcesLocked(const KeycastSettings& settings) {
         discardResourcesLocked();
         return false;
     }
-    m_lastAccentColor = tools3000::core::ConfigManager::instance().get<std::string>("/general/accentColor", "blue");
+    m_lastAccentColor = tools3000::core::ConfigManager::instance().get<std::string>("/general/accentColor", "violet");
     return true;
 }
 
@@ -1432,7 +1432,7 @@ void KeycastOverlay::render() {
     }
 
     // 动态检测全局主题色/强调色实时变更 (0ms 极速响应)
-    std::string curAccent = tools3000::core::ConfigManager::instance().get<std::string>("/general/accentColor", "blue");
+    std::string curAccent = tools3000::core::ConfigManager::instance().get<std::string>("/general/accentColor", "violet");
     if (m_lastAccentColor != curAccent) {
         m_lastAccentColor = curAccent;
         discardResourcesLocked();

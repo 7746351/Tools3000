@@ -54,7 +54,7 @@ export const TitleBar: FC<TitleBarProps> = ({
   isElevated = false,
   themePreference = 'system',
   onSelectThemePreference,
-  accent = 'blue',
+  accent = 'violet',
   onSelectAccent,
 }) => {
   const { t, i18n } = useTranslation();

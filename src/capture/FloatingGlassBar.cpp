@@ -18,7 +18,7 @@ bool FloatingGlassBar::isEffectiveDarkMode() noexcept {
 
 tools3000::core::AccentColorRGB FloatingGlassBar::effectiveAccentRGB() noexcept {
     const std::string accent = tools3000::core::ConfigManager::instance().get<std::string>(
-        "/general/accentColor", "blue");
+        "/general/accentColor", "violet");
     if (!accent.empty() && accent.front() == '#') {
         return tools3000::core::parseHexColor(accent);
     }

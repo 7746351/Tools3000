@@ -134,7 +134,7 @@ function App() {
 
   const [systemTheme, setSystemTheme] = useState<Theme>(getSystemTheme());
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => readStoredTheme('system'));
-  const [accent, setAccent] = useState<string>(() => readStoredAccent('blue'));
+  const [accent, setAccent] = useState<string>(() => readStoredAccent('violet'));
   const theme: Theme = themePreference === 'system' ? systemTheme : themePreference;
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);

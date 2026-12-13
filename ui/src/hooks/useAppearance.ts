@@ -115,10 +115,11 @@ export const readStoredTheme = (fallback: ThemePreference = 'system'): ThemePref
   return fallback;
 };
 
-export const readStoredAccent = (fallback: AccentColorId = 'blue'): AccentColorId => {
+export const readStoredAccent = (fallback: AccentColorId = 'violet'): AccentColorId => {
   try {
     const raw = localStorage.getItem('tools3000:accent-color');
     if (isAccentColor(raw)) return raw;
+    if (raw) return 'blue';
   } catch (e) {
     void e;
   }
@@ -190,7 +191,7 @@ export function applyLocalAppearance(
   const hasValidFont = isUiFontPreference(patch.fontFamily);
 
   const effectiveTheme = hasValidTheme ? (patch.theme as ThemePreference) : readStoredTheme('system');
-  const effectiveAccent = hasValidAccent ? (patch.accentColor as AccentColorId) : readStoredAccent('blue');
+  const effectiveAccent = hasValidAccent ? (patch.accentColor as AccentColorId) : readStoredAccent('violet');
   const effectiveFont = hasValidFont
     ? normalizeUiFontPreference(patch.fontFamily, 'auto')
     : readStoredUiFont('auto');
@@ -240,7 +241,7 @@ export async function persistAppearanceToBackend(patch: {
     : readStoredTheme('system');
   const accentColor = isAccentColor(patch.accentColor)
     ? patch.accentColor
-    : readStoredAccent('blue');
+    : readStoredAccent('violet');
   const payload: Record<string, unknown> = {
     theme,
     accentColor,
@@ -393,7 +394,7 @@ export function useAppearance(onSettingsHydrated?: (settings: AppearancePayload)
     };
 
     const syncFromLocalStorage = () => {
-      let storedAccent: AccentColorId = 'blue';
+      let storedAccent: AccentColorId = 'violet';
       let storedFont: UiFontPreference = 'auto';
       try {
         const storedTheme = localStorage.getItem('tools3000:theme');
@@ -404,7 +405,7 @@ export function useAppearance(onSettingsHydrated?: (settings: AppearancePayload)
         if (isAccentColor(rawAccent)) {
           storedAccent = rawAccent;
         } else {
-          storedAccent = readStoredAccent('blue');
+          storedAccent = readStoredAccent('violet');
         }
         storedFont = readStoredUiFont('auto');
         const storedLang = localStorage.getItem('tools3000:language');

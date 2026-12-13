@@ -555,7 +555,7 @@ void SlintClipboardWindow::pushAppearanceNow() {
     if (!m_runtimeInitialized || !m_api.setAppearance) return;
     const bool dark = tools3000::core::NativeThemePalette::isEffectiveDarkMode();
     const std::string accent =
-        tools3000::core::ConfigManager::instance().get<std::string>("/general/accentColor", "blue");
+        tools3000::core::ConfigManager::instance().get<std::string>("/general/accentColor", "violet");
     const std::string fontFamily =
         tools3000::core::ConfigManager::instance().get<std::string>("/general/fontFamily", "auto");
     const std::string langTag = tools3000::core::UiI18n::getEffectiveLanguageTag();

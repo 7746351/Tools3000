@@ -545,7 +545,7 @@ void broadcastAppearanceChangedEvent(bool notifyWindowKit = true) {
     }
     tools3000::core::MessageBridge::instance().pushEvent("appearance:changed", {
         {"theme", config.get<std::string>("/general/theme", "system")},
-        {"accentColor", config.get<std::string>("/general/accentColor", "blue")},
+        {"accentColor", config.get<std::string>("/general/accentColor", "violet")},
         {"trayIconTheme", config.get<std::string>("/general/trayIconTheme", "system")},
         {"language", config.get<std::string>("/general/language", "auto")},
         {"systemLanguage", tools3000::core::UiI18n::getSystemLanguageTag()},
@@ -1084,7 +1084,7 @@ void syncRuntimeSettingsFromConfig(const char* source) {
     }
 
     const std::string theme = config.get<std::string>("/general/theme", "system");
-    const std::string accentColor = config.get<std::string>("/general/accentColor", "blue");
+    const std::string accentColor = config.get<std::string>("/general/accentColor", "violet");
     const std::string trayIconTheme = config.get<std::string>("/general/trayIconTheme", "system");
     const std::string fontFamily = config.get<std::string>("/general/fontFamily", "auto");
 
@@ -3624,7 +3624,7 @@ void MessageBridge::registerBuiltinHandlers() {
             {"logLevel", config.get<std::string>("/general/logLevel", tools3000::core::Logger::kDefaultLogLevel)},
             {"logRetentionDays", config.get<uint32_t>("/general/logRetentionDays", 7)},
             {"theme", config.get<std::string>("/general/theme", "system")},
-            {"accentColor", config.get<std::string>("/general/accentColor", "blue")},
+            {"accentColor", config.get<std::string>("/general/accentColor", "violet")},
             {"trayIconTheme", config.get<std::string>("/general/trayIconTheme", "system")},
             {"trayLeftClickAction", normalizeTrayLeftClickAction(config.get<std::string>("/general/trayLeftClickAction", std::string(kDefaultTrayLeftClickAction)))},
             {"trayLeftClickFeature", normalizeTrayLeftClickFeature(config.get<std::string>("/general/trayLeftClickFeature", std::string(kDefaultTrayLeftClickFeature)))},
@@ -3800,7 +3800,7 @@ void MessageBridge::registerBuiltinHandlers() {
             WinUtils::applyNativeMenuTheme(effectiveTheme);
             EventBus::instance().publish(ThemeChangedEvent{
                 effectiveTheme,
-                config.get<std::string>("/general/accentColor", "blue"),
+                config.get<std::string>("/general/accentColor", "violet"),
                 config.get<std::string>("/general/trayIconTheme", "system")
             });
         }

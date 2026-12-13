@@ -72,7 +72,7 @@ OcrThemePalette resolveOcrThemePalette() {
         isDark = tools3000::core::WinUtils::isSystemDarkMode();
     }
 
-    const std::string accentStr = cfg.get<std::string>("/general/accentColor", "blue");
+    const std::string accentStr = cfg.get<std::string>("/general/accentColor", "violet");
     const tools3000::core::AccentColorRGB rgb =
         (!accentStr.empty() && accentStr.front() == '#')
             ? tools3000::core::parseHexColor(accentStr)

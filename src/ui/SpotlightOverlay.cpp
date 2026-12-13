@@ -53,7 +53,7 @@ uint32_t accentNameToRgb(const std::string& accent) noexcept {
     if (accent == "mint") return 0x10B981u;
     if (accent == "coral") return 0xF43F5Eu;
     if (accent == "violet") return 0x8B5CF6u;
-    return 0x3B82F6u; // 默认蓝色
+    return 0x3B82F6u; // 无效颜色值沿用蓝色回退
 }
 
 } // namespace
@@ -62,7 +62,7 @@ void SpotlightOverlay::refreshCachedAccentColor() const noexcept {
     try {
         auto& cfg = tools3000::core::ConfigManager::instance();
         const uint64_t ver = cfg.version();
-        const std::string accent = cfg.get<std::string>("/general/accentColor", "blue");
+        const std::string accent = cfg.get<std::string>("/general/accentColor", "violet");
         m_cachedAccentRgb.store(accentNameToRgb(accent), std::memory_order_release);
         m_cachedAccentConfigVersion.store(ver, std::memory_order_release);
     } catch (...) {

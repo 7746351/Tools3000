@@ -4981,7 +4981,7 @@ LRESULT CALLBACK MessageWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (configuredTheme == "system") {
             tools3000::core::EventBus::instance().publish(tools3000::core::ThemeChangedEvent{
                 configuredTheme,
-                cfg.get<std::string>("/general/accentColor", "blue"),
+                cfg.get<std::string>("/general/accentColor", "violet"),
                 cfg.get<std::string>("/general/trayIconTheme", "system")
             });
         }

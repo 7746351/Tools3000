@@ -61,14 +61,14 @@ LRESULT CALLBACK WebViewResizeSubclassProc(
 }
 
 bool isSearchDarkTheme() {
-    const std::string theme = tools3000::core::ConfigManager::instance().get<std::string>("/general/theme", "dark");
+    const std::string theme = tools3000::core::ConfigManager::instance().get<std::string>("/general/theme", "system");
     if (theme == "light") return false;
     if (theme == "dark") return true;
     return tools3000::core::WinUtils::isSystemDarkMode();
 }
 
 COLORREF searchWindowBackdropColor() {
-    return isSearchDarkTheme() ? RGB(15, 23, 42) : RGB(248, 250, 252);
+    return isSearchDarkTheme() ? RGB(32, 32, 36) : RGB(247, 247, 249);
 }
 
 void applySquareCornersForMaximized(HWND hwnd) noexcept {

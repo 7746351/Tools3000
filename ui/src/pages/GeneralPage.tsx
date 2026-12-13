@@ -153,8 +153,8 @@ export const GeneralPage: FC<GeneralPageProps> = ({ onNavigate, onOpenOnboarding
     // TODO(pre-release): 缺陷排查收敛后正式发版前，切回 'info'
     logLevel: 'trace',
     logRetentionDays: 7,
-    theme: readStoredTheme('dark'),
-    accentColor: readStoredAccent('blue'),
+    theme: readStoredTheme('system'),
+    accentColor: readStoredAccent('violet'),
     fontFamily: readStoredUiFont('auto'),
     trayIconTheme: 'system',
     trayLeftClickAction: 'double_click',
@@ -162,7 +162,7 @@ export const GeneralPage: FC<GeneralPageProps> = ({ onNavigate, onOpenOnboarding
   });
   const [loading, setLoading] = useState(true);
   const [isRestartingElevated, setIsRestartingElevated] = useState(false);
-  const [accent, setAccent] = useState<string>(() => readStoredAccent('blue'));
+  const [accent, setAccent] = useState<string>(() => readStoredAccent('violet'));
   const [customPacks, setCustomPacks] = useState<CustomLanguagePackSummary[]>([]);
   const [customPacksDir, setCustomPacksDir] = useState<string>('');
   const [loadingCustomPacks, setLoadingCustomPacks] = useState(false);

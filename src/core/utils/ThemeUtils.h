@@ -87,7 +87,7 @@ struct NativeThemePalette {
 
     /// 结合 /general/accentColor (预设标识或自定义 #RRGGBB) 解析当前有效强调色 RGB
     static AccentColorRGB getEffectiveAccentColorRGB() {
-        const std::string accent = ConfigManager::instance().get<std::string>("/general/accentColor", "blue");
+        const std::string accent = ConfigManager::instance().get<std::string>("/general/accentColor", "violet");
         if (!accent.empty() && accent.front() == '#') {
             return parseHexColor(accent);
         }
