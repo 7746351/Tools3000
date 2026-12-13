@@ -1,6 +1,6 @@
 [package]
 name = "tools3000_notes_ui"
-version = "1.6.44"
+version = "1.6.45"
 edition = "2021"
 description = "Tools3000 native in-process Slint/Rust desktop sticky-note UI (SideNote scheme)"
 license = "GPL-3.0-only"

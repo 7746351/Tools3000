@@ -1,8 +1,90 @@
 {
   "schemaVersion": 2,
-  "totalKnownReleases": 88,
+  "totalKnownReleases": 89,
   "bundledCount": 50,
   "releases": [
+    {
+      "version": "1.6.45",
+      "tag": "v1.6.45",
+      "kind": "patch",
+      "publishedAt": "2026-12-13T14:26:55.170Z",
+      "zh": {
+        "summary": "欢迎升级至 **Tools3000 v1.6.45**（以已正式发布的 **v1.6.44** 为对比基线）。本次更新把「随记 / 待办」重做为侧笺式的原生桌面便签，并为每张便签加入 Markdown 预览：",
+        "counts": {
+          "feature": 0,
+          "improvement": 3,
+          "fix": 0,
+          "total": 3
+        },
+        "sections": [
+          {
+            "title": "随记 / 待办改为原生多窗口桌面便签",
+            "category": "improvement",
+            "items": [
+              "屏幕右缘常驻一个便签入口：左键展开待办面板，右键立即新建一张便签。",
+              "每张便签都是独立的桌面浮窗，始终置顶、不占任务栏，位置和大小各自独立，支持多显示器。",
+              "把便签拖到屏幕左/右边缘会自动吸附成书签条，多张按槽位整齐排列；点 `›` 一键展开，点 `−` 重新收起。",
+              "位置、尺寸、停靠方向、收起状态与正文全部自动保存；删除仍沿用原有回收站软删除，不改变既有数据。"
+            ]
+          },
+          {
+            "title": "四套热门主题与 Markdown 预览",
+            "category": "improvement",
+            "items": [
+              "提供石墨、云纸、雨蓝、暖黄四套主题，入口、面板、便签一处切换全局同步。",
+              "便签横线纸背景可随时开关；正文保持纯文本编辑，点标题栏 `M` 即可切换 Markdown 预览，支持标题、段落、无序/有序列表、`- [ ]` 清单、引用、代码块与分隔线。",
+              "待办面板提供「全部 / 今天 / 逾期 / 重要 / 已完成」五个看板，并支持截止日期、提前提醒与重要标记。"
+            ]
+          },
+          {
+            "title": "更低内存占用，数据完全兼容",
+            "category": "improvement",
+            "items": [
+              "随记模块改由原生 Rust/Slint 管线渲染，替代 WebView2，显著降低常驻内存与首开延迟，数据仍读写原有随记/待办存储。",
+              "16 语种继续复用同一套文案源；原生模块不可用时自动回退到此前的 WebView2 实现，不影响升级回滚。"
+            ]
+          }
+        ]
+      },
+      "en": {
+        "summary": "Welcome to **Tools3000 v1.6.45** (compared against **v1.6.44**). This release rebuilds the Notes & To-dos module as a native, SideNote-style desktop experience, and adds Markdown preview for every sticky note:",
+        "counts": {
+          "feature": 0,
+          "improvement": 3,
+          "fix": 0,
+          "total": 3
+        },
+        "sections": [
+          {
+            "title": "Notes & To-dos Are Now a Native Multi-Window Desktop Experience",
+            "category": "improvement",
+            "items": [
+              "A floating note tab sits on the right screen edge: left-click opens the panel, right-click creates a new note instantly.",
+              "Every note is its own always-on-top desktop window that stays out of the taskbar, keeps its own position and size, and works across monitors.",
+              "Drag a note to the left or right screen edge to dock it as a bookmark tab; tabs are sorted into slots and can be expanded back with one click.",
+              "Position, size, dock side, collapsed state and content are persisted automatically. Deleting a note still goes through the recycle bin, exactly as before."
+            ]
+          },
+          {
+            "title": "Four Popular Themes and Markdown Preview",
+            "category": "improvement",
+            "items": [
+              "Graphite, Cloud, Rain and Amber themes are applied to the entry, the panel and every note at once.",
+              "Ruled-paper background is optional; note text stays plain-text editable while a one-click `M` toggle renders Markdown headings, lists, checklists, quotes, fenced code blocks and dividers.",
+              "The panel includes an at-a-glance to-do board (All / Today / Overdue / Important / Done) with due date, remind-before and important markers."
+            ]
+          },
+          {
+            "title": "Lower Memory, Same Data",
+            "category": "improvement",
+            "items": [
+              "The module now renders through the native Rust/Slint pipeline instead of WebView2, cutting resident memory and startup latency while reusing the exact same notes/todos store.",
+              "All 16 UI languages reuse the existing single-source catalogs; if the native module is unavailable, Tools3000 falls back to the previous WebView2 implementation automatically."
+            ]
+          }
+        ]
+      }
+    },
     {
       "version": "1.6.44",
       "tag": "v1.6.44",
@@ -4899,83 +4981,6 @@
             "items": [
               "Added **6 built-in mouse gesture commands** for Window Manager (Dual-Layer Layout Hub, Capture Workspace, Launch Workspace, Quick Switch, Toggle Always-on-Top, and Cycle Opacity).",
               "Engineered and verified across **Windows 10 (1809+), Windows 11, Windows Server 2019 / 2022 / 2025, RDP, x64, and ARM64**, with cold-path memory trimming returning idle working set to under `1 MB`."
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "version": "1.5.4",
-      "tag": "v1.5.4",
-      "kind": "patch",
-      "publishedAt": "2026-11-27T15:33:17+08:00",
-      "zh": {
-        "summary": "欢迎升级至 **Tools3000 v1.5.4**。本版本以已正式发布的 **v1.5.3** 为对比基线，围绕社区用户的实机视频与使用反馈，专项打磨了**鼠标聚光灯**的退场流畅度与摇晃唤醒抗误触体验：",
-        "counts": {
-          "feature": 0,
-          "improvement": 0,
-          "fix": 2,
-          "total": 2
-        },
-        "sections": [
-          {
-            "title": "彻底解决取消聚光灯时退场放大特效掉帧问题",
-            "category": "fix",
-            "attribution": {
-              "issueNumber": 33,
-              "label": "感谢 GitHub #33 @LiangDongXing-cn"
-            },
-            "items": [
-              "彻底修复晃动鼠标或双击 `Ctrl` 唤出聚光灯后，取消退出时圆圈扩张放大特效偶发掉帧、帧率减半或末尾衔接不够柔顺的问题；",
-              "优化全屏聚光灯暗幕、扩散水波光环与垂直同步节拍，无论常规尺寸还是 4K 高分屏、大尺寸聚光灯下，退场放大过程全程保持屏幕原生高刷满帧丝滑过渡。"
-            ]
-          },
-          {
-            "title": "重构「摇晃鼠标寻光标」抗误触体验并新增最小移动距离设置",
-            "category": "fix",
-            "attribution": {
-              "issueNumber": 33,
-              "label": "感谢 GitHub #33 @LiangDongXing-cn"
-            },
-            "items": [
-              "彻底解决此前日常快速斜向移动鼠标或轻微手抖时，即使将摇晃阈值调高到 `10` 次仍容易误弹出聚焦圈的痛点；",
-              "在 `设置 -> 鼠标聚光灯 -> 摇晃鼠标` 中新增 **最小移动距离** 配置项（默认 `400 px`，支持 `100 ~ 2000 px` 自由调节，自动适配多屏 DPI 缩放），仅在快速、大幅度主动来回晃动鼠标时精准触发；",
-              "日常慢速移动、细微抖动以及按住鼠标按键框选、拖拽窗口或划动鼠标手势期间自动静默，告别误触打扰。"
-            ]
-          }
-        ]
-      },
-      "en": {
-        "summary": "Welcome to **Tools3000 v1.5.4** (compared against **v1.5.3**). This release focuses on polishing the **Mouse Spotlight** experience based on real-world community feedback, making shake-to-find rock-solid against accidental triggers and ensuring the dismiss expansion animation runs at full native refresh rate with zero frame drops:",
-        "counts": {
-          "feature": 0,
-          "improvement": 2,
-          "fix": 0,
-          "total": 2
-        },
-        "sections": [
-          {
-            "title": "Zero-Stutter Spotlight Dismiss Expansion Animation",
-            "category": "improvement",
-            "attribution": {
-              "issueNumber": 33,
-              "label": "#33 · thanks to @LiangDongXing-cn"
-            },
-            "items": [
-              "Completely eliminated frame drops, 30 FPS half-rate lockups, and abrupt final-frame flashes when dismissing the Mouse Spotlight (whether triggered by shaking the mouse or double-tapping `Ctrl`).",
-              "Rebuilt the fullscreen spotlight mask, expanding ripple rings, and VSync frame pacing so dismiss animations stay silky-smooth at your monitor's full native refresh rate — even on 4K high-DPI displays and with large spotlight sizes."
-            ]
-          },
-          {
-            "title": "Anti-False-Trigger Mouse Shake Detection & Configurable Minimum Shake Distance",
-            "category": "improvement",
-            "attribution": {
-              "issueNumber": 33,
-              "label": "#33 · thanks to @LiangDongXing-cn"
-            },
-            "items": [
-              "Redesigned the shake-to-find cursor detector to eliminate accidental triggers during everyday fast diagonal cursor sweeps, tiny hand jitters, slow browsing, and click-and-drag selections or mouse gestures.",
-              "Added a new **Minimum Move Distance** setting under `Settings -> Mouse Spotlight -> Shake Mouse` (`100–2000 px`, default `400 px`, automatically DPI-normalized across displays) so you can fine-tune exactly how vigorous a shake is required to summon the spotlight."
             ]
           }
         ]
