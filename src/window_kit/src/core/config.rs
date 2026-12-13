@@ -1160,7 +1160,7 @@ impl Default for WindowKitConfig {
             schema_version: 3,
             enabled: false,
             theme: "system".to_string(),
-            accent_color: "#3B82F6".to_string(),
+            accent_color: "#8B5CF6".to_string(),
             ui_lang: "auto".to_string(),
             log_dir: String::new(),
             // TODO(pre-release): 待缺陷收敛进入正式发版周期前，切回 "info"
@@ -1302,7 +1302,7 @@ impl WindowKitConfig {
         cfg.schema_version = root.get_i32("schemaVersion", 0).max(0) as u32;
         cfg.enabled = root.get_bool("enabled", false);
         cfg.theme = root.get_str("theme", "dark").to_string();
-        cfg.accent_color = root.get_str("accentColor", "#3B82F6").to_string();
+        cfg.accent_color = root.get_str("accentColor", "#8B5CF6").to_string();
         cfg.ui_lang = root.get_str("uiLang", "auto").to_string();
         cfg.log_dir = root.get_str("logDir", "").to_string();
         cfg.log_level = root.get_str("logLevel", "trace").to_string();
