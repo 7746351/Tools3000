@@ -4,15 +4,33 @@
 
 .text-expander-page {
   container-type: inline-size;
+  container-name: text-expander;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
+}
+
+.text-expander-page .uikit-group {
+  margin-bottom: 0;
+}
+
+.text-expander-page .uikit-group__header {
+  margin-bottom: 8px;
+}
+
+.text-expander-page .uikit-card {
+  border-radius: var(--radius-md);
+  box-shadow: none;
 }
 
 /* ── Hero 概览与一键总开关 ───────────────────────────────────────────────── */
 
 .te-hero {
-  padding: 18px 20px;
+  padding: 0;
+}
+
+.te-hero > .uikit-card__body {
+  padding: 16px 18px;
 }
 
 .te-hero__row {
@@ -25,20 +43,21 @@
 .te-hero__left {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
   flex: 1;
 }
 
 .te-hero__icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6);
-  color: #ffffff;
+  background: var(--primary-dim);
+  border: 1px solid var(--primary-glow);
+  color: var(--primary);
   flex-shrink: 0;
 }
 
@@ -58,28 +77,33 @@
 
 .te-hero__title {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 650;
   color: var(--text-primary);
+  letter-spacing: -0.012em;
 }
 
 .te-status-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
-  border-radius: var(--radius-full);
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
   font-size: 0.83rem;
-  font-weight: 600;
-  background: var(--bg-surface-secondary);
+  font-weight: 550;
+  background: var(--well-bg);
   color: var(--text-secondary);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--well-border);
 }
 
 .te-status-pill--active {
-  background: color-mix(in srgb, var(--success) 14%, transparent);
+  background: var(--well-bg);
+  color: var(--text-secondary);
+  border-color: var(--well-border);
+}
+
+.te-status-pill--active .te-status-pill__dot {
   color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 32%, transparent);
 }
 
 .te-status-pill__dot {
@@ -92,10 +116,11 @@
 
 .te-hero__desc {
   margin: 0;
-  font-size: 0.88rem;
+  max-width: 760px;
+  font-size: 0.84rem;
   font-weight: 500;
-  color: var(--text-secondary);
-  line-height: 1.5;
+  color: var(--text-muted);
+  line-height: 1.55;
 }
 
 .te-hero__badges {
@@ -107,7 +132,7 @@
 
 .te-hero__switch {
   flex-shrink: 0;
-  padding-top: 4px;
+  padding-top: 2px;
 }
 
 /* ── 实时体验沙盒输入框 ──────────────────────────────────────────────────── */
@@ -116,6 +141,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 12px 0 10px;
 }
 
 .te-sandbox__notice {
@@ -124,14 +150,15 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border-subtle));
-  background: color-mix(in srgb, var(--warning) 9%, var(--bg-surface-secondary));
-  color: var(--text-primary);
-  font-size: 0.86rem;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--well-border);
+  border-inline-start: 2px solid color-mix(in srgb, var(--warning) 70%, var(--well-border));
+  background: var(--well-bg);
+  color: var(--text-secondary);
+  font-size: 0.84rem;
   font-weight: 500;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .te-sandbox__notice-left {
@@ -149,22 +176,24 @@
 .te-sandbox__textarea {
   width: 100%;
   min-height: 92px;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--input-border);
   background: var(--input-bg);
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   font-weight: 500;
   line-height: 1.55;
   resize: vertical;
-  transition: border-color var(--transition-fast);
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .te-sandbox__textarea:focus {
   border-color: var(--primary);
-  outline: none;
+  box-shadow: 0 0 0 3px var(--primary-dim);
 }
 
 .te-sandbox__footer {
@@ -187,13 +216,19 @@
 
 /* ── 短语规则管理工具栏与列表 ────────────────────────────────────────────── */
 
+.te-rules-card > .uikit-card__body {
+  padding: 0 16px 10px;
+}
+
 .te-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 10px 12px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 4px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .te-search-box {
@@ -201,7 +236,8 @@
   display: flex;
   align-items: center;
   flex: 1 1 220px;
-  min-width: 180px;
+  min-width: 160px;
+  max-width: 380px;
 }
 
 .te-search-box__icon {
@@ -213,20 +249,23 @@
 
 .te-search-box__input {
   width: 100%;
-  padding: 8px 32px 8px 34px;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 5px 30px 5px 32px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--input-border);
   background: var(--input-bg);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 500;
-  transition: border-color var(--transition-fast);
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .te-search-box__input:focus {
   border-color: var(--primary);
-  outline: none;
+  box-shadow: 0 0 0 3px var(--primary-dim);
 }
 
 .te-search-box__clear {
@@ -252,14 +291,13 @@
 .te-toolbar__actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .te-rules-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
 
 .te-rule-item {
@@ -267,16 +305,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-secondary);
-  transition: border-color var(--transition-fast), background var(--transition-fast);
+  min-width: 0;
+  padding: 11px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+  transition: background var(--transition-fast);
+}
+
+.te-rule-item:last-child {
+  border-bottom: 0;
 }
 
 .te-rule-item:hover {
-  border-color: var(--card-border-hover);
-  background: var(--card-hover);
+  background: var(--ghost-hover-bg);
 }
 
 .te-rule-item--disabled {
@@ -295,37 +338,39 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .te-rule-item__label {
-  font-size: 0.92rem;
+  min-width: 0;
+  font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .te-mode-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
   font-size: 0.83rem;
-  font-weight: 600;
-  border: 1px solid var(--border-subtle);
+  font-weight: 550;
+  border: 1px solid var(--well-border);
   background: var(--well-bg);
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
 .te-mode-chip--immediate {
-  color: var(--primary-hover);
-  border-color: color-mix(in srgb, var(--primary) 30%, var(--border-subtle));
-  background: var(--primary-dim);
+  color: var(--text-secondary);
+  border-color: var(--well-border);
+  background: var(--well-bg);
 }
 
 .te-rule-item__hits {
   font-size: 0.83rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums lining-nums;
   margin-left: auto;
@@ -334,9 +379,9 @@
 .te-rule-item__preview {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 0.86rem;
+  font-size: 0.83rem;
   font-weight: 500;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -345,8 +390,16 @@
 .te-rule-item__controls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
+}
+
+.te-rule-item__controls .uikit-btn--sm {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
 }
 
 .te-empty-state {
@@ -355,10 +408,8 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 32px 16px;
+  padding: 30px 16px;
   text-align: center;
-  border-radius: var(--radius-md);
-  border: 1px dashed var(--border-subtle);
   color: var(--text-secondary);
 }
 
@@ -398,22 +449,29 @@
   align-items: flex-start;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-secondary);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
   color: var(--text-primary);
   cursor: pointer;
   text-align: left;
-  transition: border-color var(--transition-fast), background var(--transition-fast);
+  transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .te-mode-option:hover {
-  border-color: var(--card-border-hover);
+  border-color: var(--input-border);
+  background: var(--ghost-hover-bg);
+}
+
+.te-mode-option:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 .te-mode-option--active {
-  border-color: var(--primary);
-  background: var(--primary-dim);
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--card-border));
+  background: color-mix(in srgb, var(--primary) 7%, var(--card-bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 10%, transparent);
 }
 
 .te-mode-option__head {
@@ -434,21 +492,24 @@
 .te-form__textarea {
   width: 100%;
   min-height: 112px;
+  box-sizing: border-box;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--input-border);
   background: var(--input-bg);
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 500;
   line-height: 1.5;
   resize: vertical;
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .te-form__textarea:focus {
   border-color: var(--primary);
-  outline: none;
+  box-shadow: 0 0 0 3px var(--primary-dim);
 }
 
 .te-macros {
@@ -483,9 +544,9 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-secondary);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--well-border);
+  background: var(--well-bg);
 }
 
 .te-macros__group-row {
@@ -515,14 +576,23 @@
 .te-match-toggles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--well-border);
+  border-radius: var(--radius-sm);
+  background: var(--well-bg);
 }
 
 .te-match-toggle-card {
+  min-width: 0;
   padding: 10px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-secondary);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.te-match-toggle-card + .te-match-toggle-card {
+  border-inline-start: 1px solid var(--hairline);
 }
 
 .te-live-preview {
@@ -568,28 +638,36 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-secondary);
-  color: var(--text-primary);
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: 0.83rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  transition: border-color var(--transition-fast), background var(--transition-fast);
+  transition: border-color var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
 }
 
 .te-macro-pill:hover {
-  border-color: var(--primary);
-  background: var(--primary-dim);
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--card-border));
+  background: var(--ghost-hover-bg);
+  color: var(--text-primary);
+}
+
+.te-macro-pill:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 .te-macro-pill__token {
   font-family: var(--font-mono);
   font-size: 0.83rem;
-  font-weight: 600;
-  color: var(--primary-hover);
+  font-weight: 550;
+  color: var(--primary);
+  overflow-wrap: anywhere;
 }
 
 .te-form__footer {
@@ -604,15 +682,16 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-secondary);
-  color: var(--text-secondary);
-  font-size: 0.86rem;
+  padding: 10px 6px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.83rem;
   font-weight: 500;
-  line-height: 1.5;
-  margin-bottom: 12px;
+  line-height: 1.55;
+  margin-bottom: 0;
 }
 
 .te-privacy-banner__icon {
@@ -624,8 +703,9 @@
 .te-sensitive-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 0 8px;
+  gap: 5px;
+  padding: 0 6px 12px;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .te-excluded-row {
@@ -638,28 +718,118 @@
 
 .te-excluded-row__input {
   flex: 1 1 240px;
-  min-width: 200px;
+  min-width: 0;
 }
 
 /* ── @container 弹性响应式布局 ───────────────────────────────────────────── */
 
-@container (max-width: 620px) {
+@container text-expander (max-width: 700px) {
+  .te-search-box {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .te-toolbar__actions {
+    width: 100%;
+  }
+}
+
+@container text-expander (max-width: 560px) {
+  .te-hero > .uikit-card__body {
+    padding: 14px;
+  }
+
   .te-hero__row {
     flex-direction: column;
+    gap: 12px;
+  }
+
+  .te-hero__switch {
+    align-self: flex-end;
+  }
+
+  .te-rules-card > .uikit-card__body {
+    padding-inline: 14px;
   }
 
   .te-rule-item {
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
+  }
+
+  .te-rule-item__hits {
+    margin-left: 0;
   }
 
   .te-rule-item__controls {
     justify-content: flex-end;
+    padding-top: 2px;
   }
 
+  .te-rule-item__controls > .uikit-toggle {
+    margin-right: auto;
+  }
+
+  .te-excluded-row__input {
+    flex-basis: 100%;
+  }
+
+  .te-excluded-row > .uikit-btn {
+    width: 100%;
+  }
+}
+
+@container text-expander (max-width: 420px) {
+  .te-hero__icon {
+    display: none;
+  }
+
+  .te-toolbar__actions .uikit-btn {
+    flex: 1 1 auto;
+  }
+
+  .te-sandbox__notice-left {
+    align-items: flex-start;
+  }
+
+  .te-sandbox__footer {
+    align-items: flex-start;
+  }
+
+  .te-sandbox__hints {
+    gap: 5px;
+  }
+}
+
+@container uikit-modal (max-width: 500px) {
   .te-form__grid,
   .te-mode-selector,
   .te-match-toggles {
     grid-template-columns: 1fr;
+  }
+
+  .te-match-toggle-card + .te-match-toggle-card {
+    border-inline-start: 0;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .te-form__footer {
+    flex-direction: column-reverse;
+  }
+
+  .te-form__footer .uikit-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .te-rule-item,
+  .te-mode-option,
+  .te-macro-pill,
+  .te-sandbox__textarea,
+  .te-search-box__input,
+  .te-form__textarea {
+    transition: none;
   }
 }

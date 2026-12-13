@@ -331,8 +331,8 @@ export const DialogEnhancerPage: FC = () => {
         </Card>
       </SettingGroup>
 
-      <DisabledCascade disabled={!config.enabled}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <DisabledCascade disabled={!config.enabled} className="dialog-page__cascade">
+        <div className="dialog-page__sections">
           {/* 2. 键盘快捷键直达跳转与内嵌搜索（独立于悬浮工具条，始终可用） */}
           <SettingGroup title={t('dialog.hotkeyGroup', 'Dialog Keyboard Shortcuts & Quick Jump')} icon={<Keyboard size={18} />}>
             <Card>
@@ -552,6 +552,7 @@ export const DialogEnhancerPage: FC = () => {
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="dialog-btn-danger"
                       disabled={!config.enabled || !config.perAppMemory}
                       onClick={() => setConfirmClearMemoriesOpen(true)}
                     >

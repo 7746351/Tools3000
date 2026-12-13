@@ -985,7 +985,7 @@ export const KeyboardRemapperPage: FC = () => {
                 </button>
               </div>
 
-              <div className="remap-scope-section">
+              <div className="remap-scope-section remap-scope-section--profiles">
                 <div className="remap-scope-section__header">
                   <span>{t('keyboardRemapper.perAppSection', 'App Profiles')}</span>
                   <button
@@ -1066,7 +1066,7 @@ export const KeyboardRemapperPage: FC = () => {
 
             {/* 右侧三页签与规则详情工作区 */}
             <div className="remap-detail-pane">
-              <Card>
+              <Card className="remap-scope-card">
                 <div className="remap-detail-header">
                   <div className="remap-detail-header__info">
                     <div className="remap-detail-header__title-row">
@@ -1111,7 +1111,7 @@ export const KeyboardRemapperPage: FC = () => {
                 </div>
 
                 {/* 三大分段页签 */}
-                <div className="remap-tabs-bar" style={{ marginTop: '0.85rem' }}>
+                <div className="remap-tabs-bar">
                   <div
                     className="remap-segmented"
                     role="tablist"

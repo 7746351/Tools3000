@@ -6,12 +6,16 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 1.2rem;
-  padding-bottom: 2.5rem;
+  gap: 18px;
+  padding-bottom: 2rem;
   font-family: var(--font-sans);
 }
 
 /* ── 顶部 Hero 卡片 ──────────────────────────────────────────────────────── */
+
+.remap-hero-card > .uikit-card__body {
+  padding: 16px 18px;
+}
 
 .remap-hero-card {
   border: 1px solid var(--card-border);
@@ -69,11 +73,11 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin-top: 0.85rem;
-  padding: 0.65rem 0.85rem;
+  margin-top: 12px;
+  padding: 9px 12px;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--warning) 9%, var(--well-bg));
-  border: 1px solid color-mix(in srgb, var(--warning) 28%, var(--card-border));
+  background: color-mix(in srgb, var(--warning) 6%, var(--well-bg));
+  border: 1px solid color-mix(in srgb, var(--warning) 22%, var(--card-border));
   color: var(--text-secondary);
   font-size: 0.84rem;
   font-weight: 500;
@@ -110,11 +114,11 @@
 .remap-cascade-stack {
   display: flex;
   flex-direction: column;
-  gap: 1.2rem;
+  gap: 18px;
 }
 
 .remap-section-desc {
-  margin: -0.2rem 0 0.7rem;
+  margin: -2px 0 12px;
   font-size: 0.84rem;
   font-weight: 500;
   line-height: 1.45;
@@ -128,8 +132,8 @@
   align-items: center;
   flex-wrap: wrap;
   padding: 3px;
-  gap: 3px;
-  border-radius: 9px;
+  gap: 2px;
+  border-radius: var(--radius-sm);
   background: var(--well-bg);
   border: 1px solid var(--well-border);
 }
@@ -138,8 +142,8 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.3rem 0.78rem;
-  border-radius: 7px;
+  padding: 5px 11px;
+  border-radius: var(--radius-xs);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -160,7 +164,7 @@
   border-color: var(--thumb-border);
   color: var(--text-primary);
   font-weight: 650;
-  box-shadow: var(--thumb-shadow);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08);
 }
 
 .remap-tabs-bar {
@@ -168,18 +172,22 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.65rem;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
 }
 
 .remap-tab-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  padding: 0 0.38rem;
-  border-radius: var(--radius-full);
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  border: 1px solid transparent;
   font-family: var(--font-mono);
   font-size: 0.83rem;
   font-weight: 600;
@@ -189,8 +197,9 @@
 }
 
 .remap-segmented__btn.is-active .remap-tab-count {
-  border-color: color-mix(in srgb, var(--primary) 35%, var(--card-border));
-  color: var(--primary);
+  background: var(--well-bg);
+  border-color: var(--well-border);
+  color: var(--text-secondary);
 }
 
 /* ── CapsLock 引导层配置卡片 & 预设 ─────────────────────────────────────── */
@@ -213,8 +222,8 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 0.35rem;
-  padding: 0.72rem 0.85rem;
-  border-radius: var(--radius-md);
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--card-border);
   background: var(--well-bg);
   color: var(--text-primary);
@@ -224,8 +233,8 @@
 }
 
 .remap-preset-card:hover:not(:disabled) {
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 6%, var(--card-bg));
+  border-color: color-mix(in srgb, var(--primary) 34%, var(--card-border));
+  background: var(--card-hover);
 }
 
 .remap-preset-card__top {
@@ -269,27 +278,33 @@
 .remap-workspace {
   display: flex;
   align-items: flex-start;
-  gap: 1rem;
+  gap: 14px;
   width: 100%;
 }
 
 .remap-scope-sidebar {
-  width: 232px;
+  width: 224px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  padding: 0.8rem 0.7rem;
+  gap: 14px;
+  padding: 10px 8px;
   border-radius: var(--radius-md);
   background: var(--card-bg);
   border: 1px solid var(--card-border);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--card-highlight);
+  box-sizing: border-box;
 }
 
 .remap-scope-section {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 3px;
+}
+
+.remap-scope-section--profiles {
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
 }
 
 .remap-scope-section__header {
@@ -346,7 +361,7 @@
 .remap-scope-item.is-active {
   background: var(--nav-active-bg);
   border-color: var(--nav-active-border);
-  box-shadow: var(--nav-active-shadow);
+  box-shadow: none;
   color: var(--text-primary);
 }
 
@@ -438,7 +453,11 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 12px;
+}
+
+.remap-scope-card > .uikit-card__body {
+  padding: 16px;
 }
 
 .remap-detail-header {
@@ -446,7 +465,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 12px;
 }
 
 .remap-detail-header__info {
@@ -522,12 +541,12 @@
 }
 
 .remap-rule-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(88px, 0.32fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.72rem 1rem;
-  border-bottom: 1px solid var(--card-border);
+  gap: 12px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--hairline);
   transition: background var(--transition-fast);
 }
 
@@ -547,8 +566,29 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 6px;
   min-width: 0;
+}
+
+.remap-rule-row .uikit-badge {
+  padding-inline: 2px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.remap-rule-row .uikit-badge::before {
+  display: none;
+}
+
+.remap-rule-row__keys > .uikit-code-badge--primary {
+  min-width: 28px;
+  justify-content: center;
+  background: var(--input-bg);
+  border-color: var(--input-border);
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .remap-rule-row__arrow {
@@ -565,9 +605,9 @@
 }
 
 .remap-rule-row__label {
-  flex: 1;
   min-width: 0;
-  font-size: 0.85rem;
+  max-width: 260px;
+  font-size: 0.84rem;
   font-weight: 500;
   line-height: 1.4;
   color: var(--text-secondary);
@@ -579,8 +619,9 @@
 .remap-rule-row__actions {
   display: flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 2px;
   flex-shrink: 0;
+  justify-self: end;
 }
 
 /* ── Modal 表单、程序选择器与快捷胶囊 ─────────────────────────────────────── */
@@ -599,8 +640,8 @@
 }
 
 .remap-quick-pill {
-  padding: 0.18rem 0.55rem;
-  border-radius: var(--radius-full);
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--card-border);
   background: var(--well-bg);
   color: var(--text-primary);
@@ -614,9 +655,14 @@
 
 .remap-quick-pill:hover,
 .remap-quick-pill.is-active {
-  border-color: var(--primary);
-  background: var(--primary-dim);
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--card-border));
+  background: color-mix(in srgb, var(--primary) 7%, var(--well-bg));
+  color: var(--text-primary);
+}
+
+.remap-quick-pill.is-active {
   color: var(--primary);
+  font-weight: 600;
 }
 
 .remap-quick-pill--sans {
@@ -780,6 +826,30 @@
   color: var(--danger);
 }
 
+@container (max-width: 900px) {
+  .remap-rule-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+  }
+
+  .remap-rule-row__keys {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .remap-rule-row__actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .remap-rule-row__label {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    max-width: none;
+    white-space: normal;
+  }
+}
+
 @container (max-width: 780px) {
   .remap-presets-grid {
     grid-template-columns: 1fr;
@@ -793,9 +863,82 @@
     width: 100%;
   }
 
-  .remap-hero,
-  .remap-rule-row {
-    flex-direction: column;
+  .remap-hero {
     align-items: flex-start;
+  }
+
+  .remap-tabs-bar,
+  .remap-segmented {
+    width: 100%;
+  }
+
+  .remap-tabs-bar .remap-segmented__btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@container (max-width: 560px) {
+  .remap-hero {
+    flex-direction: column;
+  }
+
+  .remap-hero__switch {
+    align-self: flex-end;
+  }
+
+  .remap-scope-card > .uikit-card__body {
+    padding: 13px;
+  }
+
+  .remap-detail-header__actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .remap-tabs-bar .remap-segmented {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .remap-tabs-bar .remap-segmented__btn {
+    justify-content: flex-start;
+  }
+
+  .remap-rule-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 13px;
+  }
+
+  .remap-rule-row__keys,
+  .remap-rule-row__label,
+  .remap-rule-row__actions {
+    grid-column: 1;
+  }
+
+  .remap-rule-row__keys {
+    grid-row: 1;
+  }
+
+  .remap-rule-row__label {
+    grid-row: 2;
+  }
+
+  .remap-rule-row__actions {
+    grid-row: 3;
+    justify-self: stretch;
+    justify-content: flex-end;
+    padding-top: 6px;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .remap-path-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .remap-program-test-row {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }

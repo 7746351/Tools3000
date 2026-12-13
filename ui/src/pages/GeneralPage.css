@@ -16,7 +16,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 9px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--card-border);
   background: var(--well-bg);
   color: var(--text-secondary);
@@ -26,22 +26,20 @@
   transition:
     border-color 160ms ease,
     background 160ms ease,
-    box-shadow 160ms ease,
-    transform 180ms var(--ease-spring);
+    box-shadow 160ms ease;
 }
 
 .general-theme-card:hover {
-  border-color: color-mix(in srgb, var(--primary) 38%, var(--card-border));
+  border-color: color-mix(in srgb, var(--primary) 34%, var(--card-border));
   background: var(--card-hover);
   color: var(--text-primary);
-  transform: translateY(-1px);
 }
 
 .general-theme-card.is-active {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 5%, var(--card-bg));
   color: var(--text-primary);
-  box-shadow: 0 0 0 2.5px var(--primary-dim), var(--shadow-sm);
+  box-shadow: 0 0 0 2px var(--primary-dim);
 }
 
 .general-theme-preview {
@@ -66,11 +64,11 @@
 }
 
 .general-theme-preview__scene--light {
-  background: #f4f4f6;
+  background: #f7f7f9;
 }
 
 .general-theme-preview__scene--dark {
-  background: #0d0e12;
+  background: #202024;
 }
 
 .general-theme-preview__scene--split-right {
@@ -166,7 +164,7 @@
 }
 
 .general-theme-preview__scene--dark .general-theme-preview__card {
-  background: #181a21;
+  background: #28282e;
   border-color: rgba(255, 255, 255, 0.075);
   box-shadow: none;
 }

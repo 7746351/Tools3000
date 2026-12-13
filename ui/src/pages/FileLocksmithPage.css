@@ -6,14 +6,37 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--spacing-md);
+  min-width: 0;
+  padding-bottom: var(--spacing-xl);
+}
+
+.file-locksmith-page .uikit-group {
+  margin-bottom: 0;
+}
+
+.file-locksmith-page .uikit-group__header {
+  margin-bottom: 8px;
+}
+
+.file-locksmith-page .uikit-group__content {
+  gap: 12px;
+}
+
+.file-locksmith-page .uikit-card {
+  min-width: 0;
+  box-shadow: none;
+}
+
+.file-locksmith-page .uikit-card__header {
+  flex-wrap: wrap;
 }
 
 .file-locksmith-inspect {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 4px 0;
+  gap: 10px;
+  padding: 2px 0;
 }
 
 .file-locksmith-inspect__desc {
@@ -32,9 +55,9 @@
 }
 
 .file-locksmith-inspect__input {
-  flex: 1 1 260px;
-  min-width: 180px;
-  height: 36px;
+  flex: 1 1 280px;
+  min-width: 0;
+  height: 34px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--input-border);
@@ -49,27 +72,35 @@
 }
 
 .file-locksmith-inspect__input:focus {
-  border-color: var(--primary);
+  border-color: var(--input-focus);
+  outline: 2px solid color-mix(in srgb, var(--primary) 16%, transparent);
+  outline-offset: 1px;
+}
+
+.file-locksmith-inspect__row .uikit-btn {
+  min-height: 34px;
+  white-space: normal;
 }
 
 .file-locksmith-status {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
-  border-radius: var(--radius-full);
+  padding: 0;
+  border-radius: 0;
   font-size: 0.83rem;
-  font-weight: 600;
+  font-weight: 550;
   line-height: 1.4;
-  background: var(--bg-surface-secondary);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  border: 0;
+  white-space: nowrap;
 }
 
 .file-locksmith-status.is-active {
-  background: color-mix(in srgb, var(--success) 14%, transparent);
+  background: transparent;
   color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+  border-color: transparent;
 }
 
 .file-locksmith-status__dot {
@@ -86,14 +117,52 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding-top: 10px;
-  margin-top: 6px;
-  border-top: 1px solid var(--card-border);
+  padding-top: 12px;
+  margin-top: 4px;
+  border-top: 1px solid var(--hairline);
 }
 
 .file-locksmith-meta-footer__badges {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+}
+
+.file-locksmith-meta-footer__badges .uikit-code-badge {
+  padding: 1px 6px;
+  color: var(--text-muted);
+  background: transparent;
+  border-color: var(--well-border);
+}
+
+@container (max-width: 620px) {
+  .file-locksmith-inspect__input {
+    flex-basis: 100%;
+  }
+
+  .file-locksmith-inspect__row .uikit-btn {
+    flex: 1 1 auto;
+  }
+
+  .file-locksmith-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__info {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .file-locksmith-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__control {
+    width: 100%;
+    max-width: 100%;
+    margin-inline-start: 0;
+  }
+}
+
+@container (max-width: 420px) {
+  .file-locksmith-inspect__row .uikit-btn {
+    flex-basis: 100%;
+  }
+
+  .file-locksmith-status {
+    white-space: normal;
+  }
 }

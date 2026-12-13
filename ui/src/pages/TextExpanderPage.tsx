@@ -858,7 +858,7 @@ export const TextExpanderPage: FC = () => {
         title={t('textExpander.rulesGroup', 'Snippet Rules')}
         icon={<TextCursorInput size={18} strokeWidth={2.2} aria-hidden="true" />}
       >
-        <Card>
+        <Card className="te-rules-card">
           <div className="te-toolbar">
             <div className="te-search-box">
               <Search size={14} className="te-search-box__icon" aria-hidden="true" />

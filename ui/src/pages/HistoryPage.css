@@ -12,19 +12,26 @@
 .history-toolbar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-sm);
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 7px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  box-shadow: var(--card-highlight);
 }
 
 .history-clear-confirm {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
   padding: 2px;
-  border-radius: var(--radius-md);
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  background: var(--well-bg);
+  border: 1px solid var(--well-border);
 }
 
 .history-spin {
@@ -38,9 +45,10 @@
 
 .history-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--spacing-md);
-  padding: var(--spacing-sm) 0 var(--spacing-md);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+  min-height: 0;
+  padding: 0 0 16px;
   overflow-y: auto;
   align-content: start;
 }
@@ -48,11 +56,11 @@
 .history-card {
   background: var(--card-bg);
   border: 1px solid var(--card-border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   cursor: pointer;
-  box-shadow: var(--shadow-sm), var(--card-highlight);
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), transform 180ms var(--ease-spring);
+  box-shadow: var(--card-highlight);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
   display: flex;
   flex-direction: column;
   text-align: left;
@@ -60,9 +68,8 @@
 }
 
 .history-card:hover {
-  box-shadow: var(--shadow-md), var(--card-highlight);
-  border-color: color-mix(in srgb, var(--primary) 35%, var(--card-border));
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--card-border));
+  background: var(--card-hover);
 }
 
 .history-card:focus-visible {
@@ -85,11 +92,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform var(--transition-normal);
-}
-
-.history-card:hover .history-card-image img {
-  transform: scale(1.04);
 }
 
 .placeholder {
@@ -100,8 +102,7 @@
 .history-card-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(3px);
+  background: rgba(0, 0, 0, 0.30);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -114,10 +115,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
-  border-radius: 9999px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
   background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   font-size: 0.83rem;
   font-weight: 600;
   line-height: 1.4;
@@ -129,11 +130,11 @@
 }
 
 .history-card-info {
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: 10px 12px 11px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  background: var(--bg-elevated);
+  gap: 8px;
+  background: transparent;
 }
 
 .history-card-meta-row {
@@ -141,6 +142,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+}
+
+.history-card-meta-row .timestamp {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .history-card-info .timestamp {
@@ -152,6 +161,7 @@
 }
 
 .history-card-info .dimensions {
+  flex-shrink: 0;
   font-size: var(--text-xs, 0.84rem);
   color: var(--text-muted);
   font-weight: 500;
@@ -162,8 +172,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
 }
 
 .history-card-file-row .uikit-code-badge {
@@ -177,14 +189,21 @@
 .history-card-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   margin-left: auto;
   flex-shrink: 0;
 }
 
 .history-locate-btn {
-  padding: 2px 6px;
-  min-height: 24px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 3px 5px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+}
+
+.history-locate-btn:hover {
+  color: var(--text-primary);
 }
 
 .history-delete-btn:hover {
@@ -203,5 +222,45 @@
   grid-column: 1 / -1;
   background: var(--card-bg);
   border: 1px dashed var(--card-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
+}
+
+@container (max-width: 560px) {
+  .history-toolbar {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .history-clear-confirm {
+    flex: 1 1 100%;
+    justify-content: stretch;
+  }
+
+  .history-clear-confirm .uikit-btn {
+    flex: 1;
+  }
+
+  .history-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .history-card-file-row {
+    flex-wrap: wrap;
+  }
+
+  .history-card-file-row .uikit-code-badge {
+    flex-basis: 100%;
+  }
+
+  .history-card-actions {
+    width: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .history-locate-btn {
+    min-width: 30px;
+    min-height: 30px;
+  }
 }

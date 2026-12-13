@@ -226,7 +226,7 @@
 
 /* ── 编辑部精工页头 (无厚重吸顶条、无彩虹大色块、单色微刻图标底座) ────────── */
 .app__header {
-  padding: 0 0 20px;
+  padding: 0 0 18px;
   margin-bottom: 22px;
   border-bottom: 1px solid var(--hairline);
 }
@@ -239,9 +239,9 @@
 }
 
 .app__header-badge {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -268,20 +268,21 @@
 }
 
 .app__header-title {
-  font-size: 1.38rem;
-  font-weight: 700;
+  font-size: 1.5rem;
+  font-weight: 650;
   color: var(--text-primary);
-  letter-spacing: -0.028em;
+  letter-spacing: -0.032em;
   line-height: 1.24;
   outline: none;
 }
 
 .app__header-subtitle {
+  max-width: 720px;
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-muted);
-  margin-top: 3px;
-  line-height: 1.46;
+  margin-top: 4px;
+  line-height: 1.52;
 }
 
 .app__deep-highlight {

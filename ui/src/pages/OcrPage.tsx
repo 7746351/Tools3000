@@ -926,7 +926,7 @@ export const OcrPage: FC = () => {
                 </div>
               </SettingRow>
 
-              <SubSettingGroup>
+              <SubSettingGroup className="ocr-page__engine-subgroup">
                 {isUsingWindowsOcr ? (
                   <>
                     <SettingRow label={t('ocr.language')} description={t('ocr.languageDesc')}>

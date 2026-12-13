@@ -6,7 +6,7 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-md);
   max-width: 100%;
   padding-bottom: var(--spacing-xl);
   animation: fadeIn 0.3s ease;
@@ -14,11 +14,36 @@
 
 .capture-page__tabs {
   flex-wrap: wrap;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.capture-page .uikit-tab {
+  border-radius: var(--radius-sm);
+}
+
+.capture-page .uikit-tab--active,
+.capture-page .uikit-btn--secondary,
+.capture-page .uikit-segmented,
+.capture-page .uikit-segmented__btn--active {
+  box-shadow: none;
+}
+
+.capture-page .uikit-segmented {
+  max-width: 100%;
+  flex-wrap: wrap;
+  border-radius: var(--radius-md);
+}
+
+.capture-page .uikit-segmented__btn {
+  border-radius: var(--radius-sm);
+  white-space: normal;
 }
 
 .capture-page__panel {
   display: flex;
   flex-direction: column;
+  gap: var(--spacing-lg);
   animation: fadeIn var(--transition-normal);
 }
 
@@ -26,7 +51,8 @@
   display: none !important;
 }
 
-.capture-page__panel > .uikit-group:last-child {
+/* 分组间距统一由面板 flex gap 负责，避免与组件默认下外边距叠加。 */
+.capture-page .uikit-group {
   margin-bottom: 0;
 }
 
@@ -61,18 +87,32 @@
   max-width: 210px;
 }
 
+.capture-page__inline-actions > .uikit-input {
+  flex: 1 1 220px;
+  width: auto;
+  min-width: 0;
+}
+
+.capture-page__record-modes {
+  gap: 6px;
+}
+
+.capture-page__record-modes .uikit-btn {
+  white-space: normal;
+}
+
 .capture-page__exclude-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 36px;
-  min-height: 36px;
-  height: 36px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm, 8px);
+  min-width: 32px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--card-border);
-  background: var(--well-bg);
+  background: transparent;
   color: var(--text-muted);
   font-size: 0.83rem;
   font-weight: 550;
@@ -125,17 +165,17 @@
 
 .capture-page__gif-audio-notice {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  margin: 4px 2px;
-  border-radius: var(--radius-md);
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  margin: 8px 6px;
+  border-radius: var(--radius-sm);
   background: var(--well-bg);
   border: 1px solid var(--well-border);
   color: var(--text-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .capture-page__gif-audio-notice-icon {
@@ -147,16 +187,45 @@
   .capture-page .uikit-setting-row:not(.uikit-setting-row--vertical) {
     flex-wrap: wrap;
     align-items: flex-start;
+    gap: 10px;
+  }
+
+  .capture-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__info {
+    flex-basis: 100%;
+    min-width: 0;
   }
 
   .capture-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__control {
+    width: 100%;
     margin-left: 0;
     max-width: 100%;
   }
 
+  .capture-page .uikit-setting-row__control > .uikit-select-wrapper,
+  .capture-page .uikit-setting-row__control > .hotkey-recorder-wrap {
+    width: 100%;
+    min-width: 0;
+  }
+
   .capture-page__inline-actions {
     justify-content: flex-start;
+    width: 100%;
     max-width: 100%;
+  }
+
+  .capture-page__inline-actions .hotkey-recorder-wrap {
+    flex: 1 1 180px;
+  }
+
+  .capture-page__inline-actions .hotkey-recorder {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .capture-page__inline-actions .uikit-btn {
+    max-width: 100%;
+    white-space: normal;
   }
 
   .capture-page__dir-input {
@@ -178,8 +247,8 @@
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  padding: 0 4px;
-  border-radius: 8px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
 }
 
 .capture-page__toolbar-item:hover {
@@ -197,5 +266,54 @@
   gap: 2px;
   flex-shrink: 0;
   color: var(--text-muted);
+}
+
+/* 页面内引用的业务组件也沿用单层横幅与紧凑工具区。 */
+.capture-page .capture-ctx-shortcuts__banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--well-bg);
+  box-shadow: none;
+}
+
+.capture-page .capture-ctx-shortcuts__scope-pill {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  font-size: var(--text-xs);
+}
+
+.capture-page .capture-ctx-shortcuts__item {
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.capture-page .region-mgr__editor,
+.capture-page .pin-group-row {
+  border-radius: var(--radius-sm);
+}
+
+@container (max-width: 480px) {
+  .capture-page__toolbar-item {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .capture-page__toolbar-item-toggle {
+    flex-basis: 100%;
+  }
+
+  .capture-page__toolbar-item-order {
+    width: 100%;
+    justify-content: flex-end;
+    padding-bottom: 4px;
+  }
+
+  .capture-page .capture-ctx-shortcuts__banner-info {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
 }
 

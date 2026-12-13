@@ -953,9 +953,6 @@ export const GeneralPage: FC<GeneralPageProps> = ({ onNavigate, onOpenOnboarding
               )}
             </div>
           </SettingRow>
-        </Card>
-
-        <Card>
           <SettingRow label={t('general.localConfigTransfer')} description={t('general.localConfigTransferDesc')}>
             <div className="general-page__inline-actions">
               <Button variant="secondary" onClick={handleExportConfig}>

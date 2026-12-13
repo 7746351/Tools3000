@@ -6,9 +6,32 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 1.15rem;
+  gap: 16px;
+  min-width: 0;
   padding-bottom: 2.5rem;
   font-family: var(--font-sans);
+}
+
+.wm-page > .uikit-group {
+  margin-bottom: 0;
+}
+
+.wm-page .uikit-group__header {
+  margin-bottom: 8px;
+}
+
+.wm-page .uikit-group__content {
+  gap: 12px;
+}
+
+.wm-tab-panel > .uikit-card,
+.wm-cascade-stack > .uikit-card {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.wm-page .uikit-badge::before {
+  box-shadow: none;
 }
 
 /* ── 顶部 Hero 卡片与遥测条 ──────────────────────────────────────────────── */
@@ -16,14 +39,19 @@
 .wm-hero-card {
   border: 1px solid var(--card-border);
   background: var(--card-bg);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+
+.wm-page .wm-hero-card .uikit-card__body {
+  padding: 18px 20px 16px;
 }
 
 .wm-hero {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 1.2rem;
+  gap: 20px;
 }
 
 .wm-hero__info {
@@ -37,7 +65,11 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.55rem;
+  gap: 8px;
+}
+
+.wm-hero__title-row .uikit-badge {
+  margin-inline-start: 2px;
 }
 
 .wm-hero__icon {
@@ -54,10 +86,11 @@
 }
 
 .wm-hero__desc {
+  max-width: 72ch;
   margin: 0;
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--text-secondary);
 }
 
@@ -70,16 +103,17 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.65rem;
-  margin-top: 0.95rem;
-  padding-top: 0.85rem;
-  border-top: 1px solid var(--card-border);
+  gap: 10px 16px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
 }
 
 .wm-telemetry-status {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
+  min-width: 0;
 }
 
 .wm-status-dot {
@@ -91,7 +125,6 @@
 
 .wm-status-dot--active {
   background: var(--success);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--success) 55%, transparent);
 }
 
 .wm-status-dot--idle {
@@ -103,10 +136,10 @@
 }
 
 .wm-telemetry-label {
-  font-size: 0.85rem;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 550;
+  line-height: 1.45;
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -114,27 +147,42 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 6px 14px;
+  min-width: 0;
 }
 
 .wm-metric-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0.62rem;
-  border-radius: var(--radius-full);
-  background: var(--well-bg);
-  border: 1px solid var(--well-border);
-  color: var(--text-primary);
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: 0.83rem;
-  font-weight: 550;
+  font-weight: 500;
   line-height: 1.4;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+.wm-metric-pill svg {
+  color: var(--text-muted);
+}
+
+.wm-metric-pill + .wm-metric-pill {
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--hairline);
+}
+
 .wm-metric-pill--muted {
-  color: var(--text-secondary);
+  color: var(--text-muted);
+}
+
+.wm-telemetry-pills .uikit-btn {
+  margin-inline-start: 2px;
 }
 
 .wm-warning-banner {
@@ -167,6 +215,54 @@
 
 /* ── 分段 Tab 活跃点与面板 ──────────────────────────────────────────────── */
 
+.wm-page > .uikit-tabs {
+  flex-wrap: nowrap;
+  width: 100%;
+  max-width: 100%;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--card-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.wm-page > .uikit-tabs .uikit-tab {
+  position: relative;
+  flex: 0 1 auto;
+  justify-content: center;
+  padding: 9px 14px 11px;
+  border: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  white-space: nowrap;
+}
+
+.wm-page > .uikit-tabs .uikit-tab--active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+}
+
+.wm-page > .uikit-tabs .uikit-tab--active::after {
+  content: '';
+  position: absolute;
+  inset-inline: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--primary);
+}
+
+.wm-page .uikit-tab__badge {
+  width: auto;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  background: transparent;
+}
+
 .wm-tab-dot {
   display: inline-block;
   width: 6px;
@@ -178,38 +274,47 @@
 .wm-tab-panel {
   display: flex;
   flex-direction: column;
-  gap: 1.1rem;
+  gap: 16px;
+  min-width: 0;
 }
 
 .wm-cascade-stack {
   display: flex;
   flex-direction: column;
-  gap: 1.1rem;
+  gap: 16px;
+  min-width: 0;
 }
 
 .wm-feature-head-card {
-  border: 1px solid var(--card-border);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.wm-feature-head-card .uikit-card__body {
+  padding: 0 2px;
 }
 
 .wm-feature-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 16px;
 }
 
 .wm-feature-head__info {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 5px;
   min-width: 0;
 }
 
 .wm-feature-head__title {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 0.96rem;
+  gap: 8px;
+  font-size: 1rem;
   font-weight: 650;
   line-height: 1.4;
   color: var(--text-primary);
@@ -221,18 +326,32 @@
 }
 
 .wm-feature-head__desc {
+  max-width: 78ch;
   margin: 0;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--text-secondary);
 }
 
 .wm-feature-head__right {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 10px;
   flex-shrink: 0;
+}
+
+.wm-util-card {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.wm-util-card .uikit-card__body {
+  padding: 16px 18px 10px;
+}
+
+.wm-util-card .wm-feature-head {
+  align-items: center;
 }
 
 /* ── 显示器条与控件 ─────────────────────────────────────────────────────── */
@@ -242,30 +361,36 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.65rem;
-  margin-bottom: 0.9rem;
-  padding-bottom: 0.85rem;
-  border-bottom: 1px solid var(--card-border);
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .wm-monitor-list {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--well-border);
+  border-radius: var(--radius-md);
+  background: var(--well-bg);
 }
 
 .wm-monitor-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.38rem 0.72rem;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 9px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--card-border);
-  background: var(--well-bg);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary);
   font-size: 0.84rem;
-  font-weight: 600;
+  font-weight: 550;
   line-height: 1.4;
   cursor: pointer;
   transition: border-color var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
@@ -290,19 +415,20 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 6px;
+  margin-inline-start: auto;
 }
 
 .wm-fullscreen-callout {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.9rem;
-  padding: 0.68rem 0.9rem;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--card-border));
-  background: color-mix(in srgb, var(--primary) 8%, var(--well-bg));
+  border: 1px solid var(--well-border);
+  background: var(--well-bg);
 }
 
 .wm-fullscreen-callout__body {
@@ -315,9 +441,9 @@
 .wm-fullscreen-callout__title {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
-  font-size: 0.86rem;
-  font-weight: 650;
+  gap: 7px;
+  font-size: 0.84rem;
+  font-weight: 600;
   line-height: 1.4;
   color: var(--text-primary);
 }
@@ -338,9 +464,9 @@
 .wm-desktop-bar {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  margin-bottom: 0.95rem;
-  padding: 0.72rem 0.85rem;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--well-border);
   background: var(--well-bg);
@@ -379,20 +505,21 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.48rem;
+  gap: 6px;
 }
 
 .wm-desktop-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
-  padding: 0.36rem 0.68rem;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--card-border);
-  background: var(--card-bg);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary);
   font-size: 0.84rem;
-  font-weight: 600;
+  font-weight: 550;
   line-height: 1.4;
   cursor: pointer;
   transition: border-color var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
@@ -410,11 +537,10 @@
 }
 
 .wm-desktop-pill__dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--success);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--success) 55%, transparent);
   flex-shrink: 0;
 }
 
@@ -592,13 +718,13 @@
 /* ── Utilities 工具区 ───────────────────────────────────────────────────── */
 
 .wm-utilities-stack {
-  gap: 0.95rem;
+  gap: 12px;
 }
 
 .wm-util-body {
-  margin-top: 0.85rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--card-border);
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: 1px solid var(--hairline);
 }
 
 .wm-color-control {
@@ -621,10 +747,10 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.85rem;
-  padding-top: 0.85rem;
-  border-top: 1px solid var(--card-border);
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px 6px 4px;
+  border-top: 1px solid var(--hairline);
 }
 
 /* ── 编辑工作区 Modal ───────────────────────────────────────────────────── */
@@ -667,22 +793,6 @@
   min-width: 0;
 }
 
-@container (max-width: 760px) {
-  .wm-ws-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .wm-hotkeys-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .wm-hero,
-  .wm-feature-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-}
-
 /* ── v2 离线绑定治理条、QuickSwitch 速查与快捷键矩阵 ─────────────────────── */
 
 .wm-stale-audit-bar {
@@ -690,12 +800,12 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.65rem;
-  margin-bottom: 0.9rem;
-  padding: 0.65rem 0.85rem;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--card-border));
-  background: color-mix(in srgb, var(--primary) 10%, var(--well-bg));
+  border: 1px solid color-mix(in srgb, var(--warning) 28%, var(--well-border));
+  background: color-mix(in srgb, var(--warning) 5%, var(--well-bg));
 }
 
 .wm-stale-audit-bar__text {
@@ -709,7 +819,7 @@
 }
 
 .wm-stale-audit-bar__text svg {
-  color: var(--primary);
+  color: var(--warning);
   flex-shrink: 0;
 }
 
@@ -762,18 +872,24 @@
 .wm-hotkeys-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.7rem 1rem;
+  gap: 0 24px;
+  padding: 2px 8px;
 }
 
 .wm-hotkey-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem;
-  padding: 0.45rem 0.65rem;
-  border-radius: var(--radius-sm);
-  background: var(--well-bg);
-  border: 1px solid var(--well-border);
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+}
+
+.wm-hotkey-item:nth-last-child(-n + 2) {
+  border-bottom: 0;
 }
 
 .wm-hotkey-item.is-inactive {
@@ -786,4 +902,145 @@
   line-height: 1.4;
   color: var(--text-primary);
   min-width: 0;
+}
+
+@container (max-width: 900px) {
+  .wm-monitor-bar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .wm-monitor-actions {
+    margin-inline-start: 0;
+  }
+}
+
+@container (max-width: 760px) {
+  .wm-page {
+    gap: 14px;
+  }
+
+  .wm-page .wm-hero-card .uikit-card__body,
+  .wm-util-card .uikit-card__body {
+    padding: 14px;
+  }
+
+  .wm-ws-grid,
+  .wm-hotkeys-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .wm-hotkeys-grid {
+    gap: 0;
+  }
+
+  .wm-hotkey-item,
+  .wm-hotkey-item:nth-last-child(-n + 2) {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .wm-hotkey-item:last-child {
+    border-bottom: 0;
+  }
+
+  .wm-hero,
+  .wm-feature-head,
+  .wm-util-card .wm-feature-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .wm-hero__switch,
+  .wm-feature-head__right {
+    width: 100%;
+  }
+
+  .wm-feature-head__right {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .wm-telemetry-bar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .wm-telemetry-pills,
+  .wm-monitor-list,
+  .wm-monitor-actions {
+    width: 100%;
+  }
+
+  .wm-monitor-pill {
+    flex: 1 1 auto;
+  }
+
+  .wm-monitor-actions .uikit-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@container (max-width: 560px) {
+  .wm-page > .uikit-tabs {
+    flex-wrap: wrap;
+    border-bottom: 0;
+    gap: 4px;
+  }
+
+  .wm-page > .uikit-tabs .uikit-tab {
+    flex: 1 1 calc(50% - 4px);
+    padding: 8px 10px;
+    border: 1px solid var(--well-border);
+    background: var(--well-bg);
+  }
+
+  .wm-page > .uikit-tabs .uikit-tab--active {
+    border-color: color-mix(in srgb, var(--primary) 36%, var(--well-border));
+    background: var(--primary-dim);
+  }
+
+  .wm-page > .uikit-tabs .uikit-tab--active::after {
+    display: none;
+  }
+
+  .wm-monitor-list {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .wm-monitor-pill {
+    flex-wrap: wrap;
+  }
+
+  .wm-monitor-actions,
+  .wm-desktop-bar__head-actions,
+  .wm-feature-head__right {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .wm-monitor-actions .uikit-btn,
+  .wm-feature-head__right .uikit-btn,
+  .wm-desktop-bar__head-actions .uikit-btn {
+    width: 100%;
+  }
+
+  .wm-color-control,
+  .wm-range-control {
+    flex-wrap: wrap;
+  }
+
+  .wm-hotkey-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .wm-hotkey-item > :last-child,
+  .wm-hotkey-item .hotkey-recorder-wrap {
+    width: 100%;
+    max-width: 100%;
+  }
 }

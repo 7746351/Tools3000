@@ -1597,9 +1597,9 @@ export const GesturePage: FC = () => {
                     </div>
 
                     {/* ── 手势映射表 (手势列表 + 单项开关 + 调序 + 过滤 + CRUD) ── */}
-                    <Card>
+                    <Card className="gesture-mappings-card">
                       <div className="gesture-toolbar">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, flexWrap: 'wrap' }}>
+                        <div className="gesture-toolbar__main">
                           <span className="gesture-toolbar__count">
                             {selectedTarget.kind === 'global' ? t('gesture.globalTableTitle', 'Global Gesture Map') : t('gesture.appTableTitle', '「{{title}}」Gestures', { title: selectedTarget.title })}
                             {' '}({filteredMappings.length}/{currentMappings.length})
@@ -1749,7 +1749,7 @@ export const GesturePage: FC = () => {
 
                                 {/* 2. 动作名称与特性徽章 */}
                                 <span className="gesture-table__col gesture-table__col--action">
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                                  <div className="gesture-action-heading">
                                     <span
                                       className="gesture-action-name"
                                       title={getLocalizedGestureName(m.action.name, t)}
@@ -1887,7 +1887,7 @@ export const GesturePage: FC = () => {
 
                                 {/* 6. 编辑与删除 */}
                                 <span className="gesture-table__col gesture-table__col--actions">
-                                  <div style={{ display: 'flex', gap: '4px' }}>
+                                  <div className="gesture-table__action-group">
                                     <button
                                       className="gesture-icon-btn"
                                       title={tr('common.edit')}

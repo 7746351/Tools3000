@@ -14,7 +14,7 @@
   gap: 16px;
   padding: 22px 24px 18px;
   margin-bottom: 24px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background-color: var(--card-bg);
   background-image: radial-gradient(
     420px 140px at 8% -20%,
@@ -22,7 +22,7 @@
     transparent 70%
   );
   border: 1px solid var(--card-border);
-  box-shadow: var(--shadow-sm), var(--card-highlight);
+  box-shadow: var(--card-highlight);
   overflow: hidden;
 }
 
@@ -322,7 +322,7 @@
   border-radius: 12px;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
-  box-shadow: var(--shadow-sm), var(--card-highlight);
+  box-shadow: var(--card-highlight);
 }
 
 .about-pillars {
@@ -490,7 +490,7 @@
   justify-content: space-between;
   gap: 14px;
   padding: 16px 18px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background-color: var(--card-bg);
   background-image: radial-gradient(
     320px 120px at 96% 0%,
@@ -498,7 +498,7 @@
     transparent 74%
   );
   border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--card-border));
-  box-shadow: var(--shadow-sm), var(--card-highlight);
+  box-shadow: var(--card-highlight);
   box-sizing: border-box;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
@@ -605,7 +605,7 @@
   border-radius: 12px;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
-  box-shadow: var(--shadow-sm), var(--card-highlight);
+  box-shadow: var(--card-highlight);
   overflow: hidden;
   transition: border-color var(--transition-fast);
 }

@@ -365,6 +365,31 @@ export const ClipboardPage: FC = () => {
 
   return (
     <div className="clipboard-page">
+      <section
+        className="clipboard-page__overview"
+        aria-labelledby="clipboard-stats-heading"
+      >
+        <h2 id="clipboard-stats-heading" className="sr-only">{t('clipboardPage.statsTitle', 'Local Persistent Store Overview')}</h2>
+        <div className="clipboard-page__stats-grid">
+          <div className="clipboard-page__stat-card">
+            <span className="clipboard-page__stat-label">{t('clipboardPage.statTotal', 'Saved Entries')}</span>
+            <span className="clipboard-page__stat-value">{stats.totalCount}</span>
+          </div>
+          <div className="clipboard-page__stat-card">
+            <span className="clipboard-page__stat-label">{t('clipboardPage.statPinned', 'Pinned Forever')}</span>
+            <span className="clipboard-page__stat-value">{stats.pinnedCount}</span>
+          </div>
+          <div className="clipboard-page__stat-card">
+            <span className="clipboard-page__stat-label">{t('clipboardPage.statImages', 'Cached Images')}</span>
+            <span className="clipboard-page__stat-value">{stats.imageCount}</span>
+          </div>
+          <div className="clipboard-page__stat-card">
+            <span className="clipboard-page__stat-label">{t('clipboardPage.statDisk', 'Disk Usage')}</span>
+            <span className="clipboard-page__stat-value">{formatDiskSize(stats.diskBytes)}</span>
+          </div>
+        </div>
+      </section>
+
       <SettingGroup
         title={t('clipboardPage.overviewGroup', 'Persistent Clipboard History')}
         icon={<ClipboardList size={18} strokeWidth={2.2} aria-hidden="true" />}
@@ -955,27 +980,6 @@ export const ClipboardPage: FC = () => {
           icon={<HardDrive size={18} strokeWidth={2.2} aria-hidden="true" />}
         >
           <Card>
-            <SettingRow layout="vertical" label={t('clipboardPage.statsTitle', 'Local Persistent Store Overview')}>
-              <div className="clipboard-page__stats-grid">
-                <div className="clipboard-page__stat-card">
-                  <span className="clipboard-page__stat-label">{t('clipboardPage.statTotal', 'Saved Entries')}</span>
-                  <span className="clipboard-page__stat-value">{stats.totalCount}</span>
-                </div>
-                <div className="clipboard-page__stat-card">
-                  <span className="clipboard-page__stat-label">{t('clipboardPage.statPinned', 'Pinned Forever')}</span>
-                  <span className="clipboard-page__stat-value">{stats.pinnedCount}</span>
-                </div>
-                <div className="clipboard-page__stat-card">
-                  <span className="clipboard-page__stat-label">{t('clipboardPage.statImages', 'Cached Images')}</span>
-                  <span className="clipboard-page__stat-value">{stats.imageCount}</span>
-                </div>
-                <div className="clipboard-page__stat-card">
-                  <span className="clipboard-page__stat-label">{t('clipboardPage.statDisk', 'Disk Usage')}</span>
-                  <span className="clipboard-page__stat-value">{formatDiskSize(stats.diskBytes)}</span>
-                </div>
-              </div>
-            </SettingRow>
-
             <SettingRow
               label={t('clipboardPage.maxItemsTitle', 'Maximum Unpinned Entries')}
               description={t('clipboardPage.maxItemsDesc', 'Pinned entries are permanently preserved and never count toward automatic eviction (20 - 5000).')}

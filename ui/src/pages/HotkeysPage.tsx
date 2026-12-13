@@ -479,7 +479,7 @@ export const HotkeysPage: FC = () => {
   return (
     <div className="hotkeys-page" style={{ animation: 'fadeIn 0.25s ease' }}>
       <SettingGroup title={t('general.keyboardShortcuts')} icon={<Keyboard size={20} strokeWidth={2.5} />}>
-        <Card>
+        <Card className="hotkeys-page__global-card">
           <div className="hotkeys-page__toolbar">
             <div className="hotkeys-page__health-bar">
               <div className="hotkeys-page__health-stats">

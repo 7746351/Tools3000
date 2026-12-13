@@ -6,7 +6,8 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-md);
+  min-width: 0;
   padding: 0 0 var(--spacing-xl) 0;
   animation: fadeIn 0.25s ease-out;
 }
@@ -14,7 +15,27 @@
 .keycast-page__cascade {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-md);
+}
+
+.keycast-page .uikit-group {
+  margin-bottom: 0;
+}
+
+.keycast-page .uikit-group__header {
+  margin-bottom: 8px;
+}
+
+.keycast-page .uikit-group__content {
+  gap: 12px;
+}
+
+.keycast-page .uikit-card {
+  box-shadow: none;
+}
+
+.keycast-page .uikit-card__header {
+  flex-wrap: wrap;
 }
 
 .keycast-page__row-label {
@@ -25,25 +46,33 @@
 }
 
 .keycast-page__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--spacing-md);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: var(--card-border);
 }
 
-.keycast-page__grid--three {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.keycast-page__grid > .keycast-page__prop-card {
+  flex: 1 1 calc(50% - 1px);
+}
+
+.keycast-page__grid--three > .keycast-page__prop-card {
+  flex-basis: calc(33.333% - 1px);
 }
 
 @container (max-width: 780px) {
-  .keycast-page__grid--three {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .keycast-page__grid--three > .keycast-page__prop-card {
+    flex-basis: calc(50% - 1px);
   }
 }
 
 @container (max-width: 680px) {
-  .keycast-page__grid,
-  .keycast-page__grid--three {
-    grid-template-columns: minmax(0, 1fr);
+  .keycast-page__grid > .keycast-page__prop-card,
+  .keycast-page__grid--three > .keycast-page__prop-card {
+    flex-basis: 100%;
   }
 }
 
@@ -51,17 +80,16 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  min-width: 0;
   background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
-  padding: 16px 20px;
+  border: 0;
+  border-radius: 0;
+  padding: 14px 16px;
   gap: 12px;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .keycast-page__prop-card:hover {
-  border-color: var(--primary-dim);
-  background: var(--card-hover);
+  background: var(--card-bg);
 }
 
 .keycast-page__prop-header {
@@ -97,11 +125,12 @@
 
 .keycast-page__capsule-wrap {
   display: flex;
+  max-width: 100%;
   background: var(--well-bg);
   padding: 3px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--well-border);
-  box-shadow: var(--well-shadow);
+  box-shadow: none;
   gap: 3px;
 }
 
@@ -112,15 +141,15 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-size: 0.83rem;
   font-weight: 550;
-  line-height: 1.4;
-  white-space: nowrap;
+  line-height: 1.35;
+  white-space: normal;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
@@ -137,7 +166,7 @@
   border-color: var(--thumb-border);
   color: var(--text-primary);
   font-weight: 650;
-  box-shadow: var(--thumb-shadow);
+  box-shadow: none;
 }
 
 .keycast-page__capsule-dot {
@@ -209,8 +238,7 @@
 }
 
 .keycast-page__color-swatch:hover {
-  transform: scale(1.05);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
 }
 
 .keycast-page__color-input {
@@ -228,8 +256,8 @@
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
-  padding-top: var(--spacing-xs);
-  border-top: 1px solid var(--card-border);
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
 }
 
 /* ── 拟真交互式虚拟显示器沙盘 (Interactive Virtual Screen Monitor) ──────── */
@@ -354,8 +382,8 @@
 
 .keycast-page__monitor-hotspot.active {
   border: 1px solid var(--primary);
-  background: rgba(59, 130, 246, 0.22);
-  box-shadow: 0 0 16px var(--primary-dim);
+  background: rgba(59, 130, 246, 0.18);
+  box-shadow: none;
 }
 
 .keycast-page__monitor-hotspot-hint {
@@ -481,34 +509,43 @@
 
 /* ── 按键过滤模式卡片组 ────────────────────────────────────────── */
 .keycast-page__filter-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: var(--card-border);
 }
 
 .keycast-page__filter-card {
   display: flex;
+  flex: 1 1 220px;
   flex-direction: column;
   gap: 8px;
-  padding: 14px 16px;
+  min-width: 0;
+  padding: 13px 15px;
   background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: 0;
   cursor: pointer;
   outline: none;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background 160ms ease;
   text-align: left;
 }
 
 .keycast-page__filter-card:hover {
-  border-color: var(--primary-dim);
   background: var(--card-hover);
 }
 
+.keycast-page__filter-card:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
 .keycast-page__filter-card.active {
-  border-color: var(--primary);
-  background: var(--primary-dim);
-  box-shadow: 0 0 0 1px var(--primary);
+  background: color-mix(in srgb, var(--primary) 6%, var(--card-bg));
+  box-shadow: inset 2px 0 0 var(--primary);
 }
 
 .keycast-page__filter-header {
@@ -554,4 +591,76 @@
   height: 8px;
   border-radius: 50%;
   background: var(--primary);
+}
+
+/* ── 窄屏设置行与颜色操作 ─────────────────────────────────────────────────── */
+
+.keycast-page__color-info {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.keycast-page__restore-capsule {
+  white-space: normal;
+}
+
+@container (max-width: 640px) {
+  .keycast-page .uikit-setting-row:not(.uikit-setting-row--vertical) {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .keycast-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__info {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .keycast-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__control {
+    width: 100%;
+    max-width: 100%;
+    margin-inline-start: 0;
+  }
+
+  .keycast-page .uikit-setting-row__control > .hotkey-recorder-wrap,
+  .keycast-page .uikit-setting-row__control > .hotkey-recorder {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .keycast-page__prop-body {
+    flex-wrap: wrap;
+  }
+}
+
+@container (max-width: 480px) {
+  .keycast-page__prop-card {
+    padding: 13px 14px;
+  }
+
+  .keycast-page__color-row {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .keycast-page__color-info {
+    gap: 6px 8px;
+  }
+
+  .keycast-page__monitor-wrapper {
+    padding: 14px 10px;
+  }
+
+  .keycast-page__monitor-screen {
+    border-width: 5px;
+    border-bottom-width: 8px;
+  }
+
+  .keycast-page__monitor-hotspot {
+    padding: 4px 6px;
+  }
+
+  .keycast-page__action-footer .uikit-btn {
+    width: 100%;
+  }
 }

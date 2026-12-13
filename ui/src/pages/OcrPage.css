@@ -6,8 +6,35 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-md);
   max-width: 100%;
+}
+
+.ocr-page > .uikit-tabs {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.ocr-page .uikit-tab {
+  border-radius: var(--radius-sm);
+}
+
+.ocr-page .uikit-tab--active,
+.ocr-page .uikit-btn--secondary,
+.ocr-page .uikit-segmented,
+.ocr-page .uikit-segmented__btn--active {
+  box-shadow: none;
+}
+
+.ocr-page .uikit-segmented {
+  max-width: 100%;
+  flex-wrap: wrap;
+  border-radius: var(--radius-md);
+}
+
+.ocr-page .uikit-segmented__btn {
+  border-radius: var(--radius-sm);
+  white-space: normal;
 }
 
 .ocr-page__tab-panel {
@@ -15,6 +42,15 @@
   flex-direction: column;
   gap: var(--spacing-lg);
   animation: fadeIn var(--transition-normal);
+}
+
+.ocr-page .uikit-group,
+.ocr-page .translate-workbench > .uikit-group {
+  margin-bottom: 0;
+}
+
+.ocr-page .translate-workbench {
+  gap: var(--spacing-lg);
 }
 
 .ocr-page__row-label {
@@ -35,24 +71,31 @@
   gap: var(--spacing-sm);
   flex-wrap: wrap;
   justify-content: flex-end;
+  max-width: 100%;
+}
+
+.ocr-page__engine-subgroup {
+  margin: 4px 6px 10px 10px;
+  padding-inline-start: 14px;
 }
 
 .ocr-page__engine-banner {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 14px;
   flex-wrap: wrap;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: var(--well-bg);
-  border: 1px solid var(--card-border);
+  border: 1px solid var(--well-border);
+  box-shadow: none;
 }
 
 .ocr-page__engine-banner-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   flex: 1 1 280px;
 }
@@ -81,15 +124,15 @@
 
 .ocr-page__scope-banner {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--primary) 6%, var(--well-bg));
-  border: 1px solid color-mix(in srgb, var(--primary) 20%, var(--card-border));
+  background: var(--well-bg);
+  border: 1px solid var(--well-border);
   font-size: var(--text-xs);
   font-weight: var(--font-medium);
-  line-height: var(--leading-normal);
+  line-height: 1.55;
   color: var(--text-secondary);
 }
 
@@ -121,12 +164,12 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 36px;
-  height: 36px;
-  padding: 0 10px;
-  border-radius: 8px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--card-border);
-  background: var(--well-bg);
+  background: transparent;
   color: var(--text-secondary);
   font-size: 0.83rem;
   font-weight: 550;
@@ -175,16 +218,24 @@
 .ocr-page__pack-stack {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-sm);
+  gap: 10px;
   width: 100%;
 }
 
 .ocr-page__pack-toolbar {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: var(--spacing-md);
+  gap: 10px 14px;
   flex-wrap: wrap;
+}
+
+.ocr-page__pack-toolbar > .uikit-select-wrapper {
+  flex: 0 1 240px;
+}
+
+.ocr-page__pack-toolbar > .ocr-page__pack-summary {
+  align-self: center;
 }
 
 .ocr-page__pack-dir {
@@ -255,16 +306,18 @@
 }
 
 .ocr-page__hint-note {
+  padding: 9px 11px;
+  border-left: 2px solid var(--card-border);
   font-size: var(--text-xs);
   font-weight: var(--font-medium);
   color: var(--text-secondary);
-  line-height: var(--leading-normal);
+  line-height: 1.55;
 }
 
 .ocr-page__script-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--spacing-sm);
+  gap: 10px;
   width: 100%;
 }
 
@@ -272,11 +325,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-sm);
-  padding: 10px 12px;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
   border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  border: 1px solid var(--card-border);
+  background: var(--well-bg);
+  border: 1px solid var(--hairline);
 }
 
 .ocr-page__script-info {
@@ -319,16 +373,106 @@
 .ocr-page__script-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
   flex-shrink: 0;
 }
 
-@container (max-width: 620px) {
+.ocr-page__script-actions .uikit-btn {
+  white-space: normal;
+}
+
+@container (max-width: 680px) {
+  .ocr-page .uikit-setting-row:not(.uikit-setting-row--vertical) {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .ocr-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__info {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .ocr-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__control {
+    width: 100%;
+    max-width: 100%;
+    margin-inline-start: 0;
+  }
+
+  .ocr-page .uikit-setting-row__control > .uikit-select-wrapper,
+  .ocr-page .uikit-setting-row__control > .hotkey-recorder-wrap {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ocr-page .uikit-setting-row__control > .hotkey-recorder-wrap .hotkey-recorder {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ocr-page__hotkey-actions,
+  .ocr-page__engine-banner-actions,
+  .ocr-page__pack-actions {
+    justify-content: flex-start;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .ocr-page__hotkey-actions .hotkey-recorder-wrap {
+    flex: 1 1 180px;
+  }
+
+  .ocr-page__hotkey-actions .hotkey-recorder {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .ocr-page__engine-banner-actions .uikit-select-wrapper,
+  .ocr-page__pack-toolbar > .uikit-select-wrapper {
+    flex: 1 1 220px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ocr-page .uikit-btn {
+    max-width: 100%;
+    white-space: normal;
+  }
+
   .ocr-page__script-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .ocr-page__engine-controls {
     justify-content: flex-start;
+    width: 100%;
+  }
+}
+
+@container (max-width: 460px) {
+  .ocr-page__engine-subgroup {
+    margin-inline-start: 4px;
+    padding-inline-start: 10px;
+  }
+
+  .ocr-page__script-card {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ocr-page__script-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .ocr-page__progress-meta {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ocr-page__progress-stats {
+    flex-shrink: 1;
   }
 }

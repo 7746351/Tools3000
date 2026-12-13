@@ -22,21 +22,26 @@
   flex-wrap: wrap;
 }
 
+.clipboard-page__overview {
+  margin-bottom: 2px;
+}
+
 .clipboard-page__stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
   width: 100%;
 }
 
 .clipboard-page__stat-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
+  gap: 5px;
+  padding: 13px 16px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-secondary);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  box-shadow: var(--card-highlight);
 }
 
 .clipboard-page__stat-label {
@@ -47,8 +52,8 @@
 }
 
 .clipboard-page__stat-value {
-  font-size: 1.15rem;
-  font-weight: 700;
+  font-size: 1.32rem;
+  font-weight: 650;
   line-height: 1.4;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums lining-nums;
@@ -124,9 +129,9 @@
 }
 
 .clipboard-page__mode-card--active {
-  border-color: var(--primary);
-  background: var(--bg-elevated);
-  box-shadow: 0 0 0 2px var(--primary-glow);
+  border-color: color-mix(in srgb, var(--primary) 68%, var(--card-border));
+  background: color-mix(in srgb, var(--primary) 7%, var(--card-bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 12%, transparent);
 }
 
 .clipboard-page__mode-title {

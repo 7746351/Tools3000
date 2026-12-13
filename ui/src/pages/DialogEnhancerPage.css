@@ -1,13 +1,45 @@
 /* ─────────────────────────────────────────────────────────────────────────────
- * DialogEnhancerPage.css — 对话框助手样式
+ * DialogEnhancerPage.css — 对话框助手：分组面板、路径清单与窄屏操作区
  * ───────────────────────────────────────────────────────────────────────────── */
 
 .dialog-page {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
-  padding-bottom: 2rem;
+  gap: var(--spacing-md);
+  min-width: 0;
+  padding-bottom: var(--spacing-xl);
   container-type: inline-size;
+}
+
+.dialog-page__cascade,
+.dialog-page__sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  min-width: 0;
+}
+
+.dialog-page .uikit-group {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.dialog-page .uikit-group__header {
+  margin-bottom: 8px;
+}
+
+.dialog-page .uikit-group__content {
+  min-width: 0;
+  gap: 12px;
+}
+
+.dialog-page .uikit-card {
+  min-width: 0;
+  box-shadow: none;
+}
+
+.dialog-page .uikit-card__header {
+  flex-wrap: wrap;
 }
 
 .dialog-page-loading {
@@ -25,7 +57,7 @@
   padding: 6px 14px 4px;
   background: var(--well-bg);
   border: 1px solid var(--well-border);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   transition: opacity 0.15s ease, border-color 0.15s ease;
 }
 
@@ -41,18 +73,23 @@
   letter-spacing: 0.04em;
 }
 
+/* ── 路径/进程输入与工具按钮 ─────────────────────────────────────────────── */
+
 .dialog-add-row {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 12px;
 }
 
 .dialog-input {
-  flex: 1;
-  height: 36px;
-  padding: 0 0.85rem;
-  font-size: 0.88rem;
+  flex: 1 1 240px;
+  min-width: 0;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  font-size: 0.86rem;
   font-weight: 500;
   line-height: 1.5;
   color: var(--text-primary);
@@ -68,171 +105,328 @@
   background: var(--bg-elevated);
 }
 
+.dialog-add-row .uikit-btn {
+  flex: 0 0 auto;
+  white-space: normal;
+}
+
+/* ── 收藏路径：一个面板内的分隔行 ─────────────────────────────────────────── */
+
 .dialog-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  background: var(--card-border);
 }
 
 .dialog-list-item {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 0.85rem;
-  background: var(--bg-surface);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-sm);
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  background: var(--card-bg);
+  border: 0;
+  border-radius: 0;
 }
 
 .dialog-item-icon {
-  color: var(--primary);
   display: flex;
   align-items: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
 }
 
 .dialog-item-text {
   flex: 1;
-  font-size: 0.88rem;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.86rem;
   font-weight: 500;
   color: var(--text-primary);
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dialog-btn-danger:hover {
+.dialog-item-text .uikit-code-badge,
+.dialog-memory-path .uikit-code-badge {
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+}
+
+.dialog-page .dialog-btn-danger.uikit-btn {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.dialog-page .dialog-btn-danger.uikit-btn--ghost {
+  border-color: transparent;
+}
+
+.dialog-page .dialog-btn-danger.uikit-btn:hover:not(:disabled) {
   color: var(--danger) !important;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 24%, transparent);
 }
 
 .dialog-empty {
-  padding: 1.25rem;
+  padding: 20px 14px;
   text-align: center;
   color: var(--text-muted);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 500;
+  background: var(--well-bg);
+  border: 1px dashed var(--well-border);
+  border-radius: var(--radius-sm);
 }
 
+/* ── 应用记忆表 ───────────────────────────────────────────────────────────── */
+
 .dialog-memories-toolbar {
-  margin-bottom: 1rem;
   display: flex;
   justify-content: flex-end;
+  margin-bottom: 8px;
 }
 
 .dialog-memories-table {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  background: var(--card-border);
 }
 
 .dialog-memory-row {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
-  padding: 0.6rem 0.85rem;
-  background: var(--bg-surface);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-sm);
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 12px;
+  background: var(--card-bg);
+  border: 0;
+  border-radius: 0;
+}
+
+.dialog-memory-proc {
+  display: flex;
+  align-items: center;
+  flex: 0 1 180px;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
 }
 
 .dialog-proc-badge {
   display: inline-block;
-  padding: 2px 8px;
+  min-width: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
   font-size: 0.83rem;
   font-family: var(--font-mono);
   font-weight: 600;
   color: var(--text-primary);
-  background: var(--well-bg);
-  border: 1px solid var(--well-border);
-  border-radius: 6px;
+  background: transparent;
+  border: 0;
+  white-space: normal;
 }
 
 .dialog-memory-path {
-  flex: 1;
-  font-size: 0.88rem;
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.85rem;
   font-weight: 500;
   color: var(--text-secondary);
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dialog-memory-time {
+  flex-shrink: 0;
   font-size: 0.83rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums lining-nums;
   font-feature-settings: "tnum" 1;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .dialog-memory-action {
   display: flex;
-  gap: 0.25rem;
+  flex: 0 0 auto;
+  gap: 2px;
 }
 
-.dialog-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-}
-
-.dialog-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.25rem 0.65rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--card-border);
-  border-radius: 6px;
-  font-size: 0.84rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.dialog-chip-remove {
-  background: none;
-  border: none;
+.dialog-memory-action .uikit-btn {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-color: transparent;
   color: var(--text-muted);
-  cursor: pointer;
-  padding: 0 0.1rem;
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1;
-}
-
-.dialog-chip-remove:hover {
-  color: var(--danger);
 }
 
 .dialog-fixed-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: 0.4rem;
-  padding: 1.5px 7px;
-  font-size: var(--text-xs, 0.84rem);
+  padding: 0;
+  font-size: var(--text-xs, 0.82rem);
   font-weight: 550;
-  color: var(--text-secondary);
-  background: var(--well-bg);
-  border: 1px solid var(--well-border);
-  border-radius: 6px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  white-space: nowrap;
 }
 
 .dialog-fixed-badge::before {
   content: '';
-  width: 5.5px;
-  height: 5.5px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--success);
   flex-shrink: 0;
 }
 
-@container (max-width: 560px) {
-  .dialog-add-row {
-    flex-wrap: wrap;
+/* ── 黑名单：紧凑、低装饰的可删除条目 ─────────────────────────────────────── */
+
+.dialog-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.dialog-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 4px 3px 8px;
+  background: var(--well-bg);
+  border: 1px solid var(--well-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.dialog-chip .uikit-code-badge {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+}
+
+.dialog-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.dialog-chip-remove:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
+.dialog-chip-remove:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* ── 窄屏：设置控件独占一行，记忆信息允许换行 ─────────────────────────────── */
+
+@container (max-width: 680px) {
+  .dialog-page .uikit-setting-row:not(.uikit-setting-row--vertical) {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .dialog-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__info {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .dialog-page .uikit-setting-row:not(.uikit-setting-row--vertical) .uikit-setting-row__control {
+    width: 100%;
+    max-width: 100%;
+    margin-inline-start: 0;
+  }
+
+  .dialog-page .uikit-setting-row__control > .uikit-select-wrapper,
+  .dialog-page .uikit-setting-row__control > .hotkey-recorder-wrap,
+  .dialog-page .uikit-setting-row__control > .hotkey-recorder {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .dialog-memory-row {
     flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .dialog-memory-proc {
+    flex: 1 1 160px;
+  }
+
+  .dialog-memory-path {
+    order: 3;
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dialog-memory-path .uikit-code-badge {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dialog-memory-time {
+    margin-inline-start: auto;
+  }
+}
+
+@container (max-width: 520px) {
+  .dialog-add-row {
+    flex-wrap: wrap;
+  }
+
+  .dialog-add-row .dialog-input {
+    flex-basis: 100%;
+  }
+
+  .dialog-add-row .uikit-btn {
+    flex: 1 1 auto;
+  }
+
+  .dialog-memory-time {
+    order: 4;
+    width: 100%;
+    margin-inline-start: 0;
+  }
+
+  .dialog-memory-action {
+    margin-inline-start: auto;
   }
 }

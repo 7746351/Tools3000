@@ -618,6 +618,7 @@ export const PicasaViewerPage: FC = () => {
                 <Button
                   variant="ghost"
                   size="sm"
+                  className="picasa-viewer-btn-danger"
                   disabled={!status.installed || busyAction !== null}
                   onClick={() => { void handleUnassociateAll(); }}
                 >
