@@ -1444,16 +1444,6 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
     tray.onClipboard([]() {
         tools3000::ui::activeClipboardPopupHost().show(GetModuleHandleW(nullptr));
     });
-    tray.onNotes([]() {
-        if (!tools3000::notes::isNotesModuleEnabled()) {
-            tools3000::core::EventBus::instance().publish(tools3000::core::ShowToastEvent{
-                tools3000::core::trWCstr(
-                    L"请先在「功能模块」中开启随笔与待办",
-                    L"Enable Notes & To-dos in Modules first")});
-            return;
-        }
-        tools3000::ui::NotesWindow::instance().show(GetModuleHandleW(nullptr));
-    });
     tray.onPauseGesture([]() { tools3000::core::EventBus::instance().publish(tools3000::core::ActionToggleGesturePauseEvent{}); });
     tray.onQuickFeature([](const std::string& feature) {
         auto& bus = tools3000::core::EventBus::instance();
@@ -2054,24 +2044,6 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
         "/hotkeys/Translate Selection", translateFallback.toString());
     const auto translateHotkey = translateText.empty() ? tools3000::core::HotkeyDef{}
         : tools3000::core::HotkeyDef::fromString(translateText).value_or(translateFallback);
-    // 随记与待办：全局呼出独立窗口（Alt+N，可在快捷键设置中修改/清空）
-    const tools3000::core::HotkeyDef notesFallback{tools3000::core::ModKey::Alt, 'N'};
-    const auto notesHotkeyText = tools3000::core::ConfigManager::instance().get<std::string>(
-        "/hotkeys/Open Notes", notesFallback.toString());
-    const auto notesHotkey = notesHotkeyText.empty() ? tools3000::core::HotkeyDef{}
-        : tools3000::core::HotkeyDef::fromString(notesHotkeyText).value_or(notesFallback);
-    tools3000::core::HotkeyManager::instance().registerHotkey("Open Notes", notesHotkey, []() {
-        HWND fg = GetForegroundWindow();
-        if (fg && (tools3000::core::WinUtils::shouldSuspendHotkeysForWindow(fg) ||
-                   tools3000::core::WinUtils::isWindowGloballyExcluded(fg))) {
-            return;
-        }
-        if (!tools3000::notes::isNotesModuleEnabled()) {
-            return;
-        }
-        tools3000::ui::NotesWindow::instance().toggle(GetModuleHandleW(nullptr));
-    });
-
     // 启动器：Alt+Space 全局呼出，应用/系统命令/计算/网页搜索一站直达
     const tools3000::core::HotkeyDef launcherFallback{tools3000::core::ModKey::Alt, VK_SPACE};
     const auto launcherHotkeyText = tools3000::core::ConfigManager::instance().get<std::string>(
@@ -2717,12 +2689,6 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
             else searchWnd.show(GetModuleHandleW(nullptr));
         } else if (action == "clipboard") {
             tools3000::ui::activeClipboardPopupHost().show(GetModuleHandleW(nullptr));
-        } else if (action == "notes") {
-            if (!tools3000::notes::isNotesModuleEnabled()) {
-                return {{"success", false}, {"error", "notes module disabled"}};
-            }
-            // Settings Sidebar → "随笔与待办"：用 toggle 让 Slint 侧做 panel 显隐切换
-            tools3000::ui::NotesWindow::instance().toggle(GetModuleHandleW(nullptr));
         } else if (action == "screenshot") {
             tools3000::core::EventBus::instance().publish(tools3000::core::ActionTriggerScreenshotEvent{});
         } else if (action == "recording") {

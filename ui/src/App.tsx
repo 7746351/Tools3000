@@ -24,7 +24,6 @@ import { getPageMetadata, PAGE_DEFINITIONS } from './pages/registry';
 import { isBuiltinPluginId, isPluginActiveInSet, resolveExtensionRoute } from './config/routes';
 import { consumePendingDeepNavigation, emitDeepNavigation, type DeepNavigationPayload } from './config/settingsSearchIndex';
 import { bridgeRequest, useBridgeEvent } from './hooks/useBridge';
-import { useNotesModuleEnabled } from './hooks/useNotesModule';
 import {
   applyLocalAppearance,
   isAccentColor,
@@ -61,8 +60,6 @@ const KeyStatsPage = lazy(() => import('./pages/KeyStatsPage').then((module) => 
 const HotCornerPage = lazy(() => import('./pages/HotCornerPage').then((module) => ({ default: module.HotCornerPage })));
 const SearchPage = lazy(() => import('./pages/SearchPage').then((module) => ({ default: module.SearchPage })));
 const ClipboardPage = lazy(() => import('./pages/ClipboardPage').then((module) => ({ default: module.ClipboardPage })));
-// NotesApp 已废弃：随笔与待办全面由 Slint 原生侧笺承载（Alt+N / 托盘 / 胶囊入口），
-// Settings 侧栏点击「随笔与待办」时直接 bridge action 唤醒 Slint 独立窗口，不再渲染 WebView2 版 NotesApp。
 const TextExpanderPage = lazy(() => import('./pages/TextExpanderPage').then((module) => ({ default: module.TextExpanderPage })));
 const KeycastPage = lazy(() => import('./pages/KeycastPage').then((module) => ({ default: module.KeycastPage })));
 const SpotlightPage = lazy(() => import('./pages/SpotlightPage').then((module) => ({ default: module.SpotlightPage })));
@@ -158,14 +155,6 @@ function App() {
   const contentContainerRef = useRef<HTMLDivElement>(null);
 
   const handleNavSelect = useCallback((nav: NavId) => {
-    // Notes 已由 Slint 原生侧笺承载：Settings 侧栏点击只负责唤醒 Slint 独立窗口，
-    // 不在 WebView2 内部渲染任何页面（彻底绕开 NotesApp.tsx 旧版 WebView2 实现）。
-    if (nav === 'notes') {
-      void bridgeRequest('actions.notes', undefined, { silent: true }).catch(() => undefined);
-      toast.info('随笔与待办已唤起（Alt+N 快速呼出）', { id: 'notes-slint-opened' });
-      // 不更新 activeNav：保持 Sidebar 停留在上一个页面，避免 WebView2 路由切换
-      return;
-    }
     activeNavRef.current = nav;
     setActiveNav(nav);
     setRetainedDisabledNav((prev) => (prev === nav ? prev : null));
@@ -559,10 +548,7 @@ function App() {
     [installedExtensions],
   );
 
-  const notesModuleEnabled = useNotesModuleEnabled();
-
   const isNavActive = useCallback((navId: NavId): boolean => {
-    if (navId === 'notes' && !notesModuleEnabled) return false;
     const pageDef = PAGE_DEFINITIONS.find((p) => p.id === navId);
     if (pageDef) {
       if (pageDef.requiresPlugin) {
@@ -580,7 +566,7 @@ function App() {
       return activePluginIds.includes(navId);
     }
     return installedExtensionIds.includes(navId);
-  }, [activePlugins, activePluginIds, installedExtensionIds, notesModuleEnabled, plugins.length]);
+  }, [activePlugins, activePluginIds, installedExtensionIds, plugins.length]);
 
   const currentNavActive = isNavActive(activeNav);
 
@@ -609,10 +595,6 @@ function App() {
       case 'history':         return <HistoryPage />;
       case 'search':          return <SearchPage />;
       case 'clipboard':       return <ClipboardPage />;
-      // notes 已由 Slint 原生侧笺承载：handleNavSelect 提前拦截 bridge action，
-      // 理论上不会走到 switch；若启动时 localStorage 残留 last-nav=notes，
-      // 也直接落入 default → GeneralPage，避免引用已废弃的 NotesPage 变量导致
-      // "界面暂时无法显示" ErrorBoundary 崩溃。
       case 'text_expander':   return <TextExpanderPage />;
       case 'window_manager':    return <WindowManagerPage />;
       case 'keyboard_remapper': return <KeyboardRemapperPage />;

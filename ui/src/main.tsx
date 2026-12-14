@@ -13,14 +13,12 @@ const loadSettingsApp = () => import('./App.tsx')
 const loadSearchApp = () => import('./SearchApp.tsx')
 const loadTrayApp = () => import('./TrayApp.tsx')
 const loadQuickLookApp = () => import('./QuickLookApp.tsx')
-const loadNotesApp = () => import('./NotesApp.tsx')
 const loadLauncherApp = () => import('./LauncherApp.tsx')
 
 const SettingsApp = lazy(loadSettingsApp)
 const SearchApp = lazy(loadSearchApp)
 const TrayApp = lazy(loadTrayApp)
 const QuickLookApp = lazy(loadQuickLookApp)
-const NotesApp = lazy(loadNotesApp)
 const LauncherApp = lazy(loadLauncherApp)
 
 class ErrorBoundary extends Component<{children: ReactNode}, {hasError: boolean, error: Error | null}> {
@@ -59,7 +57,6 @@ class ErrorBoundary extends Component<{children: ReactNode}, {hasError: boolean,
 const isSearch = window.location.pathname === '/search' || window.location.hash.includes('/search') || window.location.search.includes('search=1');
 const isTray = window.location.search.includes('tray=1');
 const isQuickLook = window.location.pathname === '/quicklook' || window.location.hash.includes('/quicklook') || window.location.search.includes('quicklook=1');
-const isNotes = window.location.pathname === '/notes' || window.location.hash.includes('/notes');
 const isLauncher = window.location.pathname === '/launcher' || window.location.hash.includes('/launcher');
 
 try {
@@ -83,8 +80,6 @@ if (isTray) {
   document.documentElement.dataset.surface = 'search';
 } else if (isQuickLook) {
   document.documentElement.dataset.surface = 'quicklook';
-} else if (isNotes) {
-  document.documentElement.dataset.surface = 'notes';
 } else if (isLauncher) {
   document.documentElement.dataset.surface = 'launcher';
 }
@@ -120,7 +115,6 @@ const preloadActiveSurface = (): Promise<{ default: ComponentType } | null> => {
   if (isTray) return loadTrayApp()
   if (isSearch) return loadSearchApp()
   if (isQuickLook) return loadQuickLookApp()
-  if (isNotes) return loadNotesApp()
   if (isLauncher) return loadLauncherApp()
   return loadSettingsApp()
 }
@@ -131,7 +125,7 @@ void Promise.all([i18nReady.catch(() => undefined), surfacePreloadPromise]).then
   const ActiveSurface = preloaded?.default
   const fallbackSurface = isTray
     ? <TrayApp />
-    : (isSearch ? <SearchApp /> : (isQuickLook ? <QuickLookApp /> : (isNotes ? <NotesApp /> : (isLauncher ? <LauncherApp /> : <SettingsApp />))))
+    : (isSearch ? <SearchApp /> : (isQuickLook ? <QuickLookApp /> : (isLauncher ? <LauncherApp /> : <SettingsApp />)))
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

@@ -27,7 +27,6 @@ export const HOTKEY_LABEL_KEYS: Readonly<Record<string, string>> = {
   'Toggle Paste Queue Recording': 'clipboard.queueHotkeyRecord',
   'Paste Queue Auto-Fill Tab': 'clipboard.queueHotkeyAutoFill',
   'Translate Selection': 'general.shortcutTranslateSelection',
-  'Open Notes': 'notes.hotkeyOpen',
   'Open Launcher': 'launcher.hotkeyOpen',
   'Pin Toggle': 'general.shortcutPinToggle',
   'Pin Paste': 'general.shortcutPinPaste',

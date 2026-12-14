@@ -13,7 +13,6 @@ import { Search, X, CornerDownRight, Power } from 'lucide-react';
 import { toast } from 'sonner';
 import { CodeBadge } from './UIKit';
 import { bridgeRequest } from '../hooks/useBridge';
-import { useNotesModuleEnabled } from '../hooks/useNotesModule';
 import type { PluginStatus } from '../pages/PluginsPage';
 import './Sidebar.css';
 import {
@@ -51,7 +50,6 @@ const SIDEBAR_KEYWORD_KEYS: Partial<Record<NavId, string>> = {
   hotkeys: 'sidebar.kw_hotkeys',
   search: 'sidebar.kw_search',
   clipboard: 'sidebar.kw_clipboard',
-  notes: 'sidebar.kw_notes',
   text_expander: 'sidebar.kw_text_expander',
   window_manager: 'sidebar.kw_window_manager',
   keyboard_remapper: 'sidebar.kw_keyboard_remapper',
@@ -138,10 +136,8 @@ export const Sidebar: FC<SidebarProps> = ({
     isPluginActiveInSet(activePlugins, item.requiresPlugin);
 
   const systemNavItems = APP_ROUTES.filter((r) => r.category === 'system');
-  const notesModuleEnabled = useNotesModuleEnabled();
   const availableCoreTools = APP_ROUTES
     .filter((r) => r.category === 'core_tools')
-    .filter((r) => r.id !== 'notes' || notesModuleEnabled)
     .filter(isItemAvailable);
   const insightNavItems = APP_ROUTES.filter((r) => r.category === 'insights');
   const extensionNavItems = useMemo(() => {
