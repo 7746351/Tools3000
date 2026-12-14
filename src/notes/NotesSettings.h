@@ -13,9 +13,10 @@
 
 namespace tools3000::notes {
 
-/// 默认开启：升级用户无需任何额外操作即可继续使用既有数据
+/// 默认关闭：Slint 侧笺（随笔与待办）实现体验未达预期，本轮全局禁用。
+/// 用户可在「功能模块」页手动重新开启。
 inline bool isNotesModuleEnabled() {
-    return tools3000::core::ConfigManager::instance().get<bool>("/notes/moduleEnabled", true);
+    return tools3000::core::ConfigManager::instance().get<bool>("/notes/moduleEnabled", false);
 }
 
 inline void setNotesModuleEnabled(bool enabled) {

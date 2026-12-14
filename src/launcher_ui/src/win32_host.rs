@@ -205,11 +205,13 @@ unsafe extern "system" fn subclass_proc(
     _data: usize,
 ) -> LRESULT {
     match msg {
-        WM_ACTIVATE_MSG => {
-            if (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE_STATE {
-                crate::ui_runtime::emit_action("{\"action\":\"blur\"}");
-            }
-        }
+        // WM_ACTIVATE_MSG 失焦不再自动 hide —— 用户反馈启动器打开后点一下外部窗口就消失，
+        // 搜索内容/输入全丢。改为只在 Esc、Win+Space 再次按下、或 emit_action("hide") 时才关。
+        // WM_ACTIVATE_MSG => {
+        //     if (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE_STATE {
+        //         crate::ui_runtime::emit_action("{\"action\":\"blur\"}");
+        //     }
+        // }
         WM_DROPFILES_MSG => {
             handle_file_drop(hwnd, wparam);
             return LRESULT(0);
