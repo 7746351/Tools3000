@@ -178,6 +178,13 @@ void SlintNotesHost::toggle() {
     if (!ensureLoaded()) {
         return;
     }
+    // 首次 toggle 前必须先把 EntryUi + NotesStore 状态推到 Slint 侧，
+    // 否则 Rust runtime 里 entryVisible=false 时 EntryUi 不会被创建，
+    // 用户会看到"面板出来了但边缘胶囊永远不见"的 SideNote 形态破相。
+    static std::atomic<bool> s_seeded{false};
+    if (!s_seeded.exchange(true)) {
+        pushState(true);  // entry 常驻 + 按当前 m_visible 决定 panel 是否显示
+    }
     const int visible = m_api.togglePanel();
     m_visible.store(visible != 0, std::memory_order_release);
 }

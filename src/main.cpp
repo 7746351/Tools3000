@@ -2069,7 +2069,7 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
         if (!tools3000::notes::isNotesModuleEnabled()) {
             return;
         }
-        tools3000::ui::NotesWindow::instance().show(GetModuleHandleW(nullptr));
+        tools3000::ui::NotesWindow::instance().toggle(GetModuleHandleW(nullptr));
     });
 
     // 启动器：Alt+Space 全局呼出，应用/系统命令/计算/网页搜索一站直达
@@ -2721,7 +2721,8 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
             if (!tools3000::notes::isNotesModuleEnabled()) {
                 return {{"success", false}, {"error", "notes module disabled"}};
             }
-            tools3000::ui::NotesWindow::instance().show(GetModuleHandleW(nullptr));
+            // Settings Sidebar → "随笔与待办"：用 toggle 让 Slint 侧做 panel 显隐切换
+            tools3000::ui::NotesWindow::instance().toggle(GetModuleHandleW(nullptr));
         } else if (action == "screenshot") {
             tools3000::core::EventBus::instance().publish(tools3000::core::ActionTriggerScreenshotEvent{});
         } else if (action == "recording") {

@@ -179,11 +179,18 @@ fn slint_thread_main(ready: mpsc::SyncSender<bool>) {
     el_builder.with_any_thread(true);
     let selector = slint::BackendSelector::new()
         .backend_name("winit".to_string())
-        .renderer_name("software".to_string())
+        // femtovg：GPU 加速向量渲染，兼容 transparent 窗口且不产软件渲染的边缘白边/文字乱码
+        .renderer_name("femtovg".to_string())
         .with_winit_event_loop_builder(el_builder)
         .with_winit_window_attributes_hook(|mut attrs| {
-            // 便签/入口/面板都属于工具窗口：不抢占前台，只由显式操作聚焦
-            attrs = attrs.with_transparent(true).with_skip_taskbar(true).with_active(false);
+            // 所有便签类窗口均为无边框工具窗口：不抢占前台、跳过任务栏、无装饰、透明背景
+            // （Slint 组件声明了 frame:false，此处再显式关闭 decorations 双保险，避免 winit
+            //  在 Windows 上为 transparent 窗口残留 WS_CAPTION 顶部白边）
+            attrs = attrs
+                .with_transparent(true)
+                .with_decorations(false)
+                .with_skip_taskbar(true)
+                .with_active(false);
             if let Some(hints) = crate::win32_host::current_create_hints() {
                 attrs = attrs.with_active(hints.active);
                 if let Some((x, y, w, h)) = hints.initial_rect {

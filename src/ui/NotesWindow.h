@@ -36,6 +36,9 @@ public:
     /// 创建并显示窗口（已创建则恢复至配置中的显示形态）
     void show(HINSTANCE hInstance);
 
+    /// 切换显隐（Alt+N 等快捷键用：Slint 侧 seed EntryUi + toggle panel；WebView2 回退侧做窗口级 toggle）
+    void toggle(HINSTANCE hInstance);
+
     /// 隐藏窗口（保留 WebView 与状态）
     void hide();
 

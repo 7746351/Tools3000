@@ -284,6 +284,20 @@ void NotesWindow::show(HINSTANCE hInstance) {
     SetForegroundWindow(m_hwnd);
 }
 
+void NotesWindow::toggle(HINSTANCE hInstance) {
+    // Slint toggle 语义：首次 seed EntryUi + 切换 panel 显隐；
+    // DLL 不可用时回退 WebView2 侧：已显示则隐藏，未显示则 show
+    if (SlintNotesHost::instance().isDllAvailable()) {
+        SlintNotesHost::instance().toggle();
+        return;
+    }
+    if (m_hwnd && IsWindow(m_hwnd) && IsWindowVisible(m_hwnd) && !IsIconic(m_hwnd)) {
+        hide();
+    } else {
+        show(hInstance);
+    }
+}
+
 void NotesWindow::hide() {
     if (SlintNotesHost::instance().isActive()) {
         SlintNotesHost::instance().hide();

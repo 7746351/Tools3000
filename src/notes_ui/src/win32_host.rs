@@ -191,6 +191,8 @@ pub fn install_panel_hooks(hwnd: HWND) {
             &preference as *const _ as *const c_void,
             std::mem::size_of::<i32>() as u32,
         );
+        // NotesPanel 需要：HTCAPTION 让标题栏可拖动、WM_EXITSIZEMOVE 记录位置、WM_CLOSE 关闭面板
+        let _ = SetWindowSubclass(hwnd, Some(panel_subclass_proc), SUBCLASS_ID, 0);
     }
 }
 
@@ -435,6 +437,47 @@ unsafe extern "system" fn note_subclass_proc(
         }
         WM_CLOSE_MSG => {
             queue_collapse(hwnd);
+            return LRESULT(0);
+        }
+        _ => {}
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+/// NotesPanel 窗口的 Win32 子类化：顶部区域作为 HTCAPTION 让标题栏可拖动，
+/// WM_CLOSE 拦截不销毁窗口（只是隐藏，让 Slint 侧可以 toggle 回来）。
+/// EntryUi（边缘胶囊）和 NoteCard 不需要此 proc。
+unsafe extern "system" fn panel_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    match msg {
+        WM_NCHITTEST_MSG => {
+            let mut rect = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rect);
+            let scale = dpi_for(hwnd) as f32 / 96.0;
+            let bar_h = (TITLE_BAR_HEIGHT as f32 * scale) as i32;
+
+            let screen_x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let screen_y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let mut client = POINT { x: screen_x, y: screen_y };
+            let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut client);
+
+            // 顶部 36dp 条带（可在 slint NotesPanel 里绘制了标题栏后再调整高度）
+            if client.y >= 0 && client.y < bar_h {
+                return LRESULT(HTCAPTION_HIT as isize);
+            }
+            return LRESULT(HTCLIENT_HIT as isize);
+        }
+        WM_CLOSE_MSG => {
+            // 关闭按钮 → 隐藏面板而不是销毁，让 toggle_panel() 可以重新显示
+            let _ = slint::invoke_from_event_loop(|| {
+                crate::ui_runtime::set_panel_visible(false);
+            });
             return LRESULT(0);
         }
         _ => {}
