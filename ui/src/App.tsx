@@ -609,7 +609,10 @@ function App() {
       case 'history':         return <HistoryPage />;
       case 'search':          return <SearchPage />;
       case 'clipboard':       return <ClipboardPage />;
-      case 'notes':           return <div className="notes-embed"><NotesPage /></div>;
+      // notes 已由 Slint 原生侧笺承载：handleNavSelect 提前拦截 bridge action，
+      // 理论上不会走到 switch；若启动时 localStorage 残留 last-nav=notes，
+      // 也直接落入 default → GeneralPage，避免引用已废弃的 NotesPage 变量导致
+      // "界面暂时无法显示" ErrorBoundary 崩溃。
       case 'text_expander':   return <TextExpanderPage />;
       case 'window_manager':    return <WindowManagerPage />;
       case 'keyboard_remapper': return <KeyboardRemapperPage />;
