@@ -363,7 +363,7 @@ export component EntryUi inherits Window {
     callback secondary();
 
     // 工具窗口：无边框 + 透明 + 无任务栏条目，靠 Win32 层置顶与跳过任务栏
-    frame: false;
+    no-frame: true;
     width: 56px;
     height: 56px;
     background: transparent;
@@ -434,7 +434,7 @@ export component EntryUi inherits Window {
 
 export component NotesPanel inherits Window {
     // 无边框：避免 winit 自动创建 WS_CAPTION 产生顶部白边；窗口几何由 Rust Win32 层精确控制
-    frame: false;
+    no-frame: true;
 
     in-out property <[TodoRow]> todos: [];
     in-out property <[NoteRow]> note-items: [];
@@ -1017,7 +1017,7 @@ export component NotesPanel inherits Window {
 
 export component NoteCard inherits Window {
     // 无边框：NoteCard 的拖动/缩放靠 Win32 子类化命中测试，不需要系统标题栏
-    frame: false;
+    no-frame: true;
 
     in property <string> note-id: "";
     in-out property <string> note-title: "";
