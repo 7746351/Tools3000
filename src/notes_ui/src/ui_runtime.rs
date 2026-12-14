@@ -742,6 +742,9 @@ fn reconcile_notes(notes: &[NoteDto]) {
         } else {
             note.dock_side.clone()
         };
+        // 默认 collapsed=true：避免首次 seed 时 NotesStore 历史数据瞬间弹出一堆大窗口，
+        // 先以书签条形态 show，用户在面板点"打开便签"时再 expand。
+        let should_collapse = true;
         let runtime = NoteRuntime {
             ui,
             hwnd: hwnd.0 as isize,
@@ -749,7 +752,7 @@ fn reconcile_notes(notes: &[NoteDto]) {
             y,
             expanded_w,
             expanded_h,
-            collapsed: note.collapsed,
+            collapsed: should_collapse,
             docked: note.docked,
             side,
             slot: note.dock_slot,
@@ -760,8 +763,8 @@ fn reconcile_notes(notes: &[NoteDto]) {
         NOTES.with(|map| {
             map.borrow_mut().insert(note.id.clone(), runtime);
         });
-        crate::win32_host::set_note_collapsed(hwnd, note.collapsed);
-        apply_note_geometry(&note.id, x, y, expanded_w, expanded_h, note.collapsed);
+        crate::win32_host::set_note_collapsed(hwnd, should_collapse);
+        apply_note_geometry(&note.id, x, y, expanded_w, expanded_h, should_collapse);
         index += 1;
     }
     relayout_docks();

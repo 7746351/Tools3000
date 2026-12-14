@@ -37,8 +37,9 @@ const WM_NCLBUTTONDBLCLK_MSG: u32 = 0x00A3;
 const HTCAPTION_HIT: usize = 2;
 const HTBOTTOMRIGHT_HIT: usize = 17;
 const HTCLIENT_HIT: usize = 1;
+// 与 notes.slint NotesPanel 头部 Rectangle 高度对齐（L512 height: 46px）
 const TITLE_GRIP_WIDTH: i32 = 26;
-const TITLE_BAR_HEIGHT: i32 = 36;
+const TITLE_BAR_HEIGHT: i32 = 46;
 const RESIZE_CORNER: i32 = 18;
 
 #[derive(Clone, Copy, Default)]

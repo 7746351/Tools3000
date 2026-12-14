@@ -218,7 +218,7 @@ std::string SlintNotesHost::buildStateJson(bool entryVisible) const {
 
     const json payload = {
         {"lang", tools3000::core::UiI18n::getEffectiveLanguageTag()},
-        {"theme", config.get<std::string>(kThemeConfigKey, "graphite")},
+        {"theme", config.get<std::string>(kThemeConfigKey, "cloud")},
         {"scale", static_cast<double>(scale > 0.2f ? scale : 1.0f)},
         {"entryVisible", entryVisible},
         {"panelVisible", m_visible.load(std::memory_order_acquire)},
