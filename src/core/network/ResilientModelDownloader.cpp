@@ -799,6 +799,15 @@ DownloadOutcome ResilientModelDownloader::downloadToPartFile(
     const std::shared_ptr<DownloadCancelToken>& cancelToken,
     const DownloadProgressCallback& onProgress) {
     DownloadOutcome outcome{};
+#ifdef TOOLS3000_OFFLINE_BUILD
+    (void)mirrors;
+    (void)partFilePath;
+    (void)options;
+    (void)cancelToken;
+    (void)onProgress;
+    outcome.error = "offline_mode: remote model downloads are disabled";
+    return outcome;
+#else
     if (mirrors.empty()) {
         outcome.error = "no mirror endpoints configured";
         return outcome;
@@ -909,6 +918,7 @@ DownloadOutcome ResilientModelDownloader::downloadToPartFile(
     outcome.success = false;
     outcome.error = lastError.empty() ? "all download mirrors failed" : lastError;
     return outcome;
+#endif
 }
 
 } // namespace tools3000::core::net

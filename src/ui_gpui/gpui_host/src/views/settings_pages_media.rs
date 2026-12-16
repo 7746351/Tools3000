@@ -2029,7 +2029,7 @@ impl SettingsAppView {
         let hidden_count = hidden_vec.len();
         let is_dark = pal.dark;
 
-        let mut rows: Vec<Div> = Vec::new();
+        let mut rows: Vec<Stateful<Div>> = Vec::new();
         for id in &ordered {
             let label = labels.get(id).cloned().unwrap_or_else(|| id.clone());
             let is_hidden = hidden_set.contains(id);
@@ -2056,7 +2056,7 @@ impl SettingsAppView {
                 .border_1()
                 .border_color(pal.border_hairline)
                 .bg(pal.wash)
-                .cursor_move()
+                .cursor_grab()
                 .hover(|s| s.bg(pal.wash_strong))
                 .drag_over::<ToolbarDragPayload>(move |s, _, _, _| s.bg(pal.accent_soft))
                 .on_drag(ToolbarDragPayload { id: id_drag }, move |payload, _, _, cx| {

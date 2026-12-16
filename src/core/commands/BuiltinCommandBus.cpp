@@ -211,6 +211,12 @@ std::string urlEncodeUtf8(std::string_view utf8) {
 }
 
 std::wstring buildWebSearchUrl(std::wstring_view rawText, std::string_view engine) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建统一熔断所有网页搜索入口（手势 / 超级面板 / 动作流）。
+    (void)rawText;
+    (void)engine;
+    return {};
+#else
     size_t first = 0;
     while (first < rawText.size() && std::iswspace(rawText[first])) {
         ++first;
@@ -257,6 +263,7 @@ std::wstring buildWebSearchUrl(std::wstring_view rawText, std::string_view engin
     const std::string utf8Query = WinUtils::wstringToUtf8(std::wstring(trimmed));
     const std::string encodedQuery = urlEncodeUtf8(utf8Query);
     return prefix + WinUtils::utf8ToWstring(encodedQuery);
+#endif
 }
 
 bool isProtectedSystemShellWindow(HWND hwnd) noexcept {
