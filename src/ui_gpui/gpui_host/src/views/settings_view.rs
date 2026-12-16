@@ -5958,7 +5958,7 @@ impl SettingsAppView {
                                             .font_weight(FontWeight::MEDIUM)
                                             .child(i18n::t_or("", "引导", "Guide")),
                                     ),
-                            )),
+                            ),
                     ),
             )
             .into_any_element()
