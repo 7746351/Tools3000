@@ -1402,5 +1402,8 @@
   "Select folder containing offline OCR models": "Seleziona la cartella con i modelli OCR offline",
   "Select offline OCR model files (.onnx / .zip)": "Seleziona i file del modello OCR offline (.onnx / .zip)",
   "Select folder containing AI inpaint model": "Seleziona la cartella con il modello di ritocco IA",
-  "Select MI-GAN 512 AI inpaint model (.onnx / .zip)": "Seleziona il modello di ritocco IA MI-GAN 512 (.onnx / .zip)"
+  "Select MI-GAN 512 AI inpaint model (.onnx / .zip)": "Seleziona il modello di ritocco IA MI-GAN 512 (.onnx / .zip)",
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Lw PPOCRv6": "PP-OCRv6 Leggero",
+  "轻量 PP-OCRv6": "PP-OCRv6 Leggero"
 }

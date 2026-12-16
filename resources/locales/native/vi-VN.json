@@ -1402,5 +1402,8 @@
   "Select folder containing offline OCR models": "Chọn thư mục chứa mô hình OCR ngoại tuyến",
   "Select offline OCR model files (.onnx / .zip)": "Chọn tệp mô hình OCR ngoại tuyến (.onnx / .zip)",
   "Select folder containing AI inpaint model": "Chọn thư mục chứa mô hình xóa vật thể AI",
-  "Select MI-GAN 512 AI inpaint model (.onnx / .zip)": "Chọn mô hình xóa vật thể AI MI-GAN 512 (.onnx / .zip)"
+  "Select MI-GAN 512 AI inpaint model (.onnx / .zip)": "Chọn mô hình xóa vật thể AI MI-GAN 512 (.onnx / .zip)",
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Lw PPOCRv6": "PP-OCRv6 Nhẹ",
+  "轻量 PP-OCRv6": "PP-OCRv6 Nhẹ"
 }

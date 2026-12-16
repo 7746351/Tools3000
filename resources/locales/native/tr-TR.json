@@ -1402,5 +1402,8 @@
   "Select folder containing offline OCR models": "Çevrimdışı OCR modellerini içeren klasörü seçin",
   "Select offline OCR model files (.onnx / .zip)": "Çevrimdışı OCR model dosyalarını (.onnx / .zip) seçin",
   "Select folder containing AI inpaint model": "Yapay zeka silme modelini içeren klasörü seçin",
-  "Select MI-GAN 512 AI inpaint model (.onnx / .zip)": "MI-GAN 512 yapay zeka silme modelini (.onnx / .zip) seçin"
+  "Select MI-GAN 512 AI inpaint model (.onnx / .zip)": "MI-GAN 512 yapay zeka silme modelini (.onnx / .zip) seçin",
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Lw PPOCRv6": "PP-OCRv6 Hafif",
+  "轻量 PP-OCRv6": "PP-OCRv6 Hafif"
 }

@@ -1402,5 +1402,8 @@
   "Select folder containing offline OCR models": "Pilih folder yang berisi model OCR luring",
   "Select offline OCR model files (.onnx / .zip)": "Pilih file model OCR luring (.onnx / .zip)",
   "Select folder containing AI inpaint model": "Pilih folder yang berisi model penghapus AI",
-  "Select MI-GAN 512 AI inpaint model (.onnx / .zip)": "Pilih model penghapus AI MI-GAN 512 (.onnx / .zip)"
+  "Select MI-GAN 512 AI inpaint model (.onnx / .zip)": "Pilih model penghapus AI MI-GAN 512 (.onnx / .zip)",
+  "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
+  "Lw PPOCRv6": "PP-OCRv6 Ringan",
+  "轻量 PP-OCRv6": "PP-OCRv6 Ringan"
 }
