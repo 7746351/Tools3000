@@ -4472,3 +4472,17 @@
    - 解除截图界面内贴图 (`Pin`, 默认 `Ctrl+T`)、提取文字 (`OCR`, 默认 `Ctrl+O`)、原位翻译 (`Translate`, 默认 `Ctrl+Shift+T`) 与长截图 (`ScrollCapture`, 首次新增默认 `Ctrl+L`) 的写死限制，支持自由绑定组合键或单键、清空即解绑（重启不回弹）与一键恢复默认；
    - 全链路单一事实源动态回显：工具栏悬浮 Tooltip、UIA 无障碍快捷键、左下角快捷键提示 HUD 及长截图瞬态热键/悬浮控制栏键帽 100% 实时跟随配置（解绑自动隐藏键帽与提示行）；
    - 「快捷键一览」(`HotkeysPage`) 优雅分层为「全局快捷键」与「功能内快捷键 · 截图界面（仅截图时生效，不占用系统全局热键、不与其他软件冲突、仅在截图域内互检冲突）」，与「截图设置页」通过 `capture:shortcutsChanged` 实时双向联动，全量补齐 8 套前端与 6 套原生词典。
+
+---
+
+## 2026-12-16 Tools3000 1.7.0 GPUI：SnowShot / LwPpocr OCR 引擎移植与离线构建发布（构建完成，待部署）
+- **仓库/分支**：Fork `https://github.com/7746351/Tools3000`，分支 `fork/offline-build-1.7.0` @ `32cbc668`（所有源码改动已提交，不再改源码）。本地 `/workspace` 检出的是 `trae/agent-Yj9tx1`（只用于记录记忆，不要在此改源码）。
+- **构建结果**：GitHub Actions Run `49758902094`（head `32cbc668`，2026-12-16 10:23 UTC）**success**，大小 249,636,587 B，SHA256 `05ded280b92ad7cdfc95645da86612078437991f83f25abcbeb24df46be9b9d3`；Artifact ID `16985963295`（名称 `Tools3000-v1.6.45-x64-release-signing`，未过期，90 天可重下）。外含 `Tools3000-v1.6.45-Setup.exe`、`Tools3000-v1.6.45-win-x64-portable.zip`、`SHA256SUMS.txt`；portable zip SHA256 `2a98dc3928358801f77bd9467e177c6b9d52240b6f733c0d368a89bac54bd3e0`（136,252,175 B，130 MiB），已确认内含 `resources/snowshot-ocr/snow-ocr-process.exe`、`resources/snowshot-ocr/line2para.onnx`、`lw_ppocr_c.dll`、`resources/models/ppocrv6-small-onnx/{det,rec,line2para}.onnx`、`resources/models/ppocrv6-small-lw/{det,rec,cls}.lwm` 等 117 个文件。vcpkg binary cache 已热（5-10 分钟）。构建尾段补上了 `resources/snowshot-ocr/snow-ocr-process.exe`（Run 49741865418 报成功但漏了该 exe；`.gitignore` 有 `*.exe` 规则，必须 `git add -f`）。
+- **引擎配置**：`/ocr/engine` 接受 `auto | snowshot | pane | lw_ppocr | lw | lightweight | ppocr | ppocr_v4 | deep | windows | wmo`；`auto` 优先级 SnowShot → LwPpocr → DeepOcr → Windows OCR。
+- **已知坑**：`OcrResult` 1.7.0 把 `paragraphId` 改为 `layoutRegionId`；`WgcWindowCaptureTest` 在 runner 上 flaky，workflow 已 patch `continue-on-error`；`deploy.ps1` 运行时注入路径：`lw_ppocr_c.dll` → 输出根目录、`resources/snowshot-ocr/` → 输出 `resources/snowshot-ocr/`、`resources/models/ppocrv6-small-onnx/` 与 `ppocrv6-small-lw/` → 输出 `resources/models/`。
+- **部署站点**：测试站点 `https://37pa7wyri3nixpeem22.traesite.cn/`（Site ID `37pa7wyri3nixpeem22`），当前 deployment `dep_6b225898d6a67f03acf30615`（手工补 exe 的 zip，内容为下载页 + `Tools3000-v1.6.45-win-x64-portable.zip`）。
+- **部署受阻**：新会话的 `trae-deploy` 凭据是会话作用域（`TRAE_CHAT_SESSION_ID` 绑定），`sites list` 为空、`sites get 37pa...` 返回 `SERVICE_993500 deploy target not found`、`deployments get dep_6b...` 返回 `SERVICE_993501`；旧站点 URL 本身仍可访问（HTTP 200）。2026-12-16 用户明确选择**先不部署**（不新建站点）。要继续部署需在拥有该站点的原会话操作，或经用户同意新建站点。
+- **交付流程（已完成部分）**：artifact 已下载至 `/tmp/t3k-deploy/artifact.zip` 并校验 SHA256；已解出便携版并用 `prepare-static-function.mjs` 生成 FunctionWeb 包 `/tmp/trae-static-function-RjUeEN`（`html/index.html` + 130MiB zip，execution-config 就绪；原静态源 `/tmp/trae-deploy.fg1Kcq/public/`，新 index.html 已更新为新 SHA256 与 Run 49758902094）。部署命令模板：`sh .../trae-deploy deployments create --site-id <id> --title ... --description ... --type function-web --source-dir <dir> --execution-config <file> --app-tags 123,289`。注意 /tmp 可能随沙箱重置丢失，重下方法见下。
+- **取 artifact 技巧**：curl 带 token 取 GitHub API `/actions/artifacts/<ID>/zip` 的 302 location（Azure SAS URL），走代理 `http://127.0.0.1:18080`；单连接仅 ~20KB/s，用 Python 64 线程 Range 分块下载可达 ~1.4MB/s（196s 下完 238MB）。
+- **gh 认证**：环境已有 `GH_TOKEN`（账号 7746351 可用），令牌不要写入仓库文件。
+- **待办**：将 `Tools3000-v1.6.45-win-x64-portable.zip`（SHA256 `2a98dc39...`）部署上线并更新下载页；用户需要时再执行部署。
