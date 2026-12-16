@@ -416,6 +416,8 @@ set(OCR_OBJECT_SOURCES
     src/ocr/DeepOcrEngine.cpp
     src/ocr/DeepOcrEngineModel.cpp
     src/ocr/DeepOcrEnginePostprocess.cpp
+    src/ocr/SnowShotOcrEngine.cpp
+    src/ocr/LwPpocrEngine.cpp
     src/ocr/OcrWorkerClient.cpp
     src/ocr/OcrWorkerHost.cpp
     src/ocr/OcrTableReconstructor.cpp
@@ -423,7 +425,10 @@ set(OCR_OBJECT_SOURCES
     src/ocr/OcrResultWindowWorkbench.cpp
 )
 add_library(ocr_objects OBJECT ${OCR_OBJECT_SOURCES})
-target_include_directories(ocr_objects PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(ocr_objects PUBLIC ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/third_party/lw_ppocr/include
+    ${CMAKE_SOURCE_DIR}/third_party/snowshot_ocr/runtime
+)
 if(OpenCV_FOUND)
     target_include_directories(ocr_objects PUBLIC ${OpenCV_INCLUDE_DIRS})
 endif()

@@ -7,6 +7,8 @@
 
 #include "ocr/OcrEngine.h"
 #include "ocr/DeepOcrEngine.h"
+#include "ocr/SnowShotOcrEngine.h"
+#include "ocr/LwPpocrEngine.h"
 #include "core/config/ConfigManager.h"
 #include "core/i18n/UiI18n.h"
 #include "core/logger/Logger.h"
@@ -2401,6 +2403,8 @@ bool OcrEngine::hasWindowsOcrChineseLanguagePack() const noexcept {
 }
 
 bool OcrEngine::isAvailable() const {
+    if (SnowShotOcrEngine::instance().isRunnable()) return true;
+    if (LwPpocrEngine::instance().isRunnable()) return true;
     if (DeepOcrEngine::instance().isModelInstalled()) {
         return true;
     }
@@ -2569,6 +2573,12 @@ std::vector<OcrEngineSource> buildDeepOcrEngineSources(const DeepOcrRunStats& st
 }
 
 std::wstring formatSingleOcrSourceShortName(std::string_view id, bool isChineseUi) {
+    if (id == "snowshot_ocr") {
+        return tools3000::core::trWCstrFor(isChineseUi, L"SnowShot · PP-OCRv6", L"SnowShot · PP-OCRv6");
+    }
+    if (id == "lw_ppocr_c") {
+        return tools3000::core::trWCstrFor(isChineseUi, L"轻量 PP-OCRv6", L"Lw PPOCRv6");
+    }
     if (id == "windows_ocr" || id == "windows") {
         return tools3000::core::trWCstrFor(isChineseUi, L"系统 OCR", L"Windows OCR");
     }
@@ -2736,6 +2746,8 @@ void OcrEngine::formatEngineProvenance(
 void OcrEngine::shutdown() {
     clearRecentOcrCache();
     DeepOcrEngine::instance().shutdown();
+    SnowShotOcrEngine::instance().shutdown();
+    LwPpocrEngine::instance().shutdown();
     m_windowsOcrState.store(0, std::memory_order_release);
     winrt::clear_factory_cache();
     LOG_INFO("OCR 引擎已关闭");
@@ -2848,8 +2860,32 @@ std::vector<OcrResult> OcrEngine::extractText(const cv::Mat& image, const std::s
         enginePref = "auto";
     }
 
+    const bool snowRunnable = SnowShotOcrEngine::instance().isRunnable();
+    const bool lwRunnable = LwPpocrEngine::instance().isRunnable();
     const bool deepInstalled = DeepOcrEngine::instance().isModelInstalled();
-    const bool allowDeepOcr = (enginePref == "auto" || enginePref == "ppocr" || enginePref == "ppocr_v4" || enginePref == "deep");
+
+    // ── 引擎选路优先级 ────────────────────────────────────────────────────────────
+    // auto: SnowShot → LwPpocr → DeepOcr(PP-OCRv4) → Windows.Media.Ocr
+    // 显式: "snowshot"/"pane"/"lw_ppocr"/"lw"/"ppocr"/"ppocr_v4"/"deep"/"windows"
+    const bool wantSnow   = (enginePref == "snowshot" || enginePref == "pane");
+    const bool wantLw     = (enginePref == "lw_ppocr" || enginePref == "lw" || enginePref == "lightweight");
+    const bool wantDeep   = (enginePref == "ppocr" || enginePref == "ppocr_v4" || enginePref == "deep");
+    const bool wantWin    = (enginePref == "windows" || enginePref == "wmo");
+    const bool autoMode   = (enginePref == "auto");
+
+    auto shouldTrySnow = [&]() -> bool {
+        if (wantSnow) return true;
+        return autoMode && snowRunnable;
+    };
+    auto shouldTryLw = [&]() -> bool {
+        if (wantLw) return true;
+        return autoMode && !snowRunnable && lwRunnable;
+    };
+    auto shouldTryDeep = [&]() -> bool {
+        if (wantDeep) return true;
+        return autoMode && !snowRunnable && !lwRunnable && deepInstalled;
+    };
+
     std::string langPref = "auto";
     try {
         langPref = tools3000::core::ConfigManager::instance().get<std::string>("/ocr/language", "auto");
@@ -2860,7 +2896,10 @@ std::vector<OcrResult> OcrEngine::extractText(const cv::Mat& image, const std::s
         ? ((scriptModeOverride.empty() ? DeepOcrEngine::instance().configuredScriptMode() : scriptModeOverride) + "@" +
            DeepOcrEngine::instance().installedScriptPacksSignature())
         : "none";
-    const std::string routeTag = ((allowDeepOcr && deepInstalled) ? ("deep:" + tierTag + ":" + scriptTag + ":") : "win:") + enginePref + ":" + langPref;
+    // 路由标签把所有候选引擎状态编码进去，避免跨引擎假命中
+    const std::string routeTag = "route:" + enginePref + ":snow=" + (snowRunnable ? "1" : "0") +
+        ":lw=" + (lwRunnable ? "1" : "0") + ":deep=" + (deepInstalled ? "1" : "0") +
+        ":" + tierTag + ":" + scriptTag + ":" + langPref;
     const uint64_t cacheKey = computeImageOcrCacheKey(image, routeTag);
 
     const auto tStart = std::chrono::steady_clock::now();
@@ -2870,23 +2909,107 @@ std::vector<OcrResult> OcrEngine::extractText(const cv::Mat& image, const std::s
         return cached.lines;
     }
 
-    if (allowDeepOcr && deepInstalled) {
+    auto recordAndReturn = [&](std::vector<OcrResult> lines, const std::string& activeEngine,
+                               std::vector<OcrEngineSource> sources, long long elapsedMs) -> std::vector<OcrResult> {
+        OcrPageExtraction entry;
+        entry.lines = std::move(lines);
+        entry.activeEngine = activeEngine;
+        entry.engineSources = std::move(sources);
+        entry.elapsedMs = elapsedMs;
+        recordLastProvenance(entry.engineSources, entry.elapsedMs);
+        storeRecentOcrCache(cacheKey, image.cols, image.rows, /*hasQrChecked=*/false, entry);
+        return entry.lines;
+    };
+
+    // ── 1. SnowShot (PP-OCRv6-small 独立进程后端) ─────────────────────────────────
+    if (shouldTrySnow()) {
+        if (!snowRunnable) {
+            LOG_INFO("OcrEngine: SnowShot requested but runtime missing (enginePref={})", enginePref);
+            if (wantSnow) goto FALLBACK_LW;
+            goto FALLBACK_DEEP;
+        }
+        std::vector<OcrResult> snowResults;
+        DeepOcrRunStats snowStats{};
+        bool snowOk = false;
+        try {
+            snowOk = SnowShotOcrEngine::instance().extractText(image, snowResults, snowStats);
+        } catch (const std::exception& e) {
+            LOG_ERROR("OcrEngine: SnowShot exception ({}), falling back", e.what());
+        } catch (...) {
+            LOG_ERROR("OcrEngine: SnowShot unknown exception, falling back");
+        }
+        if (snowOk && !snowResults.empty()) {
+            persistLastOcrBackendBucket(SnowShotOcrEngine::instance().activeBackendName());
+            const long long wallMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - tStart).count();
+            LOG_INFO("OcrEngine: SnowShot engine ok (backend={}, img={}x{})",
+                     SnowShotOcrEngine::instance().activeBackendName(), image.cols, image.rows);
+            return recordAndReturn(snowResults, "snowshot",
+                {OcrEngineSource{"snowshot_ocr", SnowShotOcrEngine::instance().activeBackendName(), 0u, false}},
+                snowStats.totalMs > 0 ? snowStats.totalMs : wallMs);
+        }
+        LOG_WARN("OcrEngine: SnowShot returned {} lines (enginePref={}), falling back",
+                 snowResults.size(), enginePref);
+        if (wantSnow) goto FALLBACK_LW;
+        goto FALLBACK_DEEP;
+    }
+
+FALLBACK_LW:
+    // ── 2. LwPpocr (PP-OCRv6-small-lw 纯 C 轻量后端) ─────────────────────────────
+    if (shouldTryLw()) {
+        if (!lwRunnable) {
+            LOG_INFO("OcrEngine: LwPpocr requested but DLL/model missing (enginePref={})", enginePref);
+            goto FALLBACK_DEEP;
+        }
+        std::vector<OcrResult> lwResults;
+        DeepOcrRunStats lwStats{};
+        bool lwOk = false;
+        try {
+            lwOk = LwPpocrEngine::instance().extractText(image, lwResults, lwStats);
+        } catch (const std::exception& e) {
+            LOG_ERROR("OcrEngine: LwPpocr exception ({}), falling back", e.what());
+        } catch (...) {
+            LOG_ERROR("OcrEngine: LwPpocr unknown exception, falling back");
+        }
+        if (lwOk && !lwResults.empty()) {
+            persistLastOcrBackendBucket(LwPpocrEngine::instance().activeBackendName());
+            const long long wallMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - tStart).count();
+            LOG_INFO("OcrEngine: LwPpocr engine ok (backend={}, img={}x{})",
+                     LwPpocrEngine::instance().activeBackendName(), image.cols, image.rows);
+            return recordAndReturn(lwResults, "lw_ppocr",
+                {OcrEngineSource{"lw_ppocr_c", LwPpocrEngine::instance().activeBackendName(), 0u, false}},
+                lwStats.totalMs > 0 ? lwStats.totalMs : wallMs);
+        }
+        LOG_WARN("OcrEngine: LwPpocr returned {} lines (enginePref={}), falling back", lwResults.size(), enginePref);
+        goto FALLBACK_DEEP;
+    }
+
+FALLBACK_DEEP:
+    // ── 3. DeepOcrEngine (PP-OCRv4/v6 WinML/DNN) ───────────────────────────────────
+    if (shouldTryDeep()) {
+        if (!deepInstalled) {
+            LOG_INFO("OcrEngine: DeepOcr model not installed (enginePref={}, dir='{}')",
+                     enginePref,
+                     tools3000::core::WinUtils::pathToUtf8(DeepOcrEngine::instance().resolveModelDirectory()));
+            goto FALLBACK_WIN;
+        }
         std::vector<OcrResult> deepResults;
         bool deepFailed = false;
         try {
             deepResults = DeepOcrEngine::instance().extractText(image, scriptModeOverride);
             deepFailed = DeepOcrEngine::instance().lastExtractFailed();
         } catch (const winrt::hresult_error& e) {
-            LOG_ERROR("OcrEngine: DeepOcr WinRT exception (hr=0x{:08X}), falling back to Windows OCR",
+            LOG_ERROR("OcrEngine: DeepOcr WinRT exception (hr=0x{:08X}), falling back",
                       static_cast<uint32_t>(e.code().value));
             deepResults.clear();
             deepFailed = true;
         } catch (const std::exception& e) {
-            LOG_ERROR("OcrEngine: DeepOcr std exception ({}), falling back to Windows OCR", e.what());
+            LOG_ERROR("OcrEngine: DeepOcr std exception ({}), falling back", e.what());
             deepResults.clear();
             deepFailed = true;
         } catch (...) {
-            LOG_ERROR("OcrEngine: DeepOcr unknown exception, falling back to Windows OCR");
+            LOG_ERROR("OcrEngine: DeepOcr unknown exception, falling back");
             deepResults.clear();
             deepFailed = true;
         }
@@ -2894,45 +3017,33 @@ std::vector<OcrResult> OcrEngine::extractText(const cv::Mat& image, const std::s
         if (!deepFailed) {
             persistLastOcrBackendBucket(activeBackend);
         }
-        if (deepFailed) {
-            LOG_WARN("OcrEngine: DeepOcr engine failed during load/inference (enginePref={}, gen={}, backend={}, img={}x{}), falling back to Windows OCR",
-                     enginePref, DeepOcrEngine::instance().installedEngineGeneration(), activeBackend, image.cols, image.rows);
-        } else if (deepResults.empty()) {
-            LOG_INFO("OcrEngine: DeepOcr returned 0 lines (enginePref={}, gen={}, backend={}, img={}x{}), probing Windows OCR fallback",
-                     enginePref, DeepOcrEngine::instance().installedEngineGeneration(), activeBackend, image.cols, image.rows);
-        }
-        if (!deepResults.empty() || (enginePref == "ppocr_v4" && !deepFailed)) {
+        if (!deepFailed && !deepResults.empty()) {
             const auto runStats = DeepOcrEngine::instance().lastRunStats();
             const long long wallMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - tStart).count();
-            OcrPageExtraction entry;
-            entry.lines = deepResults;
-            entry.activeEngine = "ppocr_v4";
-            entry.engineSources = buildDeepOcrEngineSources(runStats);
-            entry.elapsedMs = (runStats.totalMs > 0) ? runStats.totalMs : wallMs;
-            recordLastProvenance(entry.engineSources, entry.elapsedMs);
-            storeRecentOcrCache(cacheKey, image.cols, image.rows, /*hasQrChecked=*/false, entry);
-            return deepResults;
+            return recordAndReturn(std::move(deepResults), "ppocr_v4",
+                buildDeepOcrEngineSources(runStats),
+                runStats.totalMs > 0 ? runStats.totalMs : wallMs);
         }
-    } else if (allowDeepOcr && !deepInstalled) {
-        LOG_INFO("OcrEngine: DeepOcr model not installed (enginePref={}, dir='{}'), routing to Windows OCR",
-                 enginePref,
-                 tools3000::core::WinUtils::pathToUtf8(DeepOcrEngine::instance().resolveModelDirectory()));
+        if (deepFailed) {
+            LOG_WARN("OcrEngine: DeepOcr failed (enginePref={}, backend={}, img={}x{}), falling back",
+                     enginePref, activeBackend, image.cols, image.rows);
+        } else {
+            LOG_INFO("OcrEngine: DeepOcr returned 0 lines, probing Windows OCR fallback");
+        }
+        if (wantDeep) goto FALLBACK_WIN;
     }
 
-    auto winResults = extractWithWindowsOcr(image);
-    {
+FALLBACK_WIN:
+    if (wantWin || autoMode) {
+        auto winResults = extractWithWindowsOcr(image);
         const long long wallMs = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - tStart).count();
-        OcrPageExtraction entry;
-        entry.lines = winResults;
-        entry.activeEngine = "windows";
-        entry.engineSources = {OcrEngineSource{"windows_ocr", "system", 0u, false}};
-        entry.elapsedMs = wallMs;
-        recordLastProvenance(entry.engineSources, entry.elapsedMs);
-        storeRecentOcrCache(cacheKey, image.cols, image.rows, /*hasQrChecked=*/false, entry);
+        return recordAndReturn(std::move(winResults), "windows",
+            {OcrEngineSource{"windows_ocr", "system", 0u, false}}, wallMs);
     }
-    return winResults;
+
+    return {};
 }
 
 OcrPageExtraction OcrEngine::extractPage(const cv::Mat& image, const std::string& scriptModeOverride) {
@@ -2950,28 +3061,32 @@ OcrPageExtraction OcrEngine::extractPage(const cv::Mat& image, const std::string
         enginePref = "auto";
     }
 
+    const bool snowRunnable = SnowShotOcrEngine::instance().isRunnable();
+    const bool lwRunnable = LwPpocrEngine::instance().isRunnable();
     const bool deepInstalled = DeepOcrEngine::instance().isModelInstalled();
-    const bool preferDeep = (enginePref == "auto" || enginePref == "ppocr" || enginePref == "ppocr_v4" || enginePref == "deep") &&
-                            deepInstalled;
+
     std::string langPref = "auto";
     try {
         langPref = tools3000::core::ConfigManager::instance().get<std::string>("/ocr/language", "auto");
     } catch (...) {
     }
-    const std::string tierTag = preferDeep ? DeepOcrEngine::instance().effectiveModelTier() : "none";
-    const std::string scriptTag = preferDeep
+    const std::string tierTag = deepInstalled ? DeepOcrEngine::instance().effectiveModelTier() : "none";
+    const std::string scriptTag = deepInstalled
         ? ((scriptModeOverride.empty() ? DeepOcrEngine::instance().configuredScriptMode() : scriptModeOverride) + "@" +
            DeepOcrEngine::instance().installedScriptPacksSignature())
         : "none";
-    const std::string routeTag = (preferDeep ? ("deep:" + tierTag + ":" + scriptTag + ":") : "win:") + enginePref + ":" + langPref;
+    const std::string routeTag = "route:" + enginePref + ":snow=" + (snowRunnable ? "1" : "0") +
+        ":lw=" + (lwRunnable ? "1" : "0") + ":deep=" + (deepInstalled ? "1" : "0") +
+        ":" + tierTag + ":" + scriptTag + ":" + langPref;
     const uint64_t cacheKey = computeImageOcrCacheKey(image, routeTag);
 
+    // 若完整页面已缓存（文字+QR），直接命中
     if (lookupRecentOcrCache(cacheKey, image.cols, image.rows, /*requireQr=*/true, page)) {
         recordLastProvenance(page.engineSources, page.elapsedMs);
         return page;
     }
 
-    // 若文字行已在缓存中命中（如刚执行过 extractText），仅补齐极速 QR 扫描即可 0ms 复用文字结果
+    // 若文字行已缓存（如刚执行过 extractText），仅补齐 QR 扫描即可 0ms 复用文字结果
     OcrPageExtraction textOnlyCached{};
     if (lookupRecentOcrCache(cacheKey, image.cols, image.rows, /*requireQr=*/false, textOnlyCached)) {
         textOnlyCached.qrCodes = detectQrCodes(image);
@@ -2989,68 +3104,33 @@ OcrPageExtraction OcrEngine::extractPage(const cv::Mat& image, const std::string
     });
 
     auto consumeQrSafe = [&qrFuture]() -> std::vector<OcrQrResult> {
-        try {
-            return qrFuture.get();
-        } catch (...) {
-            return {};
-        }
+        try { return qrFuture.get(); } catch (...) { return {}; }
     };
 
-    if (preferDeep) {
-        bool deepFailed = false;
-        try {
-            page.lines = DeepOcrEngine::instance().extractText(image, scriptModeOverride);
-            deepFailed = DeepOcrEngine::instance().lastExtractFailed();
-        } catch (const winrt::hresult_error& e) {
-            LOG_ERROR("OcrEngine: DeepOcr page WinRT exception (hr=0x{:08X}), falling back to Windows OCR",
-                      static_cast<uint32_t>(e.code().value));
-            page.lines.clear();
-            deepFailed = true;
-        } catch (const std::exception& e) {
-            LOG_ERROR("OcrEngine: DeepOcr page std exception ({}), falling back to Windows OCR", e.what());
-            page.lines.clear();
-            deepFailed = true;
-        } catch (...) {
-            LOG_ERROR("OcrEngine: DeepOcr page unknown exception, falling back to Windows OCR");
-            page.lines.clear();
-            deepFailed = true;
-        }
-        const std::string activeBackend = DeepOcrEngine::instance().lastActiveBackendName();
-        if (!deepFailed) {
-            persistLastOcrBackendBucket(activeBackend);
-        }
-        if (deepFailed) {
-            LOG_WARN("OcrEngine: DeepOcr page engine failed during load/inference (enginePref={}, gen={}, backend={}, img={}x{}), falling back to Windows OCR",
-                     enginePref, DeepOcrEngine::instance().installedEngineGeneration(), activeBackend, image.cols, image.rows);
-        } else if (page.lines.empty()) {
-            LOG_INFO("OcrEngine: DeepOcr page returned 0 lines (enginePref={}, gen={}, backend={}, img={}x{}), probing Windows OCR fallback",
-                     enginePref, DeepOcrEngine::instance().installedEngineGeneration(), activeBackend, image.cols, image.rows);
-        }
-        if (!page.lines.empty() || (enginePref == "ppocr_v4" && !deepFailed)) {
-            const auto runStats = DeepOcrEngine::instance().lastRunStats();
-            const long long wallMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - tStart).count();
-            page.qrCodes = consumeQrSafe();
-            page.activeEngine = "ppocr_v4";
-            page.engineSources = buildDeepOcrEngineSources(runStats);
-            page.elapsedMs = (runStats.totalMs > 0) ? runStats.totalMs : wallMs;
-            recordLastProvenance(page.engineSources, page.elapsedMs);
-            storeRecentOcrCache(cacheKey, image.cols, image.rows, /*hasQrChecked=*/true, page);
-            return page;
-        }
-    } else if ((enginePref == "auto" || enginePref == "ppocr" || enginePref == "ppocr_v4" || enginePref == "deep") && !deepInstalled) {
-        LOG_INFO("OcrEngine: DeepOcr page model not installed (enginePref={}, dir='{}'), routing to Windows OCR",
-                 enginePref,
-                 tools3000::core::WinUtils::pathToUtf8(DeepOcrEngine::instance().resolveModelDirectory()));
+    // 复用 extractText 的引擎选路（已含 SnowShot/LwPpocr/DeepOcr/Windows 完整链）
+    auto textLines = extractText(image, scriptModeOverride);
+    long long textElapsedMs = 0;
+    auto sources = lastEngineSources(&textElapsedMs);
+
+    const long long wallMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - tStart).count();
+
+    page.lines = std::move(textLines);
+    page.qrCodes = consumeQrSafe();
+    page.engineSources = sources;
+    page.elapsedMs = (textElapsedMs > 0 ? textElapsedMs : wallMs);
+
+    // 从 engineSources 推断 activeEngine 标识
+    if (!sources.empty()) {
+        const auto& first = sources[0];
+        if (first.id == "snowshot_ocr") page.activeEngine = "snowshot";
+        else if (first.id == "lw_ppocr_c") page.activeEngine = "lw_ppocr";
+        else if (first.id == "windows_ocr") page.activeEngine = "windows";
+        else page.activeEngine = "ppocr_v4";
+    } else {
+        page.activeEngine = "windows";
     }
 
-    page.lines = extractWithWindowsOcr(image);
-    page.qrCodes = consumeQrSafe();
-    page.activeEngine = "windows";
-    page.engineSources = {OcrEngineSource{"windows_ocr", "system", 0u, false}};
-    page.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - tStart).count();
-    recordLastProvenance(page.engineSources, page.elapsedMs);
     storeRecentOcrCache(cacheKey, image.cols, image.rows, /*hasQrChecked=*/true, page);
     return page;
 }

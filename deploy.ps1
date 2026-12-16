@@ -938,6 +938,15 @@ foreach ($VcDll in $VcRuntimeNames) {
 }
 Write-Log "已按白名单复制必需 Visual C++ Runtime ($($VcRuntimeNames -join ', ')): $VcCrtDir"
 
+# SnowShot / LwPpocr OCR 引擎运行时注入（fork/offline-build-1.7.0 离线包专属）
+$LwPpocrDll = Join-Path $ScriptDir "third_party\lw_ppocr\lw_ppocr_c.dll"
+if (Test-Path -LiteralPath $LwPpocrDll -PathType Leaf) {
+    Copy-Item -LiteralPath $LwPpocrDll -Destination (Join-Path $StagingDir "lw_ppocr_c.dll") -Force
+    Write-Log "已注入 LwPpocr 轻量 OCR 运行时: lw_ppocr_c.dll"
+} else {
+    Write-Log "[INFO] lw_ppocr_c.dll 不存在（仅 SnowShot 在线包需要），跳过"
+}
+
 # 白名单资产注入 (resources/)
 $TargetResourcesDir = Join-Path $StagingDir "resources"
 New-Item -ItemType Directory -Path $TargetResourcesDir -ErrorAction SilentlyContinue | Out-Null
@@ -960,6 +969,16 @@ if (Test-Path "resources\sounds") {
 }
 if (Test-Path "resources\locales") {
     Copy-Item "resources\locales" -Destination $TargetResourcesDir -Recurse
+}
+# SnowShot OCR 运行时 + 模型资产（fork/offline-build-1.7.0 离线包专属）
+if (Test-Path "resources\snowshot-ocr") {
+    Copy-Item "resources\snowshot-ocr" -Destination $TargetResourcesDir -Recurse
+    Write-Log "已注入 SnowShot OCR 运行时: resources/snowshot-ocr/"
+}
+# PP-OCRv6 ONNX + LWM 模型（SnowShot 与 LwPpocr 共用）
+if (Test-Path "resources\models") {
+    Copy-Item "resources\models" -Destination $TargetResourcesDir -Recurse
+    Write-Log "已注入 OCR 模型资产: resources/models/"
 }
 $BundledFontSource = Join-Path $ScriptDir "resources\fonts\noto-sans-sc-500.woff2"
 if (-not (Test-Path -LiteralPath $BundledFontSource -PathType Leaf)) {
