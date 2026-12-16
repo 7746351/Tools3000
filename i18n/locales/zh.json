@@ -11,7 +11,8 @@
     "toolbarDescription": "拖动左侧图标可调整工具栏顺序；开关控制显示/隐藏（如文字识别、二维码扫描、翻译等）。",
     "toolbarResetToast": "截图工具栏已恢复默认布局",
     "toolbarHiddenCount": "当前隐藏 {{n}} 项",
-    "webSearchDisabled": "离线构建已禁用网页搜索功能"
+    "webSearchDisabled": "离线构建已禁用网页搜索功能",
+    "localImport": "本地导入"
   },
   "common": {
     "loading": "加载中...",

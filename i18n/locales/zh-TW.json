@@ -11,7 +11,8 @@
     "toolbarDescription": "拖曳左側圖示可調整工具列順序；開關控制顯示/隱藏（如文字辨識、二維碼掃描、翻譯等）。",
     "toolbarResetToast": "截圖工具列已恢復預設版面配置",
     "toolbarHiddenCount": "目前隱藏 {{n}} 項",
-    "webSearchDisabled": "離線建置已停用網頁搜尋功能"
+    "webSearchDisabled": "離線建置已停用網頁搜尋功能",
+    "localImport": "本機匯入"
   },
   "common": {
     "loading": "載入中...",

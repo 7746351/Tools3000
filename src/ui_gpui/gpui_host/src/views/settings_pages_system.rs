@@ -8221,7 +8221,7 @@ impl SettingsAppView {
     pub(super) fn render_about_page(
         &mut self,
         pal: GpuiPalette,
-        is_narrow: bool,
+        _is_narrow: bool,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -8280,7 +8280,7 @@ impl SettingsAppView {
             .get("downloadedBytes")
             .and_then(Value::as_u64)
             .unwrap_or(0);
-        let progress_pct = self
+        let _progress_pct = self
             .update_state
             .get("progress")
             .and_then(Value::as_f64)
@@ -8306,7 +8306,7 @@ impl SettingsAppView {
             .get("dismissed")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let dismissed_ver = self
+        let _dismissed_ver = self
             .update_state
             .get("dismissedVersion")
             .and_then(Value::as_str)
@@ -8330,7 +8330,7 @@ impl SettingsAppView {
         let is_up_to_date = upd_status_raw.eq_ignore_ascii_case("upToDate") && !is_dismissed;
         let is_unavailable = upd_status_raw.eq_ignore_ascii_case("unavailable");
 
-        let (upd_badge_zh, upd_badge_col) = if is_ready {
+        let (_upd_badge_zh, _upd_badge_col) = if is_ready {
             (i18n::tr_zh_str("安装包已校验就绪"), pal.success)
         } else if is_downloading {
             (i18n::tr_zh_str("正在下载新版本"), pal.accent)
@@ -8350,7 +8350,7 @@ impl SettingsAppView {
             (i18n::tr_zh_str("更新通道就绪"), pal.text_muted)
         };
 
-        let upd_error_zh = match upd_error_raw {
+        let _upd_error_zh = match upd_error_raw {
             "checksumMismatch" => i18n::tr_zh_str("安装包 SHA-256 完整性校验未通过，出于安全已自动丢弃临时文件，请点击重试下载或前往 GitHub 手动获取。"),
             "downloadFailed" => i18n::tr_zh_str("安装包下载中断或网络超时，请检查网络连接后点击「重试下载」。"),
             "rateLimited" => i18n::tr_zh_str("GitHub 发布接口短时间请求频率受限，请稍候片刻再检查更新。"),
@@ -8359,9 +8359,9 @@ impl SettingsAppView {
         };
 
         let stack_open = self.ui_flags.get("about_stack_open").copied().unwrap_or(false);
-        let rel_url_open = release_url.clone();
-        let rel_url_ready = release_url.clone();
-        let rel_url_dismissed = release_url.clone();
+        let _rel_url_open = release_url.clone();
+        let _rel_url_ready = release_url.clone();
+        let _rel_url_dismissed = release_url.clone();
 
         v_flex()
             .gap(px(14.0))

@@ -6168,7 +6168,7 @@ impl SettingsAppView {
         }
 
         // 离线定制版：免费 AI / 免费双源公共通道已移除，仅保留自有 API 与本地模型通道。
-        let derived_mode = "custom";
+        let _derived_mode = "custom";
         let ui_mode = "custom".to_string();
 
         let custom_sub = self
@@ -8710,7 +8710,7 @@ impl SettingsAppView {
                                             let pid = meta.id;
                                             let pname = i18n::tr_zh_str(meta.name);
                                             let pname_del = pname.clone();
-                                            let pname_dl = pname.clone();
+                                            let _pname_dl = pname.clone();
                                             h_dir()
                                                 .flex_1()
                                                 .min_w_0()
@@ -8844,48 +8844,23 @@ impl SettingsAppView {
                                                         } else {
                                                             std_button(
                                                                 SharedString::from(format!("sp-ins-{pid}")),
-                                                                i18n::tr_zh_str("安装"),
+                                                                i18n::tr_zh_str("本地导入"),
                                                                 BTN_H_COMPACT,
                                                             )
                                                             .outline()
                                                             .flex_shrink_0()
-                                                            .disabled(any_ocr_dl)
-                                                            .icon(t3k_btn_icon("download"))
+                                                            .icon(t3k_btn_icon("folder-open"))
                                                             .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    let pname_cb = pname_dl.clone();
-                                                                    this.call_rpc_media_cb(
-                                                                        "ocr.downloadScriptPack",
-                                                                        json!({ "packId": pid }),
-                                                                        5000,
-                                                                        window,
-                                                                        cx,
-                                                                        move |view, resp, _, cx| {
-                                                                            if let Some(m) = resp
-                                                                                .get("modelStatus")
-                                                                                .cloned()
-                                                                            {
-                                                                                if let Some(obj) = view
-                                                                                    .ocr_status
-                                                                                    .as_object_mut()
-                                                                                {
-                                                                                    obj.insert(
-                                                                                        "modelStatus"
-                                                                                            .into(),
-                                                                                        m,
-                                                                                    );
-                                                                                }
-                                                                            }
-                                                                            view.toast_text = Some((
-                                                                                i18n::tr_zh_fmt_str(
-                                                                                    "已启动 {{name}} 后台下载",
-                                                                                    &[("name", &pname_cb)],
-                                                                                ),
-                                                                                false,
-                                                                            ));
-                                                                            view.ensure_ocr_model_poll_running(cx);
-                                                                        },
+                                                                move |this, _, _, cx| {
+                                                                    this.ui_strings.insert(
+                                                                        "offline_manifest_script_lang".into(),
+                                                                        pid.to_string(),
                                                                     );
+                                                                    this.ui_strings.insert(
+                                                                        "offline_manifest_open:script_packs".into(),
+                                                                        "open".into(),
+                                                                    );
+                                                                    cx.notify();
                                                                 },
                                                             ))
                                                             .into_any_element()

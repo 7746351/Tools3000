@@ -11,7 +11,8 @@
     "toolbarDescription": "Drag the left handle to reorder. Use the switches to show or hide items such as OCR, QR scanning, and translation.",
     "toolbarResetToast": "Screenshot toolbar layout restored to defaults",
     "toolbarHiddenCount": "{{n}} hidden",
-    "webSearchDisabled": "Web search is disabled in this offline build"
+    "webSearchDisabled": "Web search is disabled in this offline build",
+    "localImport": "Import locally"
   },
   "common": {
     "loading": "Ładowanie...",
