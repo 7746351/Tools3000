@@ -2056,7 +2056,7 @@ impl SettingsAppView {
                 .border_1()
                 .border_color(pal.border_hairline)
                 .bg(pal.wash)
-                .cursor_grab()
+                .cursor_pointer()
                 .hover(|s| s.bg(pal.wash_strong))
                 .drag_over::<ToolbarDragPayload>(move |s, _, _, _| s.bg(pal.accent_soft))
                 .on_drag(ToolbarDragPayload { id: id_drag }, move |payload, _, _, cx| {

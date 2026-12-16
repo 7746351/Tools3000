@@ -59,6 +59,17 @@ public:
     /// @param defaultValue 当 key 不存在时的回退值
     template <typename T>
     T get(const std::string& key, const T& defaultValue = T{}) const {
+#ifdef TOOLS3000_OFFLINE_BUILD
+        // 必须先于历史配置读取返回：旧版本写入的 true 也不能重新开启联网开关。
+        if constexpr (std::is_same_v<T, bool>) {
+            if (key == "/general/checkUpdates" ||
+                key == "/general/autoDownloadUpdates" ||
+                key == "/general/anonymousUpdatePing" ||
+                key == "/general/showChangelogOnUpdate") {
+                return false;
+            }
+        }
+#endif
         std::shared_lock lock(m_mutex);
         try {
             auto ptr = json::json_pointer(key);

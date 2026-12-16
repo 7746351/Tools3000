@@ -1008,6 +1008,12 @@ void LuaEngine::bindShell(sol::table& easy) {
     sol::table t = easy.create_named("shell");
     t.set_function("open", [this](const std::string& target) {
         requirePermission(m_lua->lua_state(), LuaPermission::Shell, "easy.shell");
+#ifdef TOOLS3000_OFFLINE_BUILD
+        const std::string lowerTarget = WinUtils::toLower(target);
+        if (lowerTarget.rfind("http://", 0) == 0 || lowerTarget.rfind("https://", 0) == 0) {
+            return;
+        }
+#endif
         ShellExecuteW(nullptr, L"open", WinUtils::utf8ToWstring(target).c_str(),
                       nullptr, nullptr, SW_SHOWNORMAL);
     });

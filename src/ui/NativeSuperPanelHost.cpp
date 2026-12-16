@@ -654,7 +654,11 @@ void NativeSuperPanelHost::executeActionId(
     if (actionId == "builtin.open_url") {
         const std::wstring url = tools3000::core::WinUtils::utf8ToWstring(ctx.selectedText);
         if (!url.empty()) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+            tools3000::core::WinUtils::copyToClipboard(url);
+#else
             ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#endif
         }
     } else if (actionId == "builtin.quick_translate") {
         QuickTranslatePopupWindow::instance().translateTextAsync(

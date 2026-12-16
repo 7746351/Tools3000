@@ -1354,6 +1354,17 @@ TEST(UpdateCheckerTest, DecoupledLowEntropyInsightsAndPreviewContracts) {
     cfg.set<bool>("/general/anonymousUpdatePing", true);
     ASSERT_TRUE(cfg.flush());
 
+#ifdef TOOLS3000_OFFLINE_BUILD
+    EXPECT_FALSE(cfg.get<bool>("/general/checkUpdates", true));
+    EXPECT_FALSE(cfg.get<bool>("/general/anonymousUpdatePing", true));
+    const auto offlinePreview = nlohmann::json::parse(
+        UpdateChecker::instance().getPrivacyPingPreviewJsonString());
+    EXPECT_FALSE(offlinePreview.value("anonymousPingEnabled", true));
+    for (const char* slot : {"latest", "env", "mod"}) {
+        EXPECT_FALSE(offlinePreview["slots"][slot].value("active", true));
+        EXPECT_EQ(offlinePreview["slots"][slot].value("url", "non-empty"), "");
+    }
+#else
     const auto enabledPreview = nlohmann::json::parse(
         UpdateChecker::instance().getPrivacyPingPreviewJsonString());
     EXPECT_TRUE(enabledPreview.value("anonymousPingEnabled", false));
@@ -1413,6 +1424,7 @@ TEST(UpdateCheckerTest, DecoupledLowEntropyInsightsAndPreviewContracts) {
         UpdateChecker::instance().getPrivacyPingPreviewJsonString());
     EXPECT_FALSE(zeroTrafficPreview["slots"]["latest"].value("active", true));
     EXPECT_EQ(zeroTrafficPreview["slots"]["latest"].value("url", ""), "");
+#endif
 }
 
 TEST(UpdateCheckerTest, FallbackRedirectScoopAndAssetNamingContracts) {

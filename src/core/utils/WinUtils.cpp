@@ -5308,6 +5308,10 @@ bool WinUtils::openUrl(const std::wstring& url) {
         LOG_WARN("WinUtils: openUrl rejected incomplete scheme: {}", wstringToUtf8(trimmed));
         return false;
     }
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建统一阻止设置页、搜索、反馈与更新入口启动外部浏览器访问 http(s)。
+    return false;
+#endif
     return launchShellTargetBoundedSta(
         trimmed,
         L"",
