@@ -8525,6 +8525,14 @@ TEST(ConfigBackupServiceTest, CryptoFolderWebDavAndS3SigV4LoopbackE2E) {
     }
 
     // 4. 策略 2 (WebDAV) 真实 WinHTTP + Loopback HTTP 服务端全链路实测
+#ifdef TOOLS3000_OFFLINE_BUILD
+    ResolvedBackupConfig offlineTransportCfg{};
+    std::string offlineTransportError;
+    offlineTransportCfg.settings.provider = BackupProviderType::WebDav;
+    EXPECT_EQ(createBackupTransport(offlineTransportCfg, offlineTransportError), nullptr);
+    offlineTransportCfg.settings.provider = BackupProviderType::S3;
+    EXPECT_EQ(createBackupTransport(offlineTransportCfg, offlineTransportError), nullptr);
+#else
     {
         const std::string rawCred = "alice:dav-secret";
         const std::string b64Cred = BackupCrypto::base64Encode(
@@ -8597,6 +8605,7 @@ TEST(ConfigBackupServiceTest, CryptoFolderWebDavAndS3SigV4LoopbackE2E) {
         EXPECT_GE(s3Server.verifiedSignatureCount(), 4);
         s3Server.stop();
     }
+#endif
 }
 
 TEST(OutOfProcessFileDialogTest, WorkerRoundTripUnicodePathAndZeroClrInHost) {

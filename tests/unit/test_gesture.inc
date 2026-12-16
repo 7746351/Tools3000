@@ -3897,6 +3897,10 @@ TEST(GestureAuditRegressionTest, C73_WebSearchRfc3986EncodingAndLayeredStylePres
     EXPECT_EQ(urlEncodeUtf8("C++"), "C%2B%2B");
     EXPECT_EQ(urlEncodeUtf8("C# & a=1 100%"), "C%23%20%26%20a%3D1%20100%25");
 
+#ifdef TOOLS3000_OFFLINE_BUILD
+    EXPECT_TRUE(buildWebSearchUrl(L"C++", "bing").empty());
+    EXPECT_TRUE(buildWebSearchUrl(L"https://example.com/search?q=1&b=2").empty());
+#else
     const std::wstring baiduUrl = buildWebSearchUrl(L"  C++ & C# 100%  ", "baidu");
     EXPECT_EQ(baiduUrl, L"https://www.baidu.com/s?wd=C%2B%2B%20%26%20C%23%20100%25");
     EXPECT_EQ(buildWebSearchUrl(L"C++", "bing"), L"https://www.bing.com/search?q=C%2B%2B");
@@ -3905,6 +3909,7 @@ TEST(GestureAuditRegressionTest, C73_WebSearchRfc3986EncodingAndLayeredStylePres
 
     const std::wstring directUrl = buildWebSearchUrl(L"https://example.com/search?q=1&b=2");
     EXPECT_EQ(directUrl, L"https://example.com/search?q=1&b=2");
+#endif
 
     // 1. 原生携带 WS_EX_LAYERED 的窗口：两次切换透明度恢复 255 后绝不能拔除 WS_EX_LAYERED
     ScopedAuditDummyWindow nativeLayeredDummy(
