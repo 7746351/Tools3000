@@ -29,7 +29,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, img, px, relative, AppContext as _, ClipboardItem, Context, Div, ElementId, FontWeight,
     Image, ImageFormat, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
+    Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Window,
 };
 use serde_json::{json, Value};
 use tools3000_ipc_client::call_rpc;
@@ -786,6 +787,95 @@ fn inline_code_pill(text: impl Into<String>, pal: GpuiPalette) -> Div {
 // ═════════════════════════════════════════════════════════════════════════════
 // SettingsAppView — 媒体与文本 7 页工作台方法集
 // ═════════════════════════════════════════════════════════════════════════════
+
+
+/// 截图工具栏自定义：行拖拽载荷
+#[derive(Debug, Clone)]
+pub(super) struct ToolbarDragPayload {
+    pub id: String,
+}
+
+/// 拖动工具栏图标时跟随鼠标的悬浮微卡
+struct ToolbarDragPreview {
+    label: String,
+    dark: bool,
+}
+
+impl Render for ToolbarDragPreview {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let pal = GpuiPalette::from_tokens(self.dark, "blue");
+        div()
+            .px(px(10.0))
+            .py(px(6.0))
+            .rounded(px(8.0))
+            .bg(if self.dark {
+                gpui_kit::rgb(0x232836)
+            } else {
+                gpui_kit::rgb(0xFFFFFF)
+            })
+            .border_1()
+            .border_color(pal.accent)
+            .text_color(pal.text_primary)
+            .child(self.label.clone())
+    }
+}
+
+fn toolbar_item_label(id: &str) -> String {
+    let zh = match id {
+        "tool.shape" => "形状",
+        "tool.pen" => "画笔 / 高亮",
+        "tool.arrow" => "箭头",
+        "tool.text" => "文字",
+        "tool.number" => "序号",
+        "tool.magnifier" => "放大镜",
+        "tool.mosaic" => "马赛克 / 模糊",
+        "tool.inpaint" => "AI 擦除",
+        "action.undo" => "撤销",
+        "action.redo" => "重做",
+        "action.ocr" => "文字识别",
+        "action.translate" => "翻译",
+        "action.qrcode" => "二维码扫描",
+        "action.pin" => "贴图",
+        "action.scroll" => "长截图",
+        "action.record" => "录制",
+        "action.beauty" => "美颜",
+        "action.copy" => "复制",
+        "action.quicksave" => "快速保存",
+        "action.cancel" => "取消",
+        "action.confirm" => "完成",
+        _ => id,
+    };
+    i18n::tr_zh_str(zh).to_string()
+}
+
+fn default_toolbar_items() -> Vec<(String, String)> {
+    [
+        "tool.shape",
+        "tool.pen",
+        "tool.arrow",
+        "tool.text",
+        "tool.number",
+        "tool.magnifier",
+        "tool.mosaic",
+        "tool.inpaint",
+        "action.undo",
+        "action.redo",
+        "action.ocr",
+        "action.translate",
+        "action.qrcode",
+        "action.pin",
+        "action.scroll",
+        "action.record",
+        "action.beauty",
+        "action.copy",
+        "action.quicksave",
+        "action.cancel",
+        "action.confirm",
+    ]
+    .into_iter()
+    .map(|id| (id.to_string(), toolbar_item_label(id)))
+    .collect()
+}
 
 impl SettingsAppView {
     /// 惰性创建密文输入框（支持 API Key 掩码与眼睛切换）
@@ -1684,9 +1774,16 @@ impl SettingsAppView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         match self.active_sub_tab.as_str() {
-            "screenshot" => self
-                .render_capture_screenshot_quickbar(pal, window, cx)
-                .into_any_element(),
+            "screenshot" => {
+                let quickbar = self.render_capture_screenshot_quickbar(pal, window, cx);
+                let toolbar_custom = self.render_capture_toolbar_custom(pal, window, cx);
+                v_flex()
+                    .w_full()
+                    .gap(px(12.0))
+                    .child(quickbar)
+                    .child(toolbar_custom)
+                    .into_any_element()
+            }
             "pin_region" => self
                 .render_capture_pin_region_workbench(pal, is_narrow, window, cx)
                 .into_any_element(),
@@ -1861,6 +1958,251 @@ impl SettingsAppView {
                                 })),
                             ),
                     ),
+            )
+    }
+
+    /// 截图工具栏自定义：拖动图标排序、开关控制显示/隐藏（OCR、二维码扫描等均可隐藏）
+    fn render_capture_toolbar_custom(
+        &mut self,
+        pal: GpuiPalette,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let cap_dom = self.domains.get("capture");
+        let mut labels: HashMap<String, String> = HashMap::new();
+        let mut default_order: Vec<String> = Vec::new();
+        if let Some(arr) = cap_dom
+            .and_then(|v| v.get("toolbarItems"))
+            .and_then(Value::as_array)
+        {
+            for item in arr {
+                if let Some(id) = item.get("id").and_then(Value::as_str) {
+                    let id_s = id.to_string();
+                    labels.insert(id_s.clone(), toolbar_item_label(&id_s));
+                    default_order.push(id_s);
+                }
+            }
+        }
+        if default_order.is_empty() {
+            for (id, lbl) in default_toolbar_items() {
+                labels.insert(id.clone(), lbl);
+                default_order.push(id);
+            }
+        }
+        let configured_order: Vec<String> = cap_dom
+            .and_then(|v| v.get("toolbarOrder"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let hidden_set: HashSet<String> = cap_dom
+            .and_then(|v| v.get("toolbarHidden"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut ordered: Vec<String> = Vec::new();
+        for id in &configured_order {
+            if labels.contains_key(id) && !ordered.contains(id) {
+                ordered.push(id.clone());
+            }
+        }
+        for id in &default_order {
+            if !ordered.contains(id) {
+                ordered.push(id.clone());
+            }
+        }
+        let full_order = ordered.clone();
+        let hidden_vec: Vec<String> = ordered
+            .iter()
+            .filter(|id| hidden_set.contains(*id))
+            .cloned()
+            .collect();
+        let hidden_count = hidden_vec.len();
+        let is_dark = pal.dark;
+
+        let mut rows: Vec<Div> = Vec::new();
+        for id in &ordered {
+            let label = labels.get(id).cloned().unwrap_or_else(|| id.clone());
+            let is_hidden = hidden_set.contains(id);
+            let id_drag = id.clone();
+            let id_drop = id.clone();
+            let id_toggle = id.clone();
+            let order_drop = full_order.clone();
+            let hidden_drop = hidden_vec.clone();
+            let order_toggle = full_order.clone();
+            let hidden_toggle = hidden_vec.clone();
+            let icon_color = if is_hidden {
+                pal.text_muted
+            } else {
+                pal.text_primary
+            };
+            let row = h_dir()
+                .id(SharedString::from(format!("cap-tb-row-{}", id)))
+                .w_full()
+                .px(px(10.0))
+                .py(px(7.0))
+                .gap(px(8.0))
+                .items_center()
+                .rounded(px(R_CONTROL))
+                .border_1()
+                .border_color(pal.border_hairline)
+                .bg(pal.wash)
+                .cursor_move()
+                .hover(|s| s.bg(pal.wash_strong))
+                .drag_over::<ToolbarDragPayload>(move |s, _, _, _| s.bg(pal.accent_soft))
+                .on_drag(ToolbarDragPayload { id: id_drag }, move |payload, _, _, cx| {
+                    let lbl = toolbar_item_label(&payload.id);
+                    cx.new(|_| ToolbarDragPreview {
+                        label: lbl,
+                        dark: is_dark,
+                    })
+                })
+                .on_drop(cx.listener(
+                    move |this, payload: &ToolbarDragPayload, _, cx| {
+                        if payload.id == id_drop {
+                            return;
+                        }
+                        let mut next = order_drop.clone();
+                        next.retain(|x| x != &payload.id);
+                        if let Some(pos) = next.iter().position(|x| x == &id_drop) {
+                            next.insert(pos, payload.id.clone());
+                        } else {
+                            next.push(payload.id.clone());
+                        }
+                        this.invoke_host_action_and_refresh(
+                            "capture.updateSettings",
+                            json!({ "toolbarHidden": hidden_drop, "toolbarOrder": next }),
+                            i18n::tr_zh_str("已调整截图工具栏图标顺序"),
+                            "capture",
+                            cx,
+                        );
+                    },
+                ))
+                .child(
+                    lucide_svg("grip-vertical", 14.0)
+                        .text_color(pal.text_muted)
+                        .flex_shrink_0(),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(13.0))
+                        .text_color(icon_color)
+                        .when(is_hidden, |d| d.opacity(0.55))
+                        .child(label),
+                )
+                .when(is_hidden, |d| {
+                    d.child(status_pill(pal.text_muted, i18n::tr_zh_str("已隐藏"), pal))
+                })
+                .child(
+                    Switch::new(SharedString::from(format!("cap-tb-sw-{}", id)))
+                        .checked(!is_hidden)
+                        .on_change(cx.listener(
+                            move |this, next_en, _, cx| {
+                                let mut next_hidden = hidden_toggle.clone();
+                                if *next_en {
+                                    next_hidden.retain(|x| x != &id_toggle);
+                                } else if !next_hidden.contains(&id_toggle) {
+                                    next_hidden.push(id_toggle.clone());
+                                }
+                                this.invoke_host_action_and_refresh(
+                                    "capture.updateSettings",
+                                    json!({
+                                        "toolbarHidden": next_hidden,
+                                        "toolbarOrder": order_toggle
+                                    }),
+                                    if *next_en {
+                                        i18n::tr_zh_str("已显示该截图工具栏图标")
+                                    } else {
+                                        i18n::tr_zh_str("已隐藏该截图工具栏图标")
+                                    },
+                                    "capture",
+                                    cx,
+                                );
+                            },
+                        )),
+                );
+            rows.push(row);
+        }
+
+        elevated_card(pal)
+            .p(px(14.0))
+            .child(
+                h_dir()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal.text_primary)
+                                    .child(i18n::tr_zh_str("截图工具栏自定义")),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(3.0))
+                                    .text_size(px(12.0))
+                                    .text_color(pal.text_secondary)
+                                    .child(i18n::tr_zh_str(
+                                        "拖动左侧图标可调整工具栏顺序；开关控制显示/隐藏（如文字识别、二维码扫描、翻译等）。",
+                                    )),
+                            ),
+                    )
+                    .child(
+                        std_button(
+                            "cap-tb-reset",
+                            i18n::tr_zh_str("恢复默认"),
+                            BTN_H_COMPACT,
+                        )
+                        .ghost()
+                        .flex_shrink_0()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.invoke_host_action_and_refresh(
+                                "capture.updateSettings",
+                                json!({ "toolbarHidden": [], "toolbarOrder": [] }),
+                                i18n::tr_zh_str("截图工具栏已恢复默认布局"),
+                                "capture",
+                                cx,
+                            );
+                        })),
+                    ),
+            )
+            .when(hidden_count > 0, |d| {
+                d.child(
+                    div()
+                        .mt(px(8.0))
+                        .child(status_pill(
+                            pal.accent,
+                            SharedString::from(i18n::tr_zh_fmt_str(
+                                "当前隐藏 {{n}} 项",
+                                &[("n", &hidden_count.to_string())],
+                            )),
+                            pal,
+                        )),
+                )
+            })
+            .child(
+                v_flex()
+                    .mt(px(10.0))
+                    .w_full()
+                    .gap(px(6.0))
+                    .children(rows),
             )
     }
 
@@ -5650,7 +5992,7 @@ impl SettingsAppView {
                                                 );
                                             })),
                                     )
-                                    .child(if !deep_installed {
+                                    .child(if false && !deep_installed {
                                         std_button(
                                             "ocr-rec-dl-v6",
                                             if downloading {
@@ -5729,12 +6071,12 @@ impl SettingsAppView {
         let backend_base_url = tr
             .and_then(|v| v.get("openaiBaseUrl"))
             .and_then(Value::as_str)
-            .unwrap_or(INDEX_TRANSLATE_BASE_URL)
+            .unwrap_or("http://127.0.0.1:11434")
             .to_string();
         let backend_model = tr
             .and_then(|v| v.get("openaiModel"))
             .and_then(Value::as_str)
-            .unwrap_or("Index-Translate-9B")
+            .unwrap_or("qwen2.5:3b")
             .to_string();
         let free_primary = tr
             .and_then(|v| v.get("freePrimary"))
@@ -5825,24 +6167,9 @@ impl SettingsAppView {
             }
         }
 
-        let derived_mode = if raw_provider.eq_ignore_ascii_case("free_auto")
-            || raw_provider.eq_ignore_ascii_case("free")
-        {
-            "free_dual"
-        } else if raw_provider.eq_ignore_ascii_case("openai")
-            && is_bilibili_index_url(&backend_base_url)
-        {
-            "free_ai"
-        } else {
-            "custom"
-        };
-        let ui_mode = self
-            .ui_strings
-            .get("tr_ui_mode")
-            .filter(|s| !s.is_empty())
-            .map(String::as_str)
-            .unwrap_or(derived_mode)
-            .to_string();
+        // 离线定制版：免费 AI / 免费双源公共通道已移除，仅保留自有 API 与本地模型通道。
+        let derived_mode = "custom";
+        let ui_mode = "custom".to_string();
 
         let custom_sub = self
             .ui_strings
@@ -5954,18 +6281,6 @@ impl SettingsAppView {
                             .children(
                                 [
                                     (
-                                        "free_ai",
-                                        "sparkles",
-                                        i18n::tr_zh_str("免费 AI 翻译 (默认)"),
-                                        i18n::tr_zh_str("Bilibili Index-Translate · 免 Key 开箱即用，译文自然"),
-                                    ),
-                                    (
-                                        "free_dual",
-                                        "zap",
-                                        i18n::tr_zh_str("免费极速双源"),
-                                        i18n::tr_zh_str("Microsoft Edge / Google 免费双通道自动故障切换"),
-                                    ),
-                                    (
                                         "custom",
                                         "lock",
                                         i18n::tr_zh_str("自有 API / 本地模型"),
@@ -5973,6 +6288,7 @@ impl SettingsAppView {
                                     ),
                                 ]
                                 .into_iter()
+                                .filter(|(mid, _, _, _)| *mid == "custom")
                                 .map(|(mid, ic, title, desc)| {
                                     let active = ui_mode == mid;
                                     let u_m = url_for_mode.clone();
@@ -7450,7 +7766,7 @@ impl SettingsAppView {
             // ── #250 OCR GPU 自愈状态卡（安全 CPU 模式提示 + 一键恢复 GPU） ──
             .when_some(safe_cpu_banner, |col, banner| col.child(banner))
             // ── 联动高亮预警 1：已选离线 PP-OCRv6 但基础模型未下载 ────────
-            .when(offline_core_missing, |col| {
+            .when(false && offline_core_missing, |col| {
                 col.child(
                     notice_banner(
                         "circle-alert",
@@ -7499,7 +7815,7 @@ impl SettingsAppView {
                 )
             })
             // ── 联动高亮预警 2：已选小语种识别路由但对应语种包尚未安装 ───────
-            .when_some(missing_script_pack, |col, meta| {
+            .when_some(missing_script_pack.filter(|_| false), |col, meta| {
                 let pack_id = meta.id;
                 let pack_name = i18n::tr_zh_str(meta.name);
                 let pack_name_dl = pack_name.clone();
@@ -7688,7 +8004,7 @@ impl SettingsAppView {
                                                             })),
                                                         )
                                                     })
-                                                    .when(!dl_mobile && (!mobile_ok || upgrade_avail), |r| {
+                                                    .when(false && !dl_mobile && (!mobile_ok || upgrade_avail), |r| {
                                                         r.child(
                                                             std_button(
                                                                 "ocr-dl-mobile",
@@ -7863,7 +8179,7 @@ impl SettingsAppView {
                                                             })),
                                                         )
                                                     })
-                                                    .when(!dl_server && !server_ok, |r| {
+                                                    .when(false && !dl_server && !server_ok, |r| {
                                                         r.child(
                                                             std_button(
                                                                 "ocr-dl-server",
@@ -8098,7 +8414,7 @@ impl SettingsAppView {
                                                             })),
                                                         )
                                                     })
-                                                    .when(!dl_inpaint && !inpaint_ok, |r| {
+                                                    .when(false && !dl_inpaint && !inpaint_ok, |r| {
                                                         r.child(
                                                             std_button(
                                                                 "ocr-dl-inpaint",
@@ -8297,7 +8613,7 @@ impl SettingsAppView {
                                                 );
                                             }))
                                             .into_any_element()
-                                    } else if installed_pack_cnt < OCR_SCRIPT_PACK_CATALOG.len() {
+                                    } else if false && installed_pack_cnt < OCR_SCRIPT_PACK_CATALOG.len() {
                                         std_button(
                                             "ocr-dl-all-scripts",
                                             i18n::tr_zh_fmt_str("一键下载全部缺失包 ({{size}})", &[("size", &format!("{}", format_pack_mb(missing_pack_bytes)))]),

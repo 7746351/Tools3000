@@ -1656,6 +1656,12 @@ TranslationSettings TranslationService::loadSettings() const {
         s.provider != TranslationConstants::kProviderDeepL) {
         s.provider = TranslationConstants::kDefaultProvider;
     }
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 免费公共通道已关闭：历史 auto_free 配置自动迁移到自有 API 通道。
+    if (s.provider == TranslationConstants::kProviderAutoFree) {
+        s.provider = TranslationConstants::kProviderOpenAiCompatible;
+    }
+#endif
     s.freePrimary = cfg.get<std::string>("/translate/freePrimary", TranslationConstants::kFreePrimaryEdge);
     if (s.freePrimary != TranslationConstants::kFreePrimaryEdge &&
         s.freePrimary != TranslationConstants::kFreePrimaryGoogle) {
@@ -1667,14 +1673,26 @@ TranslationSettings TranslationService::loadSettings() const {
         "/translate/secondaryTargetLang", TranslationConstants::kDefaultSecondaryTargetLang);
     if (s.secondaryTargetLang.empty()) s.secondaryTargetLang = TranslationConstants::kDefaultSecondaryTargetLang;
 
-    s.openaiBaseUrl = cfg.get<std::string>("/translate/openaiBaseUrl", TranslationConstants::kIndexTranslateBaseUrl);
-    if (trimAscii(s.openaiBaseUrl).empty()) s.openaiBaseUrl = TranslationConstants::kIndexTranslateBaseUrl;
+    s.openaiBaseUrl = cfg.get<std::string>("/translate/openaiBaseUrl", TranslationConstants::kEffectiveDefaultOpenAiBaseUrl);
+    if (trimAscii(s.openaiBaseUrl).empty()) s.openaiBaseUrl = TranslationConstants::kEffectiveDefaultOpenAiBaseUrl;
     s.openaiApiKey = unprotectSecretFromStorage(cfg.get<std::string>("/translate/openaiApiKey", ""));
+#ifdef TOOLS3000_OFFLINE_BUILD
+    const char* fallbackModel = TranslationConstants::kEffectiveDefaultOpenAiModel;
+#else
     const char* fallbackModel = isKeylessPublicOpenAiUrl(s.openaiBaseUrl)
         ? TranslationConstants::kIndexTranslateDefaultModel
         : TranslationConstants::kDefaultOpenAiModel;
+#endif
     s.openaiModel = cfg.get<std::string>("/translate/openaiModel", fallbackModel);
     if (trimAscii(s.openaiModel).empty()) s.openaiModel = fallbackModel;
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 免 Key 的 Bilibili 公共 AI 端点属于被关闭的公共免费通道，旧配置自动迁移到本机 Ollama 预设；
+    // 用户仍可自行改为 OpenAI / DeepSeek / Gemini 等自有 API 端点。
+    if (isKeylessPublicOpenAiUrl(s.openaiBaseUrl)) {
+        s.openaiBaseUrl = TranslationConstants::kEffectiveDefaultOpenAiBaseUrl;
+        s.openaiModel = TranslationConstants::kEffectiveDefaultOpenAiModel;
+    }
+#endif
 
     s.deeplBaseUrl = cfg.get<std::string>("/translate/deeplBaseUrl", "");
     s.deeplApiKey = unprotectSecretFromStorage(cfg.get<std::string>("/translate/deeplApiKey", ""));
@@ -1688,11 +1706,18 @@ TranslationSettings TranslationService::loadSettings() const {
 
 bool TranslationService::saveSettings(const TranslationSettings& settings) {
     auto& cfg = ConfigManager::instance();
+#ifdef TOOLS3000_OFFLINE_BUILD
+    const std::string provider = (settings.provider == TranslationConstants::kProviderOpenAiCompatible ||
+                                  settings.provider == TranslationConstants::kProviderDeepL)
+        ? settings.provider
+        : std::string(TranslationConstants::kDefaultProvider);
+#else
     const std::string provider = (settings.provider == TranslationConstants::kProviderOpenAiCompatible ||
                                   settings.provider == TranslationConstants::kProviderAutoFree ||
                                   settings.provider == TranslationConstants::kProviderDeepL)
         ? settings.provider
         : std::string(TranslationConstants::kDefaultProvider);
+#endif
     const std::string freePrimary = (settings.freePrimary == TranslationConstants::kFreePrimaryGoogle)
         ? std::string(TranslationConstants::kFreePrimaryGoogle)
         : std::string(TranslationConstants::kFreePrimaryEdge);
@@ -1703,13 +1728,19 @@ bool TranslationService::saveSettings(const TranslationSettings& settings) {
         ? std::string(TranslationConstants::kDefaultSecondaryTargetLang)
         : canonicalizeLanguageCode(settings.secondaryTargetLang);
     const std::string openaiBase = trimAscii(settings.openaiBaseUrl).empty()
-        ? std::string(TranslationConstants::kIndexTranslateBaseUrl)
+        ? std::string(TranslationConstants::kEffectiveDefaultOpenAiBaseUrl)
         : trimAscii(settings.openaiBaseUrl);
+#ifdef TOOLS3000_OFFLINE_BUILD
+    const std::string openaiModel = trimAscii(settings.openaiModel).empty()
+        ? std::string(TranslationConstants::kEffectiveDefaultOpenAiModel)
+        : trimAscii(settings.openaiModel);
+#else
     const std::string openaiModel = trimAscii(settings.openaiModel).empty()
         ? std::string(isKeylessPublicOpenAiUrl(openaiBase)
             ? TranslationConstants::kIndexTranslateDefaultModel
             : TranslationConstants::kDefaultOpenAiModel)
         : trimAscii(settings.openaiModel);
+#endif
     const int timeoutMs = std::clamp(
         settings.timeoutMs, TranslationConstants::kMinTimeoutMs, TranslationConstants::kMaxTimeoutMs);
 
@@ -1888,6 +1919,22 @@ TranslationBatchResult TranslationService::translateBatchWithSettings(
               request.texts, configuredTarget, settings.secondaryTargetLang, request.uiLanguageCode);
 
     const TranslationProviderKind kind = parseProviderKind(settings.provider);
+
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线定制版策略：保留用户自有 BYOK 翻译通道（OpenAI / DeepSeek / Gemini / DeepL /
+    // 本地 Ollama 及任意 OpenAI 兼容端点），仅屏蔽免 Key 的 Edge / Google / Bilibili
+    // 公共免费通道，避免匿名公共请求。
+    if (kind == TranslationProviderKind::AutoFree ||
+        (kind == TranslationProviderKind::OpenAiCompatible &&
+         isKeylessPublicOpenAiUrl(settings.openaiBaseUrl))) {
+        TranslationBatchResult blockedRes{};
+        blockedRes.errorCode = "offline_mode";
+        blockedRes.errorDetail =
+            "此版本已禁用免费 AI 翻译（Edge / Google / Bilibili 公共通道），"
+            "请使用自有 API（OpenAI / DeepSeek / Gemini / DeepL）或本机 Ollama 本地模型";
+        return stampElapsed(std::move(blockedRes));
+    }
+#endif
 
     // 透明预处理加速管线：
     // 1. 仅在自动模式（非显式锁定目标且未显式指定源语种）下跳过已属目标语种的混合标签（如 Postman "$batch-UDTs批量新增表"）；
@@ -2597,7 +2644,8 @@ bool TranslationService::normalizeOpenAiChatUrl(std::string_view baseUrl, std::s
     }
     if (endsWithNoCase(url, "/chat/completions")) {
         outFullUrl = url;
-    } else if (endsWithNoCase(url, "/v1")) {
+    } else if (endsWithNoCase(url, "/v1") || endsWithNoCase(url, "/openai")) {
+        // OpenAI 标准端点以 /v1 结尾；Gemini OpenAI 兼容端点为 /v1beta/openai，直接追加 /chat/completions。
         outFullUrl = url + "/chat/completions";
     } else {
         outFullUrl = url + "/v1/chat/completions";

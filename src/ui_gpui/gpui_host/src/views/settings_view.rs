@@ -5681,7 +5681,7 @@ impl SettingsAppView {
                         .w_full()
                         .gap(px(3.0))
                         .items_center()
-                        .child(
+                        .when(false, |p| p.child(
                             div()
                                 .id("rail-feedback")
                                 .size(px(28.0))
@@ -5698,7 +5698,7 @@ impl SettingsAppView {
                                     cx.notify();
                                 }))
                                 .child(lucide_svg("message-square-plus", 14.0).text_color(pal.text_secondary)),
-                        )
+                        ))
                         .child(
                             div()
                                 .id("rail-onboarding")
@@ -5897,7 +5897,7 @@ impl SettingsAppView {
                             .px(px(8.0))
                             .gap(px(4.0))
                             .items_center()
-                            .child(
+                            .when(false, |p| p.child(
                                 h_dir()
                                     .id("open-feedback-modal")
                                     .flex_1()
@@ -5928,7 +5928,7 @@ impl SettingsAppView {
                                             .font_weight(FontWeight::MEDIUM)
                                             .child(i18n::t_or("nav.feedback", "反馈", "Feedback")),
                                     ),
-                            )
+                            ))
                             .child(
                                 h_dir()
                                     .id("open-onboarding-modal")
@@ -5958,7 +5958,7 @@ impl SettingsAppView {
                                             .font_weight(FontWeight::MEDIUM)
                                             .child(i18n::t_or("", "引导", "Guide")),
                                     ),
-                            ),
+                            )),
                     ),
             )
             .into_any_element()

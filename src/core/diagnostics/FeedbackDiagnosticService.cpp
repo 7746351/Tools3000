@@ -560,6 +560,14 @@ bool postJsonToRelayEndpoint(const std::string& endpointUrl,
                              DWORD& outStatusCode) {
     outResponseBody.clear();
     outStatusCode = 0;
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建：禁止任何反馈上送网络请求。
+    (void)endpointUrl;
+    (void)powNonce;
+    (void)powChallenge;
+    (void)jsonBody;
+    return false;
+#endif
     const std::wstring wUrl = WinUtils::utf8ToWstring(endpointUrl);
     if (wUrl.rfind(L"https://", 0) != 0) return false;
 

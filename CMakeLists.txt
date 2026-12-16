@@ -37,9 +37,22 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(TOOLS3000_ENABLE_MSVC_ANALYSIS "Run MSVC static analysis on security-sensitive targets" OFF)
+# ── 纯离线构建开关（本分支默认开启）──────────────────────────────────────────
+# 定义 TOOLS3000_OFFLINE_BUILD 后，所有外网入口被短路：
+#   - 版本更新检查 / 匿名统计 ping
+#   - 云备份 WebDAV / S3 联网后端（保留本地文件夹加密备份）
+#   - 问题反馈在线提交
+#   - OCR / AI 修图模型远程下载（仅保留本地导入）
+#   - Edge / Google / Bilibili 免 Key 公共免费翻译（保留自有 API / 本地模型）
+option(TOOLS3000_OFFLINE_BUILD "Build an offline-only variant with all outbound-network features disabled" ON)
 
 if(MSVC)
     add_compile_options(/FS /utf-8)
+endif()
+
+if(TOOLS3000_OFFLINE_BUILD)
+    message(STATUS "Tools3000: OFFLINE_BUILD enabled — all outbound network features are disabled")
+    add_compile_definitions(TOOLS3000_OFFLINE_BUILD=1)
 endif()
 
 string(TIMESTAMP TOOLS3000_BUILD_DATE "%Y-%m-%d")
@@ -175,6 +188,7 @@ set(CAPTURE_OBJECT_SOURCES
     src/capture/CaptureBackend.cpp
     src/capture/WgcWindowCaptureBackend.cpp
     src/capture/CaptureToolbarLayout.cpp
+    src/capture/CaptureToolbarCustomization.cpp
     src/capture/CaptureDropdownMenu.cpp
     src/capture/CaptureStylePopover.cpp
     src/capture/CaptureColorDialog.cpp

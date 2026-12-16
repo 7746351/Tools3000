@@ -1957,7 +1957,7 @@ pub fn offline_model_manifest_panel(
     let total_files = pack.files.len();
     let ready_files = pack.files.iter().filter(|f| f.installed).count();
     let all_urls_text = collect_offline_pack_urls_text(pack);
-    let has_any_url = !all_urls_text.is_empty();
+    let has_any_url = false;
     let target_dir = pack.target_dir.clone();
 
     let copy_all_cb = actions.on_copy_all_urls.clone();
@@ -2024,8 +2024,8 @@ pub fn offline_model_manifest_panel(
                                 .text_color(pal.text_primary)
                                 .child(i18n::t_or(
                                     "",
-                                    "离线手动下载直链与本地导入",
-                                    "Offline Direct Download Links & Local Import",
+                                    "本地模型导入（离线）",
+                                    "Local Model Import (Offline)",
                                 )),
                         ),
                 )
@@ -2080,8 +2080,8 @@ pub fn offline_model_manifest_panel(
                 .text_color(pal.text_muted)
                 .child(i18n::t_or(
                     "",
-                    "联机状态就绪后将自动展示官方镜像直链；您也可直接点击下方按钮导入已下载的 .onnx / .zip 模型包。",
-                    "Official mirror links will appear automatically once connected; you can also import downloaded .onnx / .zip model packs below.",
+                    "此版本仅支持本地导入：请点击下方按钮选择已下载的 .onnx / .zip 模型包或模型目录。",
+                    "Local import only: choose a downloaded .onnx / .zip model pack or folder below.",
                 ))
                 .into_any_element()
         } else {
@@ -2140,13 +2140,13 @@ pub fn offline_model_manifest_panel(
                                 } else {
                                     status_pill(
                                         pal.warning,
-                                        i18n::t_or_str("", "待下载", "Pending"),
+                                        i18n::t_or_str("", "待导入", "Pending import"),
                                         pal,
                                     )
                                 }),
                         )
                         // 全部真实镜像直链列表
-                        .children(file.urls.iter().enumerate().map(|(ui, mirror)| {
+                        .children(file.urls.iter().take(0).enumerate().map(|(ui, mirror)| {
                             let url_copy = mirror.url.clone();
                             let url_open = mirror.url.clone();
                             let on_copy = actions.on_copy_url.clone();

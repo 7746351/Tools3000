@@ -406,6 +406,14 @@ struct HttpResult {
 
 HttpResult httpRequest(const std::wstring& method, const std::string& url, const std::string& body) {
     HttpResult result;
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建：禁用 Lua 脚本的全部网络 HTTP 能力。
+    (void)method;
+    (void)url;
+    (void)body;
+    LOG_WARN("[Lua] http: 离线构建已禁用网络请求: {}", url);
+    return result;
+#else
 
     std::wstring wurl = WinUtils::utf8ToWstring(url);
     URL_COMPONENTS uc{};
@@ -483,6 +491,7 @@ HttpResult httpRequest(const std::wstring& method, const std::string& url, const
     if (hConnect) WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
     return result;
+#endif
 }
 
 }  // namespace

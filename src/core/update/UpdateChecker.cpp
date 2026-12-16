@@ -2109,6 +2109,11 @@ bool UpdateChecker::shouldRunAutomaticCheck(
 }
 
 bool UpdateChecker::checkAsync(bool force) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建：彻底禁止版本更新检查（含强制检查），不发起任何外网请求。
+    (void)force;
+    return false;
+#else
     if (m_stopping.load()) return false;
     if (!force && isAutomatedTestEnvironment()) {
         LOG_DEBUG("UpdateChecker: skipping automatic update check in automated test/CI environment");
@@ -2152,6 +2157,7 @@ bool UpdateChecker::checkAsync(bool force) {
         workerMain(stopToken, autoDl);
     });
     return true;
+#endif
 }
 
 bool UpdateChecker::downloadUpdateAsync() {
@@ -2159,6 +2165,10 @@ bool UpdateChecker::downloadUpdateAsync() {
 }
 
 bool UpdateChecker::startDownloadInternal(bool isAutoTriggered) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    (void)isAutoTriggered;
+    return false;
+#else
     if (m_stopping.load()) return false;
     std::string downloadUrl;
     std::string assetName;
@@ -2196,6 +2206,7 @@ bool UpdateChecker::startDownloadInternal(bool isAutoTriggered) {
         downloadWorkerMain(stopToken, isAutoTriggered);
     });
     return true;
+#endif
 }
 
 void UpdateChecker::setScheduleRetryCallback(std::function<void(uint32_t delayMs)> callback) {
@@ -2204,6 +2215,10 @@ void UpdateChecker::setScheduleRetryCallback(std::function<void(uint32_t delayMs
 }
 
 void UpdateChecker::onPeriodicTick(bool isSystemResume) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    (void)isSystemResume;
+    return;
+#else
     if (m_stopping.load() || isAutomatedTestEnvironment()) return;
     auto& cfg = ConfigManager::instance();
     const bool checkEnabled = cfg.get<bool>("/general/checkUpdates", true);
@@ -2234,6 +2249,7 @@ void UpdateChecker::onPeriodicTick(bool isSystemResume) {
     }
 
     checkAsync(/*force=*/false);
+#endif
 }
 
 void UpdateChecker::onSettingsChanged(bool checkUpdatesEnabled, bool autoDownloadEnabled) {
@@ -4270,6 +4286,11 @@ std::string UpdateChecker::buildGatewayModRequest(
 void UpdateChecker::sendDecoupledMonthlyInsights(
     std::stop_token stopToken,
     const UtcCalendarBuckets& todayBuckets) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    (void)stopToken;
+    (void)todayBuckets;
+    return;
+#else
     if (stopToken.stop_requested() || !isProductionPingBuild() ||
         isAutomatedTestEnvironment() || todayBuckets.month.empty()) {
         return;
@@ -4351,6 +4372,7 @@ void UpdateChecker::sendDecoupledMonthlyInsights(
             }
         }
     }
+#endif
 }
 
 std::string UpdateChecker::getPrivacyPingPreviewJsonString() const {

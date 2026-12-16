@@ -1742,6 +1742,14 @@ void AiInpaintEngine::rescanModel() {
 
 bool AiInpaintEngine::startModelDownload() {
     if (isModelInstalled()) return true;
+#ifdef TOOLS3000_OFFLINE_BUILD
+    {
+        std::lock_guard<std::mutex> lock(m_downloadMutex);
+        m_lastDownloadError =
+            "离线构建已禁用 AI 修图模型远程下载，请通过「本地导入」选择已下载的模型文件。";
+    }
+    return false;
+#else
     if (m_downloading.exchange(true, std::memory_order_acq_rel)) {
         return true;
     }
@@ -1876,6 +1884,7 @@ bool AiInpaintEngine::startModelDownload() {
         m_downloading.store(false, std::memory_order_release);
     });
     return true;
+#endif
 }
 
 void AiInpaintEngine::cancelModelDownload() {

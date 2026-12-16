@@ -202,9 +202,10 @@ pub fn default_web_search_engines() -> Vec<WebSearchEngine> {
 impl Default for WebSearchConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
+            // 离线构建：网页搜索默认关闭且不可开启
+            enabled: false,
             default_engine_id: "bing".into(),
-            show_in_results: true,
+            show_in_results: false,
             engines: default_web_search_engines(),
         }
     }
@@ -252,12 +253,11 @@ impl WebSearchConfig {
         let Some(obj) = val.as_object() else {
             return cfg;
         };
-        if let Some(en) = obj.get("enabled").and_then(Value::as_bool) {
-            cfg.enabled = en;
-        }
-        if let Some(show) = obj.get("showInResults").and_then(Value::as_bool) {
-            cfg.show_in_results = show;
-        }
+        // 离线构建：忽略历史配置中的网页搜索开关，始终禁用。
+        let _ = obj.get("enabled");
+        let _ = obj.get("showInResults");
+        cfg.enabled = false;
+        cfg.show_in_results = false;
         if let Some(arr) = obj.get("engines").and_then(Value::as_array) {
             let mut parsed = Vec::new();
             let mut seen = std::collections::HashSet::new();
@@ -547,6 +547,12 @@ impl SearchAppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // 离线构建：禁用所有网页搜索跳转。
+        let _ = (engine_id, raw_query, window);
+        self.action_notice = Some(i18n::tr_zh_str("离线构建已禁用网页搜索功能"));
+        cx.notify();
+        return false;
+        #[allow(unreachable_code)]
         let q = raw_query.trim();
         if q.is_empty() {
             self.action_notice = Some(i18n::tr_zh_str("请输入要搜索的关键词后再执行网页搜索"));

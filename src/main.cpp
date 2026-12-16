@@ -2741,6 +2741,21 @@ void initializeSubsystems(HWND hwnd) {
     });
     tools3000::core::MessageBridge::instance().markMethodAsync("feedback.submit");
     tools3000::core::MessageBridge::instance().registerHostHandler("feedback.submit", [](const nlohmann::json& params) -> nlohmann::json {
+#ifdef TOOLS3000_OFFLINE_BUILD
+        (void)params;
+        return {
+            {"ok", false},
+            {"mode", "offline"},
+            {"trackingId", ""},
+            {"issueUrl", ""},
+            {"exportedBundlePath", ""},
+            {"exportedScreenshotPath", ""},
+            {"copiedToClipboard", false},
+            {"markdownReport", ""},
+            {"errorMessage", "离线构建已禁用问题反馈上送（网络功能已关闭）。"},
+            {"totalRedactions", 0}
+        };
+#else
         if (tools3000::core::Logger::instance()) {
             tools3000::core::Logger::instance()->flush();
         }
@@ -2766,6 +2781,7 @@ void initializeSubsystems(HWND hwnd) {
             {"errorMessage", res.errorMessage},
             {"totalRedactions", res.totalRedactions}
         };
+#endif
     });
     tools3000::core::MessageBridge::instance().registerHostHandler("feedback.revealBundle", [](const nlohmann::json& params) -> nlohmann::json {
         const std::string pathUtf8 = jsonStringOr(params, "path");
@@ -4506,12 +4522,16 @@ void initializeSubsystems(HWND hwnd) {
             }
         });
     });
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建：彻底禁用版本更新检查与周期联网任务，不发起任何外网请求。
+#else
     tools3000::core::UpdateChecker::instance().checkAsync(false);
     // 零额外线程的运行期周期更新检查（30 分钟轻触一次，由 UpdateChecker 统一执行“成功 6 小时 / 断网失败 30 分钟重试”门控）
     if (hwnd && IsWindow(hwnd)) {
         SetTimer(hwnd, TIMER_ID_PERIODIC_UPDATE_CHECK,
                  tools3000::core::UpdateChecker::PeriodicCheckTickMs, nullptr);
     }
+#endif
 
     // 重新锚定宿主崩溃处理器，防止第三方组件初始化期间覆盖全局异常过滤器
     tools3000::core::CrashHandler::reinstallFilter();
