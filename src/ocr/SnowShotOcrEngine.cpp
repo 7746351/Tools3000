@@ -857,7 +857,7 @@ bool SnowShotOcrEngine::extractText(const cv::Mat& bgr,
                 item.confidence = line.confidence;
                 item.box = cv::Rect(x0, y0, x1 - x0, y1 - y0);
                 item.charBoxes = splitCharBoxes(item.text, item.box);
-                item.paragraphId = paragraphByLine[i];
+                item.layoutRegionId = paragraphByLine[i];
                 out.push_back(std::move(item));
             }
             ok = true;
