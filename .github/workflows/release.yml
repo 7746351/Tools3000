@@ -5,6 +5,9 @@ name: 'Tools3000 Cloud Release & SignPath Pipeline'
 # - 所有提交给 SignPath 的制品均严格由 GitHub-Hosted Runner 从公开源码透明构建，绝不混入本地预编译二进制。
 # - test-signing 模式仅用于 SignPath 测试证书端到端验收，硬性禁止发布到公网 GitHub Releases。
 on:
+  push:
+    branches:
+      - fork/offline-only-1.7.0
   workflow_dispatch:
     inputs:
       version:
@@ -35,7 +38,7 @@ on:
         type: boolean
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.arch }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ (inputs.arch || 'x64') }}
   cancel-in-progress: false
 
 permissions:
@@ -43,7 +46,7 @@ permissions:
 
 jobs:
   build-and-verify:
-    name: Build, Sign & Verify (${{ inputs.arch }} · ${{ inputs.signing_policy }})
+    name: Build, Sign & Verify (${{ (inputs.arch || 'x64') }} · ${{ inputs.signing_policy }})
     runs-on: windows-latest
     permissions:
       contents: write
@@ -65,7 +68,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Add Rust ARM64 Target When Needed
-        if: inputs.arch == 'arm64'
+        if: (inputs.arch || 'x64') == 'arm64'
         shell: pwsh
         run: |
           rustup target add aarch64-pc-windows-msvc
@@ -117,21 +120,21 @@ jobs:
       - name: Setup MSVC & CMake Developer Command Prompt
         uses: ilammy/msvc-dev-cmd@v1
         with:
-          arch: ${{ inputs.arch == 'arm64' && 'x64_arm64' || 'x64' }}
+          arch: ${{ (inputs.arch || 'x64') == 'arm64' && 'x64_arm64' || 'x64' }}
 
       - name: Restore vcpkg Binary Artifacts Cache
         id: vcpkg-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/vcpkg-archives
-          key: vcpkg-archives-${{ runner.os }}-${{ inputs.arch }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-archives-${{ runner.os }}-${{ (inputs.arch || 'x64') }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            vcpkg-archives-${{ runner.os }}-${{ inputs.arch }}-
+            vcpkg-archives-${{ runner.os }}-${{ (inputs.arch || 'x64') }}-
 
       - name: Prepare vcpkg Fixed Baseline & Populate Binary Cache
         shell: pwsh
         env:
-          TARGET_ARCH_INPUT: ${{ inputs.arch }}
+          TARGET_ARCH_INPUT: ${{ (inputs.arch || 'x64') }}
         run: |
           $ErrorActionPreference = "Stop"
           $ArchVal = if ($env:TARGET_ARCH_INPUT -eq "arm64") { "arm64" } else { "x64" }
@@ -202,15 +205,15 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/vcpkg-archives
-          key: vcpkg-archives-${{ runner.os }}-${{ inputs.arch }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-archives-${{ runner.os }}-${{ (inputs.arch || 'x64') }}-${{ hashFiles('vcpkg.json') }}
 
       - name: Resolve Version, Target Architecture & Artifact Naming
         id: resolve-version
         shell: pwsh
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          INPUT_ARCH: ${{ inputs.arch }}
-          INPUT_SIGNING_POLICY: ${{ inputs.signing_policy }}
+          INPUT_ARCH: ${{ github.event_name == 'push' && 'x64' || (inputs.arch || 'x64') }}
+          INPUT_SIGNING_POLICY: ${{ github.event_name == 'push' && 'test-signing' || inputs.signing_policy }}
         run: |
           $VersionFromFile = if (Test-Path "VERSION") { (Get-Content "VERSION" -Raw).Trim() } else { throw "Missing VERSION file" }
           $TargetVer = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_VERSION)) { $env:INPUT_VERSION.Trim().TrimStart('v') } else { $VersionFromFile }
@@ -655,7 +658,7 @@ jobs:
           "portable_sha256=$PortableSha" >> $env:GITHUB_OUTPUT
 
       - name: Upload Signed Preview Artifacts (Non-Published / Test Signing Run)
-        if: inputs.publish_release != true
+        if: github.event_name == 'push' || inputs.publish_release != true
         uses: actions/upload-artifact@v4
         with:
           name: Tools3000-${{ env.RELEASE_TAG }}-${{ env.TARGET_ARCH }}-${{ env.SIGNING_POLICY_MODE }}
