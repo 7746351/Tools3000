@@ -411,7 +411,6 @@ HttpResult httpRequest(const std::wstring& method, const std::string& url, const
     (void)method;
     (void)url;
     (void)body;
-    LOG_WARN("[Lua] http: 离线构建已禁用网络请求: {}", url);
     return result;
 #else
 

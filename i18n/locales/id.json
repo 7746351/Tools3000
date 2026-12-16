@@ -2,6 +2,17 @@
   "app": {
     "title": "Tools3000"
   },
+  "offlineCustom": {
+    "toolbarOrderSaved": "Screenshot toolbar order updated",
+    "toolbarItemHiddenBadge": "Hidden",
+    "toolbarItemShownToast": "Screenshot toolbar item shown",
+    "toolbarItemHiddenToast": "Screenshot toolbar item hidden",
+    "toolbarTitle": "Screenshot toolbar customization",
+    "toolbarDescription": "Drag the left handle to reorder. Use the switches to show or hide items such as OCR, QR scanning, and translation.",
+    "toolbarResetToast": "Screenshot toolbar layout restored to defaults",
+    "toolbarHiddenCount": "{{n}} hidden",
+    "webSearchDisabled": "Web search is disabled in this offline build"
+  },
   "common": {
     "loading": "Memuat...",
     "confirm": "Konfirmasi",

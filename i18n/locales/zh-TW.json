@@ -2,6 +2,17 @@
   "app": {
     "title": "Tools3000"
   },
+  "offlineCustom": {
+    "toolbarOrderSaved": "已調整截圖工具列圖示順序",
+    "toolbarItemHiddenBadge": "已隱藏",
+    "toolbarItemShownToast": "已顯示該截圖工具列圖示",
+    "toolbarItemHiddenToast": "已隱藏該截圖工具列圖示",
+    "toolbarTitle": "截圖工具列自訂",
+    "toolbarDescription": "拖曳左側圖示可調整工具列順序；開關控制顯示/隱藏（如文字辨識、二維碼掃描、翻譯等）。",
+    "toolbarResetToast": "截圖工具列已恢復預設版面配置",
+    "toolbarHiddenCount": "目前隱藏 {{n}} 項",
+    "webSearchDisabled": "離線建置已停用網頁搜尋功能"
+  },
   "common": {
     "loading": "載入中...",
     "confirm": "確定",
