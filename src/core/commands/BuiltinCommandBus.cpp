@@ -851,6 +851,7 @@ void BuiltinCommandBus::execute(BuiltinCommand cmd, const CommandExecutionContex
             case BuiltinCommand::CaptureRegionTranslate:
             case BuiltinCommand::ExecuteWorkflow:
             case BuiltinCommand::OpenTodo:
+            case BuiltinCommand::ToggleScreenAnnotator:
                 dispatchRegisteredHandler(cmd, ctx);
                 break;
         }

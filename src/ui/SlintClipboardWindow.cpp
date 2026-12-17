@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 #include "ui/SlintClipboardWindow.h"
+#include "ui/ClipboardHoverPreviewWindow.h"
 #include "ui/ClipboardPopupPolicy.h"
 #include "clipboard/ClipboardManager.h"
 #include "clipboard/ClipboardNativeDrag.h"
@@ -11,16 +12,18 @@
 #include "core/events/MainThreadDispatcher.h"
 #include "core/hotkey/HotkeyManager.h"
 #include "core/hotkey/KeyboardHook.h"
+#include "core/hotkey/MouseHook.h"
 #include "core/i18n/UiI18n.h"
 #include "core/ipc/MessageBridge.h"
 #include "core/logger/Logger.h"
 #include "core/utils/DpiUtils.h"
-#include "core/utils/OutOfProcessFileDialog.h"
 #include "core/utils/SystemResourceProfile.h"
 #include "core/utils/ThemeUtils.h"
 #include "core/utils/WinUtils.h"
 
 #include <nlohmann/json.hpp>
+
+#include <dwmapi.h>
 
 #include <algorithm>
 #include <array>
@@ -39,6 +42,53 @@ namespace {
 constexpr const wchar_t* kClipboardUiDllName = L"Tools3000_ClipboardUi.dll";
 constexpr uint32_t kSlintQueryLimit = 5000;
 constexpr uint32_t kSlintFirstPaintLimit = 48;
+constexpr int kMaxZOrderOcclusionScan = 256;
+
+void persistModeWidthDip(tools3000::clipboard::ClipboardSettings& s, int dipW) noexcept {
+    s.windowWidthDip = dipW;
+    if (ClipboardPopupPolicy::isEffectiveSinglePaneMode(s.showPreviewPane, s.minimalMode)) {
+        s.singlePaneWidthDip = std::clamp(
+            dipW, ClipboardPopupPolicy::MIN_WINDOW_WIDTH_DIP, ClipboardPopupPolicy::MAX_SINGLE_PANE_WIDTH_DIP);
+    } else {
+        s.splitPaneWidthDip = std::clamp(dipW, ClipboardPopupPolicy::MIN_SPLIT_PANE_WIDTH_DIP, 2400);
+    }
+}
+
+/// 纯内核 Z 序遮挡判定（绝对零跨线程 WM_NCHITTEST / SendMessage 阻塞风险，专为低级鼠标钩子线程设计）：
+/// 从目标顶层窗口向上遍历更高 Z 序可见非穿透顶层窗口，跳过 WS_EX_TRANSPARENT 鼠标穿透浮层与 DWMWA_CLOAKED 幽灵窗。
+bool isPointUnoccludedOnTopLevelWindow(HWND targetHwnd, POINT pt) noexcept {
+    if (!targetHwnd || !IsWindow(targetHwnd) || !IsWindowVisible(targetHwnd)) {
+        return false;
+    }
+    RECT selfRc{};
+    if (!GetWindowRect(targetHwnd, &selfRc) || !PtInRect(&selfRc, pt)) {
+        return false;
+    }
+    int scanned = 0;
+    for (HWND above = GetWindow(targetHwnd, GW_HWNDPREV);
+         above != nullptr && scanned < kMaxZOrderOcclusionScan;
+         above = GetWindow(above, GW_HWNDPREV), ++scanned) {
+        if (!IsWindowVisible(above) || IsIconic(above)) {
+            continue;
+        }
+        const LONG_PTR exStyle = GetWindowLongPtrW(above, GWL_EXSTYLE);
+        if ((exStyle & WS_EX_TRANSPARENT) != 0) {
+            continue;
+        }
+        DWORD cloaked = 0;
+        if (SUCCEEDED(DwmGetWindowAttribute(above, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0) {
+            continue;
+        }
+        RECT aboveRc{};
+        if (GetWindowRect(above, &aboveRc) &&
+            aboveRc.right > aboveRc.left &&
+            aboveRc.bottom > aboveRc.top &&
+            PtInRect(&aboveRc, pt)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 uint64_t extractJsonUnsignedFieldFast(const std::string& raw, std::string_view keyPattern) noexcept {
     const size_t pos = raw.find(keyPattern);
@@ -619,6 +669,7 @@ void SlintClipboardWindow::pushSettingsNow() {
         {"listDensity", s.listDensity},
         {"showPreviewPane", s.showPreviewPane},
         {"minimalMode", s.minimalMode},
+        {"hoverPreviewMode", s.hoverPreviewMode},
         {"windowPositionMode", s.windowPositionMode},
         {"lockWindowBounds", s.lockWindowBounds},
         {"pasteQueuePasteHotkey", s.pasteQueuePasteHotkey},
@@ -838,6 +889,79 @@ void SlintClipboardWindow::uninstallForegroundTracker() {
     }
 }
 
+void SlintClipboardWindow::installOverlayWheelInterceptor() {
+    // 绑定于剪贴板窗口可见生命周期（覆盖初始无焦点保护态以及钉住后切走焦点的可见态）：
+    // 彻底绕开 Windows「悬停非活动窗口滚动(MouseWheelRouting=0)」关闭、第三方鼠标驱动接管与远程桌面限制，
+    // 保持零抢焦点且绝不触发双倍滚动或误滚背后应用。
+    tools3000::core::MouseHook::instance().setOverlayWheelInterceptor(
+        [this](int, WPARAM wParam, const MSLLHOOKSTRUCT& data) -> bool {
+            if (wParam != WM_MOUSEWHEEL && wParam != WM_MOUSEHWHEEL) {
+                return false;
+            }
+            const bool visible = m_visible.load(std::memory_order_acquire);
+            if (!visible) {
+                return false;
+            }
+            const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+            if (!hwnd || !IsWindow(hwnd)) {
+                return false;
+            }
+            const bool inSizeMove = m_inSizeMove.load(std::memory_order_acquire);
+            const bool inNativeDrag = m_inNativeDrag.load(std::memory_order_acquire);
+            if (inSizeMove || inNativeDrag) {
+                return false;
+            }
+
+            // O(1) 快速边界剪枝：光标不在剪贴板窗口范围内时立即零开销放行
+            RECT selfRc{};
+            if (!GetWindowRect(hwnd, &selfRc) || !PtInRect(&selfRc, data.pt)) {
+                return false;
+            }
+
+            const HWND fg = GetForegroundWindow();
+            const bool fgMatchesSelf = (fg == hwnd) || (fg != nullptr && IsChild(hwnd, fg) != FALSE);
+
+            const bool ctrlDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+            const bool altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+            const bool winDown = ((GetAsyncKeyState(VK_LWIN) & 0x8000) != 0) ||
+                                 ((GetAsyncKeyState(VK_RWIN) & 0x8000) != 0);
+            const bool blockedModifier = ctrlDown || altDown || winDown;
+
+            const bool swappedButtons = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+            const int primaryVk = swappedButtons ? VK_RBUTTON : VK_LBUTTON;
+            const int secondaryVk = swappedButtons ? VK_LBUTTON : VK_RBUTTON;
+            const bool primaryDown = (GetAsyncKeyState(primaryVk) & 0x8000) != 0;
+            const bool secondaryDown = (GetAsyncKeyState(secondaryVk) & 0x8000) != 0;
+            const bool middleDown = (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
+            const bool x1Down = (GetAsyncKeyState(VK_XBUTTON1) & 0x8000) != 0;
+            const bool x2Down = (GetAsyncKeyState(VK_XBUTTON2) & 0x8000) != 0;
+            const bool gestureButtonDown = secondaryDown || middleDown || x1Down || x2Down;
+
+            const bool unoccluded = isPointUnoccludedOnTopLevelWindow(hwnd, data.pt);
+            if (!ClipboardPopupPolicy::shouldForwardHoverWheelToPopup(
+                    visible,
+                    true,
+                    inSizeMove,
+                    inNativeDrag,
+                    fgMatchesSelf,
+                    unoccluded,
+                    blockedModifier,
+                    gestureButtonDown)) {
+                return false;
+            }
+
+            const bool shiftDown = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+            const WPARAM fwdWParam =
+                ClipboardPopupPolicy::buildWheelForwardWParam(data.mouseData, shiftDown, primaryDown);
+            const LPARAM fwdLParam = ClipboardPopupPolicy::buildWheelForwardLParam(data.pt);
+            return PostMessageW(hwnd, static_cast<UINT>(wParam), fwdWParam, fwdLParam) != FALSE;
+        });
+}
+
+void SlintClipboardWindow::uninstallOverlayWheelInterceptor() {
+    tools3000::core::MouseHook::instance().setOverlayWheelInterceptor(nullptr);
+}
+
 void CALLBACK SlintClipboardWindow::foregroundWinEventProc(
     HWINEVENTHOOK,
     DWORD event,
@@ -849,7 +973,7 @@ void CALLBACK SlintClipboardWindow::foregroundWinEventProc(
     if (event != EVENT_SYSTEM_FOREGROUND || !hwnd || idObject != OBJID_WINDOW) return;
     auto& self = SlintClipboardWindow::instance();
     if (!self.m_visible.load(std::memory_order_acquire)) return;
-    if (self.m_inSizeMove || self.m_inNativeDrag.load(std::memory_order_acquire)) return;
+    if (self.m_inSizeMove.load(std::memory_order_acquire) || self.m_inNativeDrag.load(std::memory_order_acquire)) return;
     const HWND validRoot =
         ClipboardPopupPolicy::resolveValidTargetForegroundHwnd(hwnd, self.m_hwnd.load(std::memory_order_acquire));
     if (validRoot) {
@@ -985,7 +1109,7 @@ void SlintClipboardWindow::enterFocusPreservingMode() {
                             m_visible.load(std::memory_order_acquire),
                             false,
                             m_pinned,
-                            m_inSizeMove,
+                            m_inSizeMove.load(std::memory_order_acquire),
                             m_inNativeDrag.load(std::memory_order_acquire),
                             GetTickCount64(),
                             m_showTimeTick,
@@ -1216,14 +1340,15 @@ void SlintClipboardWindow::completeShowOnMainThread() {
     m_showTimeTick = GetTickCount64();
     m_dragSessionHold = false;
     m_pasteTopmostHold = false;
-    m_inSizeMove = false;
+    m_inSizeMove.store(false, std::memory_order_release);
     m_focusActivated.store(false, std::memory_order_release);
     m_visible.store(true, std::memory_order_release);
 
     const auto cfg = tools3000::clipboard::ClipboardManager::instance().getSettings();
     ClipboardPopupPolicy::PlacementInput pin{};
     pin.mode = cfg.windowPositionMode;
-    pin.widthDip = cfg.windowWidthDip;
+    pin.widthDip = ClipboardPopupPolicy::effectiveWidthDipForMode(
+        cfg.showPreviewPane, cfg.minimalMode, cfg.singlePaneWidthDip, cfg.splitPaneWidthDip);
     pin.heightDip = cfg.windowHeightDip;
     pin.hasAnchor = cfg.hasFixedAnchor;
     pin.anchorX = cfg.fixedX;
@@ -1293,11 +1418,13 @@ void SlintClipboardWindow::completeShowOnMainThread() {
         tools3000::clipboard::ClipboardManager::instance().notifyPopupVisibilityHint(
             false, m_showEpoch.load(std::memory_order_acquire));
         leaveFocusPreservingMode();
+        uninstallOverlayWheelInterceptor();
         uninstallForegroundTracker();
         return;
     }
 
     enterFocusPreservingMode();
+    installOverlayWheelInterceptor();
     installForegroundTracker();
     if (autoFocusSearch) {
         requestInteractiveFocus();
@@ -1329,9 +1456,11 @@ void SlintClipboardWindow::hide() {
     m_focusActivated.store(false, std::memory_order_release);
     m_dragSessionHold = false;
     m_pasteTopmostHold = false;
-    m_inSizeMove = false;
+    m_inSizeMove.store(false, std::memory_order_release);
     m_lastPasteKeepOpenTick.store(0, std::memory_order_release);
+    ClipboardHoverPreviewWindow::instance().hide();
     leaveFocusPreservingMode();
+    uninstallOverlayWheelInterceptor();
     uninstallForegroundTracker();
 
     if (m_runtimeInitialized && m_api.hide) {
@@ -1352,6 +1481,7 @@ void SlintClipboardWindow::destroy() {
     cancelPasteTopmostTimer();
     unregisterEventPushers();
     leaveFocusPreservingMode();
+    uninstallOverlayWheelInterceptor();
     uninstallForegroundTracker();
     joinAsyncLoadThread();
     m_visible.store(false, std::memory_order_release);
@@ -1360,7 +1490,8 @@ void SlintClipboardWindow::destroy() {
     m_inNativeDrag.store(false, std::memory_order_release);
     m_dragSessionHold = false;
     m_pasteTopmostHold = false;
-    m_inSizeMove = false;
+    m_inSizeMove.store(false, std::memory_order_release);
+    ClipboardHoverPreviewWindow::instance().destroy();
 
     const HWND prev = m_hwnd.exchange(nullptr, std::memory_order_acq_rel);
     if (prev && tools3000::clipboard::ClipboardManager::activeClipboardPopupHwnd() == prev) {
@@ -1470,7 +1601,7 @@ bool SlintClipboardWindow::captureCurrentBoundsAsFixed() {
 
     auto s = tools3000::clipboard::ClipboardManager::instance().getSettings();
     s.windowPositionMode = "fixed";
-    s.windowWidthDip = dipW;
+    persistModeWidthDip(s, dipW);
     s.windowHeightDip = dipH;
     s.hasFixedAnchor = true;
     s.fixedX = rc.left;
@@ -1510,7 +1641,9 @@ bool SlintClipboardWindow::toggleFixedPlacement() {
 void SlintClipboardWindow::resetPlacementToDefault() {
     auto s = tools3000::clipboard::ClipboardManager::instance().getSettings();
     s.windowPositionMode = "follow_mouse";
-    s.windowWidthDip = 760;
+    s.windowWidthDip = ClipboardPopupPolicy::DEFAULT_SPLIT_PANE_WIDTH_DIP;
+    s.singlePaneWidthDip = ClipboardPopupPolicy::DEFAULT_SINGLE_PANE_WIDTH_DIP;
+    s.splitPaneWidthDip = ClipboardPopupPolicy::DEFAULT_SPLIT_PANE_WIDTH_DIP;
     s.windowHeightDip = 560;
     s.hasFixedAnchor = false;
     s.fixedX = 0;
@@ -1533,7 +1666,8 @@ void SlintClipboardWindow::applyPlacementSettingsNow() {
     const auto cfg = tools3000::clipboard::ClipboardManager::instance().getSettings();
     ClipboardPopupPolicy::PlacementInput pin{};
     pin.mode = cfg.windowPositionMode;
-    pin.widthDip = cfg.windowWidthDip;
+    pin.widthDip = ClipboardPopupPolicy::effectiveWidthDipForMode(
+        cfg.showPreviewPane, cfg.minimalMode, cfg.singlePaneWidthDip, cfg.splitPaneWidthDip);
     pin.heightDip = cfg.windowHeightDip;
     pin.hasAnchor = cfg.hasFixedAnchor;
     pin.anchorX = cfg.fixedX;
@@ -1752,7 +1886,7 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
         }
         const HWND selfHwnd = m_hwnd.load(std::memory_order_acquire);
         const bool hideOnBlur = mgr.getSettings().hideOnBlur;
-        if (!m_inSizeMove && !m_inNativeDrag.load(std::memory_order_acquire)) {
+        if (!m_inSizeMove.load(std::memory_order_acquire) && !m_inNativeDrag.load(std::memory_order_acquire)) {
             const HWND liveFg = GetForegroundWindow();
             if (liveFg && (!selfHwnd || (liveFg != selfHwnd && !IsChild(selfHwnd, liveFg)))) {
                 if (HWND validFg = ClipboardPopupPolicy::resolveValidTargetForegroundHwnd(liveFg, selfHwnd)) {
@@ -1779,7 +1913,7 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
                     m_visible.load(std::memory_order_acquire),
                     false,
                     m_pinned,
-                    m_inSizeMove,
+                    m_inSizeMove.load(std::memory_order_acquire),
                     m_inNativeDrag.load(std::memory_order_acquire),
                     GetTickCount64(),
                     m_showTimeTick,
@@ -1805,11 +1939,12 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
         return;
     }
     if (action == "sizeMoveBegin") {
-        m_inSizeMove = true;
+        m_inSizeMove.store(true, std::memory_order_release);
+        ClipboardHoverPreviewWindow::instance().hide();
         return;
     }
     if (action == "boundsChanged") {
-        m_inSizeMove = false;
+        m_inSizeMove.store(false, std::memory_order_release);
         const bool maxd = msg.value("maximized", false);
         m_maximized = maxd;
         if (!maxd) {
@@ -1847,7 +1982,7 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
                                               !s.hasFixedAnchor || s.fixedX != left || s.fixedY != top ||
                                               s.fixedMonitorDevice != dev);
                         if (changed) {
-                            s.windowWidthDip = dipW;
+                            persistModeWidthDip(s, dipW);
                             s.windowHeightDip = dipH;
                             s.hasFixedAnchor = true;
                             s.fixedX = left;
@@ -1868,8 +2003,10 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
                     }
                 } else if (s.windowPositionMode == "follow_mouse") {
                     // 跟随鼠标模式：仅当逻辑 DIP 宽高真正变化时才保存，杜绝纯拖动窗口无谓写盘与广播事件风暴
-                    if (s.windowWidthDip != dipW || s.windowHeightDip != dipH) {
-                        s.windowWidthDip = dipW;
+                    const bool isSingle = ClipboardPopupPolicy::isEffectiveSinglePaneMode(s.showPreviewPane, s.minimalMode);
+                    const int curModeW = isSingle ? s.singlePaneWidthDip : s.splitPaneWidthDip;
+                    if (s.windowWidthDip != dipW || curModeW != dipW || s.windowHeightDip != dipH) {
+                        persistModeWidthDip(s, dipW);
                         s.windowHeightDip = dipH;
                         (void)mgr.updateSettings(s);
                     }
@@ -1947,49 +2084,107 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
         pushSettingsNow();
         return;
     }
+    auto applyModeAdaptiveResize = [this](const tools3000::clipboard::ClipboardSettings& s, bool wasSingle) {
+        const bool nowSingle = ClipboardPopupPolicy::isEffectiveSinglePaneMode(s.showPreviewPane, s.minimalMode);
+        if (wasSingle == nowSingle || m_maximized || (s.windowPositionMode == "fixed" && s.lockWindowBounds) || !m_api.applyBounds) {
+            return;
+        }
+        RECT nextRc{};
+        const int targetDipW = ClipboardPopupPolicy::effectiveWidthDipForMode(
+            s.showPreviewPane, s.minimalMode, s.singlePaneWidthDip, s.splitPaneWidthDip);
+        if (ClipboardHoverPreviewWindow::computeAdaptiveModeResizeRectForHwnd(
+                m_hwnd.load(std::memory_order_acquire), targetDipW, nextRc)) {
+            m_api.applyBounds(nextRc.left, nextRc.top, nextRc.right, nextRc.bottom, 0);
+        }
+    };
     if (action == "setShowPreviewPane") {
+        ClipboardHoverPreviewWindow::instance().hide();
         const bool nextShow = msg.value("show", true);
         auto s = mgr.getSettings();
-        bool changed = false;
-        if (s.showPreviewPane != nextShow) {
+        const bool wasSingle = ClipboardPopupPolicy::isEffectiveSinglePaneMode(s.showPreviewPane, s.minimalMode);
+        if (s.showPreviewPane != nextShow || (nextShow && s.minimalMode)) {
             s.showPreviewPane = nextShow;
-            changed = true;
-        }
-        // 在简洁模式下用户显式点击「显示预览」时，顺带退出简洁模式让预览立即显现
-        if (nextShow && s.minimalMode) {
-            s.minimalMode = false;
-            changed = true;
-        }
-        if (changed) {
+            if (nextShow) s.minimalMode = false;
+            s.windowWidthDip = ClipboardPopupPolicy::effectiveWidthDipForMode(
+                s.showPreviewPane, s.minimalMode, s.singlePaneWidthDip, s.splitPaneWidthDip);
             (void)mgr.updateSettings(s);
+            applyModeAdaptiveResize(s, wasSingle);
         }
         pushSettingsNow();
         return;
     }
     if (action == "setMinimalMode") {
+        ClipboardHoverPreviewWindow::instance().hide();
         const bool nextMinimal = msg.value("minimal", false);
         auto s = mgr.getSettings();
+        const bool wasSingle = ClipboardPopupPolicy::isEffectiveSinglePaneMode(s.showPreviewPane, s.minimalMode);
         if (s.minimalMode != nextMinimal) {
             s.minimalMode = nextMinimal;
+            s.windowWidthDip = ClipboardPopupPolicy::effectiveWidthDipForMode(
+                s.showPreviewPane, s.minimalMode, s.singlePaneWidthDip, s.splitPaneWidthDip);
             (void)mgr.updateSettings(s);
+            applyModeAdaptiveResize(s, wasSingle);
         }
         pushSettingsNow();
         return;
     }
+    if (action == "hoverPreviewShow") {
+        const auto s = mgr.getSettings();
+        const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+        if (!isVisible() || m_inSizeMove.load(std::memory_order_acquire) || m_inNativeDrag.load(std::memory_order_acquire) ||
+            !ClipboardPopupPolicy::shouldShowHoverPreview(s.hoverPreviewMode, s.showPreviewPane, s.minimalMode)) {
+            ClipboardHoverPreviewWindow::instance().hide();
+            return;
+        }
+        ClipboardHoverPreviewWindow::instance().showForItemAtPopupDipY(
+            hwnd, msg.value("id", static_cast<uint64_t>(0)), msg.value("anchorYDip", 0.0));
+        return;
+    }
+    if (action == "hoverPreviewHide") {
+        ClipboardHoverPreviewWindow::instance().hide();
+        return;
+    }
+    auto handoffForegroundAndHideForPaste = [this](bool hideAfter, bool autoPaste, bool rustWasFocused, HWND target) -> bool {
+        const HWND selfHwnd = m_hwnd.load(std::memory_order_acquire);
+        const HWND fgNow = GetForegroundWindow();
+        const bool selfIsFgNow =
+            (selfHwnd != nullptr && fgNow != nullptr && (fgNow == selfHwnd || IsChild(selfHwnd, fgNow) != FALSE));
+        const bool heldForeground =
+            m_focusActivated.load(std::memory_order_acquire) || rustWasFocused || selfIsFgNow;
+
+        // Issue #153：当本窗持有前台权时，必须在隐藏前后显式解除 Windows 前景锁并可靠移交前台给目标窗
+        if (heldForeground) {
+            AllowSetForegroundWindow(ASFW_ANY);
+        }
+        if (hideAfter) {
+            hide();
+        } else if (autoPaste) {
+            markPasteKeepOpenSession();
+        }
+        if (heldForeground && autoPaste && target && IsWindow(target)) {
+            AllowSetForegroundWindow(ASFW_ANY);
+            if (!tools3000::clipboard::ClipboardManager::isTargetForegroundActive(target)) {
+                if (!SetForegroundWindow(target) ||
+                    !tools3000::clipboard::ClipboardManager::isTargetForegroundActive(target)) {
+                    (void)tools3000::core::WinUtils::activateWindowForeground(target);
+                }
+            }
+        }
+        return heldForeground;
+    };
     if (action == "pasteItem") {
         const uint64_t id = msg.value("id", static_cast<uint64_t>(0));
         const auto s = mgr.getSettings();
         const bool plain = msg.value("plainTextOnly", s.plainTextByDefault);
         const bool autoPaste = msg.value("autoPaste", s.autoPaste);
         const bool hideAfter = msg.value("hideAfter", s.hideOnPaste && !m_pinned);
+        const bool rustWasFocused = msg.value("wasFocused", false);
         const HWND target = resolvePasteTargetHwnd();
-        if (hideAfter) {
-            hide();
-        } else if (autoPaste) {
-            markPasteKeepOpenSession();
-        }
-        std::thread([id, plain, autoPaste, target]() {
-            if (!tools3000::clipboard::ClipboardManager::instance().activateItem(id, plain, autoPaste, target)) {
+        const bool recoveredFromFocusLoss =
+            handoffForegroundAndHideForPaste(hideAfter, autoPaste, rustWasFocused, target);
+        std::thread([id, plain, autoPaste, target, recoveredFromFocusLoss]() {
+            if (!tools3000::clipboard::ClipboardManager::instance().activateItem(
+                    id, plain, autoPaste, target, recoveredFromFocusLoss)) {
                 LOG_WARN("SlintClipboardWindow: activateItem failed (id={}, plain={}, autoPaste={}, target=0x{:X})",
                          id, plain, autoPaste, reinterpret_cast<uintptr_t>(target));
             }
@@ -2009,14 +2204,13 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
         const std::string sep = msg.value("separator", "\n");
         const bool autoPaste = msg.value("autoPaste", s.autoPaste);
         const bool hideAfter = msg.value("hideAfter", s.hideOnPaste && !m_pinned);
+        const bool rustWasFocused = msg.value("wasFocused", false);
         const HWND target = resolvePasteTargetHwnd();
-        if (hideAfter) {
-            hide();
-        } else if (autoPaste) {
-            markPasteKeepOpenSession();
-        }
-        std::thread([ids = std::move(ids), sep, autoPaste, target]() {
-            if (!tools3000::clipboard::ClipboardManager::instance().activateItemsBatch(ids, sep, autoPaste, target)) {
+        const bool recoveredFromFocusLoss =
+            handoffForegroundAndHideForPaste(hideAfter, autoPaste, rustWasFocused, target);
+        std::thread([ids = std::move(ids), sep, autoPaste, target, recoveredFromFocusLoss]() {
+            if (!tools3000::clipboard::ClipboardManager::instance().activateItemsBatch(
+                    ids, sep, autoPaste, target, recoveredFromFocusLoss)) {
                 LOG_WARN("SlintClipboardWindow: activateItemsBatch failed (count={}, autoPaste={}, target=0x{:X})",
                          ids.size(), autoPaste, reinterpret_cast<uintptr_t>(target));
             }
@@ -2092,7 +2286,10 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
         (void)mgr.setItemsGroup(ids, msg.value("groupId", ""));
         return;
     }
-    if (action == "pinImage") {
+    if (action == "pinItem" || action == "pinImage") {
+        if (!tools3000::core::ConfigManager::instance().get<bool>("/plugins/capture/enabled", true)) {
+            return;
+        }
         const uint64_t id = msg.value("id", static_cast<uint64_t>(0));
         const bool autoOcr = msg.value("autoOcr", false);
         const bool autoTranslate = msg.value("autoTranslate", false);
@@ -2105,57 +2302,46 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
                 autoOcr,
                 autoTranslate
             });
+            return;
+        }
+        if (action == "pinItem" && id > 0) {
+            const auto item = mgr.getItem(id);
+            if (item.is_object()) {
+                const std::string kind = item.value("kind", "");
+                if (kind == "text" || kind == "color") {
+                    std::string fullText = item.value("text", "");
+                    if (fullText.empty() && kind == "color") {
+                        fullText = item.value("colorHex", "");
+                    }
+                    if (fullText.empty()) {
+                        fullText = item.value("preview", "");
+                    }
+                    if (!fullText.empty()) {
+                        if (!m_pinned) hide();
+                        tools3000::core::EventBus::instance().publish(
+                            tools3000::core::ActionPinTextEvent{std::move(fullText)});
+                    }
+                }
+            }
         }
         return;
     }
     if (action == "openImageViewer") {
-        const uint64_t id = msg.value("id", static_cast<uint64_t>(0));
-        const auto blobPath = mgr.resolveImageBlobPath(id);
-        std::error_code ec;
-        if (!blobPath.empty() && std::filesystem::exists(blobPath, ec)) {
-            // 严守 92978d0 管理员降权拉起铁律：统一通过 WinUtils::openProgram / openFile 降权无阻塞拉起
-            const auto viewerExe =
-                tools3000::core::WinUtils::getExeDirectory() / L"Tools3000_Picasa_Viewer.exe";
-            if (std::filesystem::is_regular_file(viewerExe, ec)) {
-                const std::wstring arg = L"\"" + blobPath.wstring() + L"\"";
-                (void)tools3000::core::WinUtils::openProgram(viewerExe.wstring(), arg);
-            } else {
-                (void)tools3000::core::WinUtils::openFile(blobPath.wstring());
-            }
-        }
+        ClipboardHoverPreviewWindow::openImageBlobWithViewerPreference(
+            msg.value("id", static_cast<uint64_t>(0)));
         return;
     }
     if (action == "saveImageAs") {
         const uint64_t id = msg.value("id", static_cast<uint64_t>(0));
-        const auto blobPath = mgr.resolveImageBlobPath(id);
-        std::error_code ec;
-        if (blobPath.empty() || !std::filesystem::exists(blobPath, ec)) return;
-        // 严守 c72becb 进程外文件对话框隔离铁律（杜绝第三方网盘外壳与 60MB .NET CLR 注入常驻主进程），
-        // 且放至短命后台线程不阻塞主消息循环。
-        const HWND owner = m_hwnd.load(std::memory_order_acquire);
         const uint64_t gen = m_generation.load();
-        m_inSizeMove = true;
-        std::thread([this, gen, id, blobPath, owner]() {
-            tools3000::core::FileDialogRequest req{};
-            req.mode = tools3000::core::FileDialogMode::SaveFile;
-            req.ownerHwnd = owner;
-            req.defaultExtension = L"png";
-            req.defaultFileName = L"Tools3000_Clip_" + std::to_wstring(id) + L".png";
-            req.filters = {
-                {L"PNG Image (*.png)", L"*.png"},
-                {L"All Files (*.*)", L"*.*"},
-            };
-            const auto res = tools3000::core::OutOfProcessFileDialog::show(req);
-            if (res.accepted && !res.selectedPath.empty()) {
-                std::error_code copyEc;
-                std::filesystem::copy_file(
-                    blobPath, res.selectedPath, std::filesystem::copy_options::overwrite_existing, copyEc);
-            }
-            tools3000::core::MainThreadDispatcher::instance().post([this, gen]() {
-                if (gen != m_generation.load()) return;
-                m_inSizeMove = false;
-            });
-        }).detach();
+        m_inSizeMove.store(true, std::memory_order_release);
+        if (!ClipboardHoverPreviewWindow::saveImageBlobAsAsync(
+                m_hwnd.load(std::memory_order_acquire), id, [this, gen]() {
+                    if (gen != m_generation.load()) return;
+                    m_inSizeMove.store(false, std::memory_order_release);
+                })) {
+            m_inSizeMove.store(false, std::memory_order_release);
+        }
         return;
     }
     if (action == "openFolder") {
@@ -2246,16 +2432,18 @@ void SlintClipboardWindow::handleUiActionOnMainThread(const std::string& actionJ
     }
     if (action == "queuePasteNext") {
         const bool hideAfter = msg.value("hideAfter", !m_pinned);
+        const bool rustWasFocused = msg.value("wasFocused", false);
         const HWND target = resolvePasteTargetHwnd();
-        if (hideAfter && isVisible()) hide();
+        (void)handoffForegroundAndHideForPaste(hideAfter && isVisible(), true, rustWasFocused, target);
         (void)mgr.pasteNextFromQueue(target, false, false);
         pushQueueStateNow();
         return;
     }
     if (action == "queueAutoFillTab") {
         const bool hideAfter = msg.value("hideAfter", !m_pinned);
+        const bool rustWasFocused = msg.value("wasFocused", false);
         const HWND target = resolvePasteTargetHwnd();
-        if (hideAfter && isVisible()) hide();
+        (void)handoffForegroundAndHideForPaste(hideAfter && isVisible(), true, rustWasFocused, target);
         (void)mgr.startPasteQueueAutoFillTab(target);
         pushQueueStateNow();
         return;

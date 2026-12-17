@@ -188,7 +188,6 @@ set(CAPTURE_OBJECT_SOURCES
     src/capture/CaptureBackend.cpp
     src/capture/WgcWindowCaptureBackend.cpp
     src/capture/CaptureToolbarLayout.cpp
-    src/capture/CaptureToolbarCustomization.cpp
     src/capture/CaptureDropdownMenu.cpp
     src/capture/CaptureStylePopover.cpp
     src/capture/CaptureColorDialog.cpp
@@ -413,6 +412,7 @@ set(UI_OBJECT_SOURCES
     src/ui/SpotlightOverlay.cpp
     src/ui/SpotlightOverlayInputController.cpp
     src/ui/SpotlightOverlayRenderer.cpp
+    src/ui/ScreenAnnotatorOverlay.cpp
     src/ui/QuickLookPreviewHost.cpp
     src/ui/TodoReminderService.cpp
     src/tray/TrayIcon.cpp
@@ -427,8 +427,10 @@ target_link_libraries(ui_objects PUBLIC "${RUST_CLIPBOARD_LIB}" "${RUST_KBD_REMA
 # 7. ocr_objects (8 个源文件 — 供 Plugin_Capture 与 Capture/OCR 单测零重复编译共享)
 set(OCR_OBJECT_SOURCES
     src/ocr/OcrEngine.cpp
+    src/ocr/OcrEngineLocalBackends.cpp
     src/ocr/DeepOcrEngine.cpp
     src/ocr/DeepOcrEngineModel.cpp
+    src/ocr/DeepOcrEngineOffline.cpp
     src/ocr/DeepOcrEnginePostprocess.cpp
     src/ocr/SnowShotOcrEngine.cpp
     src/ocr/LwPpocrEngine.cpp
@@ -598,6 +600,7 @@ set_target_properties(Plugin_DialogEnhancer PROPERTIES RUNTIME_OUTPUT_DIRECTORY 
 set(HOST_OTHER_SOURCES
     src/main.cpp
     src/ui/SlintClipboardWindow.cpp
+    src/ui/ClipboardHoverPreviewWindow.cpp
     src/ui/FileLocksmithWindow.cpp
     src/ui/QuickLookWindow.cpp
     src/ui/ToastOverlay.cpp
@@ -823,7 +826,7 @@ if(BUILD_TESTING)
             ole32 oleaut32 wbemuuid shcore advapi32 shlwapi d2d1 dwrite winmm winhttp
             windowsapp dbghelp version propsys uiautomationcore ${TOOLS3000_RUST_STD_WIN_LIBS}
         OWNED_DIRS src/core src/common src/clipboard src/keyboard_remapper src/text_expander
-        TEST_SOURCES tests/unit/test_core.inc tests/unit/test_industry_preview.inc
+        TEST_SOURCES tests/unit/test_core.inc tests/unit/test_backup_v2.inc tests/unit/test_industry_preview.inc
         FALLBACK_DIRS src/core src/common src/ui src/clipboard src/keyboard_remapper src/gesture src/service
     )
 
@@ -903,6 +906,7 @@ if(BUILD_TESTING)
         OWNED_DIRS src/ui src/tray src/keycast src/text_expander src/core/remote
         TEST_SOURCES
             tests/unit/test_ui_lifecycle.inc
+            tests/unit/test_screen_annotator.inc
             tests/unit/test_remote.inc
             tests/unit/test_keycast_translator.inc
             tests/unit/test_text_expander.inc
@@ -1018,8 +1022,12 @@ if(BUILD_TESTING)
     add_executable(Tools3000OcrBench EXCLUDE_FROM_ALL
         tests/benchmark/ocr_engine_bench.cpp
         src/ocr/OcrEngine.cpp
+        src/ocr/OcrEngineLocalBackends.cpp
+        src/ocr/SnowShotOcrEngine.cpp
+        src/ocr/LwPpocrEngine.cpp
         src/ocr/DeepOcrEngine.cpp
         src/ocr/DeepOcrEngineModel.cpp
+        src/ocr/DeepOcrEngineOffline.cpp
         src/ocr/DeepOcrEnginePostprocess.cpp
         src/ocr/OcrWorkerClient.cpp
         src/ocr/OcrWorkerHost.cpp
