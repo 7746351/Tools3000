@@ -4,12 +4,12 @@
   "bundledCount": 50,
   "releases": [
     {
-      "version": "1.6.45",
-      "tag": "v1.6.45",
+      "version": "1.7.0",
+      "tag": "v1.7.0",
       "kind": "patch",
       "publishedAt": "2026-12-13T10:04:19+08:00",
       "zh": {
-        "summary": "欢迎升级至 **Tools3000 v1.6.45**（以已正式发布的 **v1.6.44** 为对比基线）。本次更新重点根治了休眠息屏与全屏游戏下的静默自动退出问题，并集中升级了历史剪贴板精简布局与快捷键体验、机械硬盘搜索专项减负以及截图 OCR 一键启用高精度离线引擎流程：",
+        "summary": "欢迎升级至 **Tools3000 v1.7.0**（以已正式发布的 **v1.6.44** 为对比基线）。本次更新重点根治了休眠息屏与全屏游戏下的静默自动退出问题，并集中升级了历史剪贴板精简布局与快捷键体验、机械硬盘搜索专项减负以及截图 OCR 一键启用高精度离线引擎流程：",
         "counts": {
           "feature": 0,
           "improvement": 3,
@@ -64,7 +64,7 @@
         ]
       },
       "en": {
-        "summary": "Welcome to **Tools3000 v1.6.45** (compared against **v1.6.44**). This release eliminates the silent exit crash triggered by Windows 11 sleep / screen-off and fullscreen game resolution switches, delivers a cleaner and more responsive Clipboard History panel, optimizes file & content search for mechanical hard drives without slowing down SSDs, and introduces one-click Offline HD OCR activation right inside screenshot OCR results:",
+        "summary": "Welcome to **Tools3000 v1.7.0** (compared against **v1.6.44**). This release eliminates the silent exit crash triggered by Windows 11 sleep / screen-off and fullscreen game resolution switches, delivers a cleaner and more responsive Clipboard History panel, optimizes file & content search for mechanical hard drives without slowing down SSDs, and introduces one-click Offline HD OCR activation right inside screenshot OCR results:",
         "counts": {
           "feature": 1,
           "improvement": 2,
