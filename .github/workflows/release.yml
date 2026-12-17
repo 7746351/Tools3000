@@ -5,6 +5,8 @@ name: 'Tools3000 Cloud Release & SignPath Pipeline'
 # - 所有提交给 SignPath 的制品均严格由 GitHub-Hosted Runner 从公开源码透明构建，绝不混入本地预编译二进制。
 # - test-signing 模式仅用于 SignPath 测试证书端到端验收，硬性禁止发布到公网 GitHub Releases。
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -23,7 +25,7 @@ on:
       signing_policy:
         description: 'SignPath Signing Policy (test-signing for initial verification, release-signing for production)'
         required: false
-        default: 'release-signing'
+        default: 'test-signing'
         type: choice
         options:
           - 'release-signing'

@@ -402,7 +402,8 @@ if (-not (Get-Command "cmake" -ErrorAction SilentlyContinue)) {
 }
 
 $CMakeExtraArgs = @(
-    "-DTOOLS3000_SKIP_POSTBUILD_UI_SYNC=ON"
+    "-DTOOLS3000_SKIP_POSTBUILD_UI_SYNC=ON",
+    "-DTOOLS3000_OFFLINE_BUILD=ON"
 )
 if ($StaticAnalysis) {
     $CMakeExtraArgs += "-DTOOLS3000_ENABLE_MSVC_ANALYSIS=ON"
