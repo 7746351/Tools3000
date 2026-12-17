@@ -4,12 +4,12 @@
   "bundledCount": 50,
   "releases": [
     {
-      "version": "1.6.30",
-      "tag": "v1.6.30",
+      "version": "1.7.0",
+      "tag": "v1.7.0",
       "kind": "patch",
       "publishedAt": "2026-12-07T00:56:00+08:00",
       "zh": {
-        "summary": "欢迎升级至 **Tools3000 v1.6.30**（以已正式发布的 **v1.6.29** 为对比基线）。本版本将剪贴板历史悬浮面板（`Alt+V`）全面重构为全新原生桌面引擎并彻底移出旧版浏览器壳实现，带来面向机械硬盘（HDD）与 Windows 10/11 的全链路分级流畅体验，同时集中落地了 5 项来自社区反馈的高频效率升级：",
+        "summary": "欢迎升级至 **Tools3000 v1.7.0**（以已正式发布的 **v1.6.29** 为对比基线）。本版本将剪贴板历史悬浮面板（`Alt+V`）全面重构为全新原生桌面引擎并彻底移出旧版浏览器壳实现，带来面向机械硬盘（HDD）与 Windows 10/11 的全链路分级流畅体验，同时集中落地了 5 项来自社区反馈的高频效率升级：",
         "counts": {
           "feature": 1,
           "improvement": 3,
@@ -60,7 +60,7 @@
         ]
       },
       "en": {
-        "summary": "Welcome to **Tools3000 v1.6.30** (compared against **v1.6.29**). This release introduces a brand-new native desktop engine for Clipboard History (`Alt+V`) with hardware-adaptive zero-stall loading across Windows 10, Windows 11, and mechanical hard drives (HDDs), alongside five community-driven workflow upgrades across the system tray, global hotkeys, mouse gestures, and QuickLook preview:",
+        "summary": "Welcome to **Tools3000 v1.7.0** (compared against **v1.6.29**). This release introduces a brand-new native desktop engine for Clipboard History (`Alt+V`) with hardware-adaptive zero-stall loading across Windows 10, Windows 11, and mechanical hard drives (HDDs), alongside five community-driven workflow upgrades across the system tray, global hotkeys, mouse gestures, and QuickLook preview:",
         "counts": {
           "feature": 0,
           "improvement": 4,
