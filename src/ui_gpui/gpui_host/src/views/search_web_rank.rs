@@ -161,9 +161,12 @@ pub fn ranking_profile_for_preset(preset_id: &str) -> &'static str {
         .unwrap_or("balanced_frecency")
 }
 
+/// 离线构建：网页搜索总开关恒为关闭，结果类型 "web" 恒为禁用。
+pub const OFFLINE_WEB_SEARCH_DISABLED: bool = true;
+
 /// 双端 SSOT 同步：根据 `WebSearchConfig` 状态同步维护 `disabled_result_types` 中的 `"web"`
 pub fn sync_web_disabled_from_web_search(web: &WebSearchConfig, disabled: &mut Vec<String>) {
-    let web_visible_in_results = web.enabled && web.show_in_results;
+    let web_visible_in_results = !OFFLINE_WEB_SEARCH_DISABLED && web.enabled && web.show_in_results;
     if web_visible_in_results {
         disabled.retain(|x| x != "web");
     } else if !disabled.iter().any(|x| x == "web") {
@@ -178,6 +181,11 @@ pub fn sync_web_search_from_result_type_toggle(
     web: &mut WebSearchConfig,
 ) {
     if type_id != "web" {
+        return;
+    }
+    if OFFLINE_WEB_SEARCH_DISABLED {
+        web.enabled = false;
+        web.show_in_results = false;
         return;
     }
     if now_enabled {
@@ -2842,6 +2850,18 @@ mod tests {
     fn web_search_and_disabled_result_types_stay_bidirectionally_synchronized() {
         let mut cfg = WebSearchConfig::default();
         let mut disabled: Vec<String> = Vec::new();
+
+        if OFFLINE_WEB_SEARCH_DISABLED {
+            // 离线构建：即使配置显式开启，结果类型 "web" 也恒为禁用，且视图开关无法重新启用。
+            cfg.enabled = true;
+            cfg.show_in_results = true;
+            sync_web_disabled_from_web_search(&cfg, &mut disabled);
+            assert!(disabled.iter().any(|x| x == "web"));
+            sync_web_search_from_result_type_toggle("web", true, &mut cfg);
+            assert!(!cfg.enabled);
+            assert!(!cfg.show_in_results);
+            return;
+        }
 
         // 关闭网页搜索总开关 -> 自动写入 disabled_result_types["web"]
         cfg.enabled = false;
