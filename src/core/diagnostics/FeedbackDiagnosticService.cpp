@@ -558,6 +558,10 @@ bool postJsonToRelayEndpoint(const std::string& endpointUrl,
                              const std::string& jsonBody,
                              std::string& outResponseBody,
                              DWORD& outStatusCode) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    outStatusCode = 0;
+    return false;
+#endif
     outResponseBody.clear();
     outStatusCode = 0;
     const std::wstring wUrl = WinUtils::utf8ToWstring(endpointUrl);

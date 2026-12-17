@@ -25,11 +25,29 @@ namespace TranslationConstants {
     inline constexpr const char* kTargetLangAuto = "auto";
     inline constexpr const char* kDefaultSecondaryTargetLang = "en";
 
+    // 离线构建下的本地 Ollama 默认值（回退 default）
+    inline constexpr const char* kLocalOllamaBaseUrl = "http://127.0.0.1:11434/v1";
+    inline constexpr const char* kLocalOllamaModel = "qwen2.5:3b";
+
     inline constexpr const char* kDefaultOpenAiBaseUrl = "https://api.openai.com/v1";
     inline constexpr const char* kDefaultOpenAiModel = "gpt-4o-mini";
     inline constexpr const char* kIndexTranslateHost = "index-translate.bilibili.com";
     inline constexpr const char* kIndexTranslateBaseUrl = "https://index-translate.bilibili.com/v1";
     inline constexpr const char* kIndexTranslateDefaultModel = "Index-Translate-9B";
+
+    // 离线构建下强制使用本地 Ollama 端点
+    inline constexpr const char* kEffectiveDefaultOpenAiBaseUrl =
+#ifdef TOOLS3000_OFFLINE_BUILD
+        kLocalOllamaBaseUrl;
+#else
+        kIndexTranslateBaseUrl;
+#endif
+    inline constexpr const char* kEffectiveDefaultOpenAiModel =
+#ifdef TOOLS3000_OFFLINE_BUILD
+        kLocalOllamaModel;
+#else
+        kIndexTranslateDefaultModel;
+#endif
 
     inline constexpr int kDefaultTimeoutMs = 15000;
     inline constexpr int kMinTimeoutMs = 3000;

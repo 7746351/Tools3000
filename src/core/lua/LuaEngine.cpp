@@ -406,7 +406,10 @@ struct HttpResult {
 
 HttpResult httpRequest(const std::wstring& method, const std::string& url, const std::string& body) {
     HttpResult result;
-
+#ifdef TOOLS3000_OFFLINE_BUILD
+    LOG_WARN("[Lua] httpRequest disabled in offline build");
+    return result;
+#endif
     std::wstring wurl = WinUtils::utf8ToWstring(url);
     URL_COMPONENTS uc{};
     uc.dwStructSize = sizeof(uc);

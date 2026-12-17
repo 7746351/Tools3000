@@ -1508,6 +1508,10 @@ DeepOcrModelStatus DeepOcrEngine::getModelStatus() const {
 }
 
 bool DeepOcrEngine::startModelDownload(const std::string& tier) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    LOG_WARN("DeepOcr: offline build blocks model download — use local import instead");
+    return false;
+#endif
     if (m_downloading.exchange(true, std::memory_order_acq_rel)) {
         return true;
     }

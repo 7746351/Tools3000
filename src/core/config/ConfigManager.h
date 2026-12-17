@@ -28,6 +28,7 @@
 #include <optional>
 #include <atomic>
 #include <thread>
+#include <type_traits>
 #include <windows.h>
 
 #include <nlohmann/json.hpp>
@@ -58,6 +59,20 @@ public:
     /// @param defaultValue 当 key 不存在时的回退值
     template <typename T>
     T get(const std::string& key, const T& defaultValue = T{}) const {
+#ifdef TOOLS3000_OFFLINE_BUILD
+        // 离线构建强制屏蔽所有联网入口的配置
+        if constexpr (std::is_same_v<T, bool>) {
+            static const std::vector<std::string> kNetworkBoolKeys = {
+                "/general/checkUpdates",
+                "/general/autoDownloadUpdates",
+                "/general/anonymousUpdatePing",
+                "/general/showChangelogOnUpdate",
+            };
+            for (const auto& k : kNetworkBoolKeys) {
+                if (key == k) return T{false};
+            }
+        }
+#endif
         std::shared_lock lock(m_mutex);
         try {
             auto ptr = json::json_pointer(key);

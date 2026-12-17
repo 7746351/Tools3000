@@ -1858,6 +1858,10 @@ bool UpdateChecker::shouldRunAutomaticCheck(
 }
 
 bool UpdateChecker::checkAsync(bool force) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    LOG_INFO("UpdateChecker: offline build — all network-bound update checks disabled");
+    return false;
+#endif
     if (m_stopping.load()) return false;
     if (!force && isAutomatedTestEnvironment()) {
         LOG_DEBUG("UpdateChecker: skipping automatic update check in automated test/CI environment");
@@ -1908,6 +1912,9 @@ bool UpdateChecker::downloadUpdateAsync() {
 }
 
 bool UpdateChecker::startDownloadInternal(bool isAutoTriggered) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    return false;
+#endif
     if (m_stopping.load()) return false;
     std::string downloadUrl;
     std::string assetName;
@@ -3708,6 +3715,9 @@ std::string UpdateChecker::buildGatewayModRequest(
 void UpdateChecker::sendDecoupledMonthlyInsights(
     std::stop_token stopToken,
     const UtcCalendarBuckets& todayBuckets) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    return;
+#endif
     if (stopToken.stop_requested() || !isProductionPingBuild() ||
         isAutomatedTestEnvironment() || todayBuckets.month.empty()) {
         return;

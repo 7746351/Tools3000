@@ -1459,6 +1459,10 @@ AiInpaintModelStatus AiInpaintEngine::getModelStatus() const {
 }
 
 bool AiInpaintEngine::startModelDownload() {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    LOG_WARN("AiInpaint: offline build blocks model download — use local import instead");
+    return false;
+#endif
     if (isModelInstalled()) return true;
     if (m_downloading.exchange(true, std::memory_order_acq_rel)) {
         return true;

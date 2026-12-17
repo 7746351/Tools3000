@@ -936,6 +936,15 @@ std::unique_ptr<IBackupTransport> createBackupTransport(
     const ResolvedBackupConfig& config,
     std::string& outError) {
     outError.clear();
+#ifdef TOOLS3000_OFFLINE_BUILD
+    switch (config.settings.provider) {
+        case BackupProviderType::Folder: break;  // local folder backup allowed offline
+        case BackupProviderType::WebDav:
+        case BackupProviderType::S3:
+            outError = "offline_mode";
+            return nullptr;
+    }
+#endif
     switch (config.settings.provider) {
         case BackupProviderType::Folder: {
             const std::string path = trimStr(config.settings.folderPath);

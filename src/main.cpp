@@ -4126,7 +4126,11 @@ void initializeSubsystems(HWND hwnd, bool preloadSettings) {
             }
         });
     });
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建跳过自动更新检查
+#else
     tools3000::core::UpdateChecker::instance().checkAsync(false);
+#endif
     // 零额外线程的运行期周期更新检查（30 分钟轻触一次，由 UpdateChecker 统一执行“成功 6 小时 / 断网失败 30 分钟重试”门控）
     if (hwnd && IsWindow(hwnd)) {
         SetTimer(hwnd, TIMER_ID_PERIODIC_UPDATE_CHECK,

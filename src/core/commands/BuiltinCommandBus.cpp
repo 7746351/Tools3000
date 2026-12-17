@@ -185,6 +185,9 @@ std::string urlEncodeUtf8(std::string_view utf8) {
 }
 
 std::wstring buildWebSearchUrl(std::wstring_view rawText, std::string_view engine) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    return {};
+#endif
     size_t first = 0;
     while (first < rawText.size() && std::iswspace(rawText[first])) {
         ++first;

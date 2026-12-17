@@ -31,6 +31,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(TOOLS3000_ENABLE_MSVC_ANALYSIS "Run MSVC static analysis on security-sensitive targets" OFF)
 option(TOOLS3000_SKIP_POSTBUILD_UI_SYNC "Skip copying ui/dist in Tools3000 POST_BUILD (parallel pipeline syncs after join)" OFF)
+option(TOOLS3000_OFFLINE_BUILD "Disable all external network calls (update check, analytics, cloud backup, model download, free AI translation)" OFF)
+
+if(TOOLS3000_OFFLINE_BUILD)
+    add_compile_definitions(TOOLS3000_OFFLINE_BUILD=1)
+    message(STATUS "Tools3000 offline build: all external networking disabled")
+endif()
 
 if(MSVC)
     add_compile_options(/FS /utf-8)

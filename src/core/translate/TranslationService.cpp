@@ -1536,12 +1536,22 @@ TranslationService& TranslationService::instance() {
 TranslationSettings TranslationService::loadSettings() const {
     auto& cfg = ConfigManager::instance();
     TranslationSettings s{};
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建强制屏蔽 auto_free（免 Key 公网端点）和 DeepL，仅保留 BYOK / 本地 Ollama
+    s.provider = cfg.get<std::string>("/translate/provider", TranslationConstants::kProviderOpenAiCompatible);
+    if (s.provider == TranslationConstants::kProviderAutoFree ||
+        s.provider == TranslationConstants::kProviderDeepL ||
+        (s.provider != TranslationConstants::kProviderOpenAiCompatible)) {
+        s.provider = TranslationConstants::kProviderOpenAiCompatible;
+    }
+#else
     s.provider = cfg.get<std::string>("/translate/provider", TranslationConstants::kDefaultProvider);
     if (s.provider != TranslationConstants::kProviderAutoFree &&
         s.provider != TranslationConstants::kProviderOpenAiCompatible &&
         s.provider != TranslationConstants::kProviderDeepL) {
         s.provider = TranslationConstants::kDefaultProvider;
     }
+#endif
     s.freePrimary = cfg.get<std::string>("/translate/freePrimary", TranslationConstants::kFreePrimaryEdge);
     if (s.freePrimary != TranslationConstants::kFreePrimaryEdge &&
         s.freePrimary != TranslationConstants::kFreePrimaryGoogle) {
@@ -1553,17 +1563,27 @@ TranslationSettings TranslationService::loadSettings() const {
         "/translate/secondaryTargetLang", TranslationConstants::kDefaultSecondaryTargetLang);
     if (s.secondaryTargetLang.empty()) s.secondaryTargetLang = TranslationConstants::kDefaultSecondaryTargetLang;
 
-    s.openaiBaseUrl = cfg.get<std::string>("/translate/openaiBaseUrl", TranslationConstants::kIndexTranslateBaseUrl);
-    if (trimAscii(s.openaiBaseUrl).empty()) s.openaiBaseUrl = TranslationConstants::kIndexTranslateBaseUrl;
+    s.openaiBaseUrl = cfg.get<std::string>("/translate/openaiBaseUrl", TranslationConstants::kEffectiveDefaultOpenAiBaseUrl);
+    if (trimAscii(s.openaiBaseUrl).empty()) s.openaiBaseUrl = TranslationConstants::kEffectiveDefaultOpenAiBaseUrl;
     s.openaiApiKey = unprotectSecretFromStorage(cfg.get<std::string>("/translate/openaiApiKey", ""));
     const char* fallbackModel = isKeylessPublicOpenAiUrl(s.openaiBaseUrl)
+#ifdef TOOLS3000_OFFLINE_BUILD
+        ? TranslationConstants::kEffectiveDefaultOpenAiModel
+#else
         ? TranslationConstants::kIndexTranslateDefaultModel
+#endif
         : TranslationConstants::kDefaultOpenAiModel;
     s.openaiModel = cfg.get<std::string>("/translate/openaiModel", fallbackModel);
     if (trimAscii(s.openaiModel).empty()) s.openaiModel = fallbackModel;
 
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线屏蔽 DeepL（需联网后端）
+    s.deeplBaseUrl.clear();
+    s.deeplApiKey.clear();
+#else
     s.deeplBaseUrl = cfg.get<std::string>("/translate/deeplBaseUrl", "");
     s.deeplApiKey = unprotectSecretFromStorage(cfg.get<std::string>("/translate/deeplApiKey", ""));
+#endif
 
     s.timeoutMs = std::clamp(
         cfg.get<int>("/translate/timeoutMs", TranslationConstants::kDefaultTimeoutMs),

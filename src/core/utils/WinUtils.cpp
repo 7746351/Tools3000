@@ -4425,6 +4425,12 @@ bool WinUtils::openFile(const std::wstring& filePath) {
 }
 
 bool WinUtils::openUrl(const std::wstring& url) {
+#ifdef TOOLS3000_OFFLINE_BUILD
+    if (!url.empty()) {
+        LOG_INFO("WinUtils: offline build — blocked external URL: {}", wstringToUtf8(url));
+    }
+    return false;
+#endif
     if (url.empty()) return false;
     const auto first = url.find_first_not_of(L" \t\r\n");
     if (first == std::wstring::npos) return false;
