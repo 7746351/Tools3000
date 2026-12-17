@@ -38,7 +38,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.arch }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -127,9 +127,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/vcpkg-archives
-          key: vcpkg-archives-${{ runner.os }}-${{ inputs.arch }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-archives-${{ runner.os }}-${{ env.TARGET_ARCH }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            vcpkg-archives-${{ runner.os }}-${{ inputs.arch }}-
+            vcpkg-archives-${{ runner.os }}-${{ env.TARGET_ARCH }}-
 
       - name: Prepare vcpkg Fixed Baseline & Populate Binary Cache
         shell: pwsh
@@ -205,7 +205,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/vcpkg-archives
-          key: vcpkg-archives-${{ runner.os }}-${{ inputs.arch }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-archives-${{ runner.os }}-${{ env.TARGET_ARCH }}-${{ hashFiles('vcpkg.json') }}
 
       - name: Resolve Version, Target Architecture & Artifact Naming
         id: resolve-version
