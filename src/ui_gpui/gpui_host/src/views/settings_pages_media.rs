@@ -2096,7 +2096,7 @@ impl SettingsAppView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(13.0))
+                        .text_size(px(crate::typography::TYPE_BODY))
                         .text_color(icon_color)
                         .when(is_hidden, |d| d.opacity(0.55))
                         .child(label),
@@ -2149,7 +2149,7 @@ impl SettingsAppView {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_size(px(14.0))
+                                    .text_size(px(crate::typography::TYPE_SUBHEAD))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.text_primary)
                                     .child(i18n::tr_zh_str("截图工具栏自定义")),
@@ -2157,7 +2157,7 @@ impl SettingsAppView {
                             .child(
                                 div()
                                     .mt(px(3.0))
-                                    .text_size(px(12.0))
+                                    .text_size(px(crate::typography::TYPE_CAPTION))
                                     .text_color(pal.text_secondary)
                                     .child(i18n::tr_zh_str(
                                         "拖动左侧图标可调整工具栏顺序；开关控制显示/隐藏（如文字识别、二维码扫描、翻译等）。",
