@@ -92,13 +92,21 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           choco upgrade innosetup --yes --no-progress
-          $ISCC = if (Get-Command "ISCC.exe" -ErrorAction SilentlyContinue) {
-            (Get-Command "ISCC.exe").Source
-          } elseif (Test-Path -LiteralPath "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") {
-            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          } else {
+          # 优先查真实安装路径（choco 在 $innoRoot 下），避免 Get-Command 拿到 shim
+          $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            $cmd = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
+            if ($cmd) {
+              # 跟随 shim 指向的真实文件
+              $full = $cmd.Path
+              $target = (Get-Item -LiteralPath $full).Target
+              if ($target) { $candidate = $target } else { $candidate = $full }
+            }
+          }
+          if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
             throw "[ERROR] ISCC.exe not found after choco upgrade innosetup!"
           }
+          $ISCC = $candidate
           $InnoDir = Split-Path -Parent $ISCC
           $ArabicIsl = Join-Path $InnoDir "Languages\Arabic.isl"
           if (-not (Test-Path -LiteralPath $ArabicIsl -PathType Leaf)) {
