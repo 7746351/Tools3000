@@ -1583,7 +1583,15 @@
   "高精度||Medium": "Sedang",
   "默认||Default": "Default",
   "鼠标自动运镜||Auto Zoom": "Zoom Otomatis",
+  "Toolbar button hidden (middle-click grip to restore, right-click toolbar to customize)": "Tombol bilah alat disembunyikan (klik tengah pegangan untuk memulihkan, klik kanan untuk menyesuaikan)",
+  "All screenshot toolbar buttons restored": "Semua tombol bilah alat tangkapan layar telah dipulihkan",
+  "Hide this button": "Sembunyikan tombol ini",
+  "Restore all toolbar buttons": "Pulihkan semua tombol bilah alat",
+  "Customize toolbar...": "Sesuaikan bilah alat...",
+  "Clipboard is busy; copy failed (saved to history, please retry)": "Papan klip sedang sibuk; gagal menyalin (tersimpan di riwayat, silakan coba lagi)",
+  "Clipboard is busy; copy failed, please retry": "Papan klip sedang sibuk; gagal menyalin, silakan coba lagi",
+  "Recording encoder initialization failed. Please switch format or retry": "Gagal menginisialisasi encoder perekaman. Ganti format atau coba lagi",
   "SnowShot · PP-OCRv6": "SnowShot · PP-OCRv6",
-  "Lw PPOCRv6": "PP-OCRv6 Ringan",
-  "轻量 PP-OCRv6": "PP-OCRv6 Ringan"
+  "轻量 PP-OCRv6": "PP-OCRv6 Ringan",
+  "Lw PPOCRv6": "PP-OCRv6 Ringan"
 }
