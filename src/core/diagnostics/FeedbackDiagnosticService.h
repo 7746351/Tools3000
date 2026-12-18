@@ -140,7 +140,7 @@ public:
 };
 
 /// 离线构建：反馈上送被禁用时返回的固定响应（供 feedback.submit 处理器直接回显）
-nlohmann::json offlineFeedbackDisabledResponse();
+TOOLS3000CORE_API nlohmann::json offlineFeedbackDisabledResponse();
 
 }  // namespace tools3000::core
 
