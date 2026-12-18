@@ -1878,4 +1878,11 @@ ClipboardImageAttachment FeedbackDiagnosticService::readClipboardImageAsDataUri(
     return result;
 }
 
+nlohmann::json offlineFeedbackDisabledResponse() {
+    return {{"ok", false}, {"mode", "offline"}, {"trackingId", ""}, {"issueUrl", ""},
+            {"exportedBundlePath", ""}, {"exportedScreenshotPath", ""}, {"copiedToClipboard", false},
+            {"markdownReport", ""}, {"errorMessage", "离线构建已禁用问题反馈上送（网络功能已关闭）。"},
+            {"totalRedactions", 0}};
+}
+
 }  // namespace tools3000::core

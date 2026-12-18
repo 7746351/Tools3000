@@ -260,6 +260,7 @@ pub fn action_label_en(zh: &str) -> &str {
 
 /// 全局核心模块默认启用 ID 列表（设置中心与托盘菜单共享唯一事实源，含历史兼容别名）
 pub const DEFAULT_ACTIVE_PLUGIN_IDS: &[&str] = &[
+    "todo",
     "capture",
     "clipboard",
     "gesture",
@@ -314,6 +315,7 @@ pub const PAGES: &[PageDef] = &[
     PageDef { id: "picasa_viewer", label_key: "nav.picasa_viewer", subtitle_key: "navSubtitle.picasa_viewer", fallback_zh: "Picasa 看图器", fallback_en: "Picasa Viewer", sub_fallback_zh: "经典浮动极速看图行为与 41 种常规/RAW/HDR 图像格式关联", sub_fallback_en: "Floating instant image viewer preferences & 41 format associations", category: PageCategory::CoreTools, icon_id: "image", tone_hex: "#f97316", requires_plugin: Some("picasa_viewer") },
     PageDef { id: "keycast", label_key: "nav.keycast", subtitle_key: "navSubtitle.keycast", fallback_zh: "按键回显", fallback_en: "Keycast", sub_fallback_zh: "演示录屏快捷键可视化、过滤策略、6 方位显示器沙盘与样式动效", sub_fallback_en: "On-screen keystroke OSD, filtering, 6-position dock & styling", category: PageCategory::CoreTools, icon_id: "keyboard", tone_hex: "#eab308", requires_plugin: Some("keycast") },
     PageDef { id: "spotlight", label_key: "nav.spotlight", subtitle_key: "navSubtitle.spotlight", fallback_zh: "聚光灯与鼠标特效", fallback_en: "Spotlight & Mouse FX", sub_fallback_zh: "演示聚光灯与电影级平滑放大、10 种点击波纹与 9 种流光轨迹", sub_fallback_en: "Presentation spotlight, smooth zoom, 10 click ripples & 9 cursor trails", category: PageCategory::CoreTools, icon_id: "sparkles", tone_hex: "#ec4899", requires_plugin: Some("spotlight") },
+    PageDef { id: "todo", label_key: "", subtitle_key: "", fallback_zh: "待办清单 (To Do)", fallback_en: "To Do List", sub_fallback_zh: "可独立固定到 Windows 任务栏的纯原生本地待办应用与快速录入", sub_fallback_en: "Standalone native local To Do app pin-ready for taskbar", category: PageCategory::CoreTools, icon_id: "square-check", tone_hex: "#2563eb", requires_plugin: Some("todo") },
     PageDef { id: "remote_boost", label_key: "nav.remote_boost", subtitle_key: "navSubtitle.remote_boost", fallback_zh: "远程控制增强", fallback_en: "Remote Boost", sub_fallback_zh: "远程桌面热键隧道直通、输入法防卡死、一键急救冲刷与客户端白名单", sub_fallback_en: "RDP/ToDesk hotkey tunnel, IME sanitizer, stuck-key flush & whitelist", category: PageCategory::CoreTools, icon_id: "cast", tone_hex: "#14b8a6", requires_plugin: Some("remote_boost") },
     // ── 洞察与关于 (3 页) ────────────────────────────────────────────────────
     PageDef { id: "stats", label_key: "nav.stats", subtitle_key: "navSubtitle.stats", fallback_zh: "按键统计", fallback_en: "Key Statistics", sub_fallback_zh: "今日/历史敲击指标、周期趋势与 104/87/60 键机械键盘热力图", sub_fallback_en: "Daily & lifetime stats, trend history & keyboard heatmap", category: PageCategory::Insights, icon_id: "chart-column", tone_hex: "#22c55e", requires_plugin: None },
@@ -1592,6 +1594,11 @@ pub const SETTINGS_SCHEMA: &[SettingDef] = &[
         .with_dep("rem-flush-en", DepCondition::Truthy, DepUnmetBehavior::Hide, "需先启用防卡键急救冲刷", "Enable Stuck-Key Flush first"),
     def_toggle!("rem-ime", "remote_boost", "", "远程桌面核心增强", "Remote Boost Core", SettingLevel::Standard, "remote", "imeSanitizerEnabled", "remote.updateSettings", "true", "远控切回自动净化本地输入法状态", "IME State Sanitizer", "防止从远端切回本机时中文输入法错乱失灵", "Sanitize local IME state when leaving remote window", "imeSanitizerEnabled"),
 
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 17. 待办清单 (todo) — 真实全局快捷键 SSOT
+    // ═══════════════════════════════════════════════════════════════════════════
+    def_hotkey!("todo-hk-open", "todo", "", "待办快捷键", "To Do Shortcuts", SettingLevel::Essential, "Open To Do", "呼出待办清单主窗口快捷键", "Open To Do Shortcut", "随时一键唤醒独立待办任务清单并记录灵感（默认 Alt+Shift+D）", "Open standalone To Do window anywhere (default Alt+Shift+D)", "todo shortcut daiban alt+shift+d"),
+    def_hotkey!("todo-hk-quick", "todo", "", "待办快捷键", "To Do Shortcuts", SettingLevel::Standard, "Quick Add Todo", "极速添加一条待办快捷键", "Quick Add To Do Shortcut", "不打断当前工作流，弹出轻量快速录入框记下待办", "Quickly capture a new task without switching context", "todo quick add shortcut daiban"),
 ];
 
 pub fn find_page_by_id(id: &str) -> Option<&'static PageDef> {
@@ -2204,8 +2211,12 @@ mod tests {
     /// 自动化契约守卫：确保 0 重复 ID、0 裸 config.set 猜键名、0 禁用营销字样、24 页完整覆盖
     #[test]
     fn schema_enforces_real_rpc_contracts_zero_geek_wording_and_24_pages() {
-        assert_eq!(PAGES.len(), 23);
+        assert_eq!(PAGES.len(), 24);
         assert!(find_page_by_id("workflows").is_some());
+        let todo_page = find_page_by_id("todo").unwrap();
+        assert!(!todo_page.sub_fallback_zh.contains("SQLite"));
+        assert!(!todo_page.sub_fallback_en.contains("SQLite"));
+        assert!(!todo_page.sub_fallback_zh.contains("WAL"));
 
         let allowed_rpcs: HashSet<&str> = [
             "autoStart.set",
@@ -2673,7 +2684,18 @@ mod tests {
         assert!(find_setting_by_id("tr-free-primary").is_none());
         assert!(find_setting_by_id("rec-act-start").is_none());
         assert_eq!(find_setting_by_id("srch-mem-mode").unwrap().tab_id, "service");
-
+        let todo_open = find_setting_by_id("todo-hk-open").unwrap();
+        assert_eq!(todo_open.hotkey_or_action, "Open To Do");
+        assert!(todo_open.desc_fallback_zh.contains("Alt+Shift+D"));
+        assert!(!todo_open.desc_fallback_zh.contains("Alt+T"));
+        assert_eq!(
+            find_setting_by_id("cap-hk-quick-fullscreen").unwrap().hotkey_or_action,
+            "Quick Fullscreen Capture"
+        );
+        assert_eq!(
+            find_setting_by_id("cap-hk-quick-window").unwrap().hotkey_or_action,
+            "Quick Window Capture"
+        );
 
         // General 语言 17 项 (auto + 16 语种) & 托盘 8 功能
         assert_eq!(find_setting_by_id("gen-language").unwrap().choices.len(), 17);
@@ -2780,18 +2802,19 @@ mod tests {
     fn sidebar_hides_disabled_core_modules_strictly() {
         let mut active = HashSet::new();
         active.insert("capture".to_string());
-        let gesture_page = find_page_by_id("gesture").unwrap();
-        assert_eq!(gesture_page.category, PageCategory::CoreTools);
-        assert_eq!(gesture_page.requires_plugin, Some("gesture"));
+        let todo_page = find_page_by_id("todo").unwrap();
+        assert_eq!(todo_page.category, PageCategory::CoreTools);
+        assert_eq!(todo_page.requires_plugin, Some("todo"));
 
         assert!(is_page_visible_in_sidebar(find_page_by_id("general").unwrap(), &active));
         assert!(is_page_visible_in_sidebar(find_page_by_id("workflows").unwrap(), &active));
         assert!(is_page_visible_in_sidebar(find_page_by_id("capture").unwrap(), &active));
-        assert!(!is_page_visible_in_sidebar(gesture_page, &active));
+        assert!(!is_page_visible_in_sidebar(todo_page, &active));
+        assert!(!is_page_visible_in_sidebar(find_page_by_id("gesture").unwrap(), &active));
         assert!(!is_page_visible_in_sidebar(find_page_by_id("spotlight").unwrap(), &active));
 
-        active.insert("gesture".to_string());
-        assert!(is_page_visible_in_sidebar(gesture_page, &active));
+        active.insert("todo".to_string());
+        assert!(is_page_visible_in_sidebar(todo_page, &active));
     }
 
     #[test]
