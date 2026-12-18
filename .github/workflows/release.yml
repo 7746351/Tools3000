@@ -7,7 +7,7 @@ name: 'Tools3000 Cloud Release & SignPath Pipeline'
 on:
   push:
     branches:
-      - fork/offline-only-1.7.3
+      - fork/offline-only-1.7.4
   workflow_dispatch:
     inputs:
       version:

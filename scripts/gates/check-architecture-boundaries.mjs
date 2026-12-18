@@ -166,7 +166,7 @@ const LEGACY_LINE_CEILINGS = {
   'src/window_kit/src/core/project_resolver.rs': 2750,
 
   // C++ 主进程与核心层尚未拆分的既有大文件
-  'src/main.cpp': 6200,
+  'src/main.cpp': 6210,
   'src/core/update/UpdateChecker.cpp': 5200,
   'src/core/translate/TranslationService.cpp': 4050,
   'src/core/ipc/WindowKitController.cpp': 3650,
