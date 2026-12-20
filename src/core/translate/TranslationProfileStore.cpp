@@ -287,6 +287,16 @@ TranslationSettings TranslationService::loadSettings() const {
     s.provider = isSupportedProviderId(rawProvider)
         ? rawProvider
         : std::string(TranslationConstants::kDefaultProvider);
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建：免 Key 公共通道（auto_free / index_translate / edge_free / google_free）全部关闭，
+    // 历史配置自动迁移到自有 API 通道，用户仍可自行填写任何 OpenAI 兼容端点。
+    if (s.provider == TranslationConstants::kProviderAutoFree ||
+        s.provider == TranslationConstants::kProviderIndexTranslate ||
+        s.provider == TranslationConstants::kProviderEdgeFree ||
+        s.provider == TranslationConstants::kProviderGoogleFree) {
+        s.provider = TranslationConstants::kProviderOpenAiCompatible;
+    }
+#endif
     s.freePrimary = cfg.get<std::string>("/translate/freePrimary", TranslationConstants::kFreePrimaryEdge);
     if (s.freePrimary != TranslationConstants::kFreePrimaryEdge &&
         s.freePrimary != TranslationConstants::kFreePrimaryGoogle) {
@@ -298,14 +308,30 @@ TranslationSettings TranslationService::loadSettings() const {
         "/translate/secondaryTargetLang", TranslationConstants::kDefaultSecondaryTargetLang);
     if (s.secondaryTargetLang.empty()) s.secondaryTargetLang = TranslationConstants::kDefaultSecondaryTargetLang;
 
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 离线构建：默认端点指向本机 Ollama 回环（本地模型），不再默认使用免 Key 公共通道。
+    s.openaiBaseUrl = cfg.get<std::string>(
+        "/translate/openaiBaseUrl", TranslationConstants::kEffectiveDefaultOpenAiBaseUrl);
+    if (internal::trimAscii(s.openaiBaseUrl).empty()) {
+        s.openaiBaseUrl = TranslationConstants::kEffectiveDefaultOpenAiBaseUrl;
+    }
+#else
     s.openaiBaseUrl = cfg.get<std::string>("/translate/openaiBaseUrl", TranslationConstants::kIndexTranslateBaseUrl);
     if (internal::trimAscii(s.openaiBaseUrl).empty()) s.openaiBaseUrl = TranslationConstants::kIndexTranslateBaseUrl;
+#endif
     s.openaiApiKey = unprotectSecretFromStorage(cfg.get<std::string>("/translate/openaiApiKey", ""));
     const char* fallbackModel = isKeylessPublicOpenAiUrl(s.openaiBaseUrl)
         ? TranslationConstants::kIndexTranslateDefaultModel
         : TranslationConstants::kDefaultOpenAiModel;
     s.openaiModel = cfg.get<std::string>("/translate/openaiModel", fallbackModel);
     if (internal::trimAscii(s.openaiModel).empty()) s.openaiModel = fallbackModel;
+#ifdef TOOLS3000_OFFLINE_BUILD
+    // 免 Key 的 Bilibili 公共 AI 端点属于被关闭的公共免费通道，旧配置自动迁移到本机 Ollama 预设。
+    if (isKeylessPublicOpenAiUrl(s.openaiBaseUrl)) {
+        s.openaiBaseUrl = TranslationConstants::kEffectiveDefaultOpenAiBaseUrl;
+        s.openaiModel = TranslationConstants::kEffectiveDefaultOpenAiModel;
+    }
+#endif
 
     s.deeplBaseUrl = cfg.get<std::string>("/translate/deeplBaseUrl", "");
     s.deeplApiKey = unprotectSecretFromStorage(cfg.get<std::string>("/translate/deeplApiKey", ""));
