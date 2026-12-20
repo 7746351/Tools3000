@@ -190,6 +190,7 @@ D2D1_SIZE_F CaptureRenderer::measureText(const std::wstring& text, IDWriteTextFo
 
 bool CaptureRenderer::initialize(HWND hwnd, CaptureState& state) {
     releaseWindowResources();
+    m_displayPalette.invalidate();
     m_hwnd = hwnd;
     if (createRenderResources(state)) return true;
     releaseWindowResources();
@@ -205,7 +206,7 @@ void CaptureRenderer::shutdown() {
 void CaptureRenderer::applyThemeColors() {
     if (!m_renderTarget) return;
 
-    const auto pal = FloatingGlassBar::resolveHudPalette();
+    const auto pal = FloatingGlassBar::resolveThemePalette();
     if (m_themeColorsInitialized &&
         m_cachedHudDark == pal.isDark &&
         m_infoBgBrush && m_infoTextBrush &&
@@ -297,6 +298,7 @@ void CaptureRenderer::releaseWindowResources() {
     m_borderBrush.Reset();
     m_dimBrush.Reset();
     m_screenBitmap.Reset();
+    m_blurredBackdropBitmap.Reset();
     m_screenTiles.clear();
     m_screenTilesW = 0;
     m_screenTilesH = 0;
@@ -503,7 +505,7 @@ bool CaptureRenderer::createTextFormatsForScale(float scale) {
     ComPtr<IDWriteTextFormat> infoFormat;
     HRESULT hr = m_dwriteFactory->CreateTextFormat(
         uiFontFamily, nullptr,
-        DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, 13.0f * scale, localeName,
         infoFormat.GetAddressOf());
     if (FAILED(hr) || !infoFormat) return false;
@@ -512,12 +514,12 @@ bool CaptureRenderer::createTextFormatsForScale(float scale) {
     infoFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     tools3000::core::applyUiReadingDirection(infoFormat.Get());
 
-    // 2. 尺寸仪表主读数字体 (W × H) 与顶部主提示：16.0px 醒目高对比
+    // 2. 尺寸仪表主读数字体 (W × H) 与顶部主提示：14.0px 醒目高对比
     ComPtr<IDWriteTextFormat> hudPrimaryFormat;
     hr = m_dwriteFactory->CreateTextFormat(
         uiFontFamily, nullptr,
-        DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_STRETCH_NORMAL, 16.0f * scale, localeName,
+        DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL, 14.0f * scale, localeName,
         hudPrimaryFormat.GetAddressOf());
     if (FAILED(hr) || !hudPrimaryFormat) return false;
     hudPrimaryFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -525,12 +527,12 @@ bool CaptureRenderer::createTextFormatsForScale(float scale) {
     hudPrimaryFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     tools3000::core::applyUiReadingDirection(hudPrimaryFormat.Get());
 
-    // 3. 尺寸单位后缀 (px / dp)、坐标、微晶徽章与辅助说明字体：12.5px 精致次级层级
+    // 3. 尺寸单位后缀 (px / dp)、坐标、微晶徽章与辅助说明字体：12.0px 精致次级层级
     ComPtr<IDWriteTextFormat> hudBadgeFormat;
     hr = m_dwriteFactory->CreateTextFormat(
         uiFontFamily, nullptr,
-        DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_STRETCH_NORMAL, 12.5f * scale, localeName,
+        DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL, 12.0f * scale, localeName,
         hudBadgeFormat.GetAddressOf());
     if (FAILED(hr) || !hudBadgeFormat) return false;
     hudBadgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -695,8 +697,49 @@ void CaptureRenderer::drawTiledRegion(const std::vector<BitmapTile>& tiles,
     }
 }
 
+void CaptureRenderer::rebuildBlurredBackdropBitmap(const cv::Mat& bgra) {
+    m_blurredBackdropBitmap.Reset();
+    if (!m_renderTarget || bgra.empty() || bgra.cols < 4 || bgra.rows < 4 || bgra.channels() != 4) {
+        return;
+    }
+
+    // 降采样至长边 <= 960px（4K 仅 ~2MB 显存）再做分离高斯模糊（等效原图 ~36px 丝滑毛玻璃），
+    // 单次耗时约 1.5ms，换取全截屏浮层 60FPS 零延迟真实背景玻璃折射。
+    constexpr int kMaxBackdropDim = 960;
+    const int longEdge = (std::max)(bgra.cols, bgra.rows);
+    const double ratio = (longEdge > kMaxBackdropDim)
+        ? (static_cast<double>(kMaxBackdropDim) / static_cast<double>(longEdge))
+        : 1.0;
+    const int dstW = (std::max)(32, static_cast<int>(std::lround(bgra.cols * ratio)));
+    const int dstH = (std::max)(32, static_cast<int>(std::lround(bgra.rows * ratio)));
+
+    cv::Mat small;
+    if (dstW != bgra.cols || dstH != bgra.rows) {
+        cv::resize(bgra, small, cv::Size(dstW, dstH), 0, 0, cv::INTER_AREA);
+    } else {
+        small = bgra;
+    }
+
+    cv::Mat blurred;
+    const double sigma = std::clamp(static_cast<double>((std::max)(dstW, dstH)) * 0.010, 6.0, 10.5);
+    cv::GaussianBlur(small, blurred, cv::Size(0, 0), sigma, sigma, cv::BORDER_REPLICATE);
+    if (!blurred.isContinuous()) {
+        blurred = blurred.clone();
+    }
+
+    const auto props = D2D1::BitmapProperties(
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+    m_renderTarget->CreateBitmap(
+        D2D1::SizeU(static_cast<UINT32>(blurred.cols), static_cast<UINT32>(blurred.rows)),
+        blurred.data,
+        static_cast<UINT32>(blurred.step[0]),
+        props,
+        m_blurredBackdropBitmap.GetAddressOf());
+}
+
 bool CaptureRenderer::updateScreenBitmap(const cv::Mat& image) {
     m_screenBitmap.Reset();
+    m_blurredBackdropBitmap.Reset();
     m_screenTiles.clear();
     m_screenTilesW = 0;
     m_screenTilesH = 0;
@@ -739,6 +782,7 @@ bool CaptureRenderer::updateScreenBitmap(const cv::Mat& image) {
             m_screenTiles.clear();
             m_screenTilesW = bgra.cols;
             m_screenTilesH = bgra.rows;
+            rebuildBlurredBackdropBitmap(bgra);
             invalidate();
             return true;
         }
@@ -750,6 +794,7 @@ bool CaptureRenderer::updateScreenBitmap(const cv::Mat& image) {
         return false;
     }
 
+    rebuildBlurredBackdropBitmap(bgra);
     invalidate();
     return true;
 }
@@ -1147,7 +1192,7 @@ void CaptureRenderer::drawCornerRadiusHandleVisual(
 }
 
 void CaptureRenderer::drawSizeInfo(const D2D1_RECT_F& rect, CaptureState& state) {
-    const float scale = std::clamp(state.dpiScale > 0.0f ? state.dpiScale : 1.0f, 1.0f, 5.0f);
+    const float scale = resolveCaptureToolbarUiScale(state, resolveCaptureViewportBounds(state, rect, m_renderTarget->GetSize()));
     const bool zh = isCaptureUiChinese();
     const auto overlayState = state.state.load();
     const bool hasLockedSelection =
@@ -1474,11 +1519,12 @@ void CaptureRenderer::drawSizeInfo(const D2D1_RECT_F& rect, CaptureState& state)
                       state.currentCursor.y >= pillRect.top && state.currentCursor.y <= pillRect.bottom);
     state.isSizeHudHovered = isHovered;
 
-    const float pillRadius = 10.0f * scale;
+    const float pillRadius = 11.0f * scale;
     auto pillRounded = D2D1::RoundedRect(pillRect, pillRadius, pillRadius);
 
     // 1. 统一复用动态明暗主题微晶浮岛底板（雪瓷白 / 黑曜石微晶玻璃 + 动态强调色）
-    const auto pal = FloatingGlassBar::resolveHudPalette();
+    CapturePaletteScope paletteScope(m_displayPalette.forRect(m_hwnd, pillRect));
+    const auto pal = FloatingGlassBar::resolveThemePalette();
     const bool activeState = isHovered || state.isSizeMenuOpen || isInlineEditing;
     FloatingGlassBar::drawGlassPanel(m_renderTarget.Get(), pillRect, pillRadius, pal.isDark);
 
@@ -1683,7 +1729,7 @@ void CaptureRenderer::drawSizeInfo(const D2D1_RECT_F& rect, CaptureState& state)
 void CaptureRenderer::drawSizeMenu(const D2D1_RECT_F& hudRect, CaptureState& state) {
     if (!state.isSizeMenuOpen || !m_renderTarget) return;
 
-    const float scale = std::clamp(state.dpiScale > 0.0f ? state.dpiScale : 1.0f, 1.0f, 5.0f);
+    const float scale = resolveCaptureToolbarUiScale(state, resolveCaptureViewportBounds(state, hudRect, m_renderTarget->GetSize()));
     const auto sz = m_renderTarget->GetSize();
     const D2D1_RECT_F vp = resolveCaptureViewportBounds(state, hudRect, sz);
     const auto lay = computeSizeMenuLayout(hudRect, sz, scale, &vp);

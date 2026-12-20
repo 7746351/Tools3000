@@ -95,6 +95,7 @@
 #include "core/utils/OfficeAndPdfPreview.h"
 #include "ui/QuickLookPreviewHost.h"
 #include "ui/QuickTranslatePopupWindow.h"
+#include "ui/QuickTranslateZhConvertHelper.h"
 #include "ui/InPlaceTextReplacer.h"
 #include "ui/NativeSuperPanelHost.h"
 #include "ui/NativeUiHostClient.h"
@@ -169,6 +170,7 @@ static std::optional<std::wstring> extractLaunchWorkspaceArg();
 static std::optional<std::filesystem::path> g_performanceScenarioOutput;
 static std::atomic<bool> g_restartLaunchStarted{false};
 static HPOWERNOTIFY g_powerNotify = nullptr;
+static HPOWERNOTIFY g_displayPowerNotify = nullptr;
 static HWINEVENTHOOK g_fullscreenWinEventHook = nullptr;
 static HWINEVENTHOOK g_fullscreenMoveSizeHook = nullptr;
 static tools3000::core::SubscriptionId g_hostThemeSubId = 0;
@@ -362,9 +364,7 @@ void syncWorkflowHotkeys() {
 
     std::unordered_map<std::string, std::pair<std::string, tools3000::core::HotkeyDef>> desired;
     for (const auto& wf : workflows) {
-        if (isTranslateInPlacePresetId(wf.id)) {
-            continue;
-        }
+        if (isTranslateInPlacePresetId(wf.id) || wf.id == tools3000::ui::QuickTranslateZhConvertHelper::kPresetId) continue;
         if (!wf.enabled || wf.hotkey.empty()) {
             continue;
         }
@@ -1335,6 +1335,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/,
     tools3000::core::MainThreadDispatcher::instance().initialize(hwndMessage);
     WTSRegisterSessionNotification(hwndMessage, NOTIFY_FOR_THIS_SESSION);
     g_powerNotify = RegisterSuspendResumeNotification(hwndMessage, DEVICE_NOTIFY_WINDOW_HANDLE);
+    g_displayPowerNotify = RegisterPowerSettingNotification(hwndMessage, &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
 
     // ── 7. 初始化其他子系统 ──────────────────────────────────────────────
     const auto cliLaunchWorkspace = extractLaunchWorkspaceArg();
@@ -2080,16 +2081,7 @@ void initializeSubsystems(HWND hwnd) {
         auto& hkMgr = tools3000::core::HotkeyManager::instance();
         const bool exclusionInitialized = cfg.get<bool>("/hotkeys/appExclusionInitialized", false);
 
-        std::vector<std::string> globalExcluded;
-        if (const auto rawGlobal = cfg.get<nlohmann::json>("/hotkeys/globalExcludedApps", nlohmann::json::array());
-            rawGlobal.is_array()) {
-            for (const auto& item : rawGlobal) {
-                if (item.is_string()) {
-                    globalExcluded.push_back(item.get<std::string>());
-                }
-            }
-        }
-        hkMgr.setGlobalExcludedApps(globalExcluded);
+        hkMgr.syncGlobalExcludedAppsFromConfig();
 
         auto rawPerHotkey = cfg.get<nlohmann::json>("/hotkeys/perHotkeyExcludedApps", nlohmann::json::object());
         if (!exclusionInitialized) {
@@ -2102,18 +2094,8 @@ void initializeSubsystems(HWND hwnd) {
             cfg.set("/hotkeys/perHotkeyExcludedApps", rawPerHotkey);
             cfg.set("/hotkeys/appExclusionInitialized", true);
         }
-        if (rawPerHotkey.is_object()) {
-            for (auto it = rawPerHotkey.begin(); it != rawPerHotkey.end(); ++it) {
-                if (!it.value().is_array()) continue;
-                std::vector<std::string> apps;
-                for (const auto& item : it.value()) {
-                    if (item.is_string()) {
-                        apps.push_back(item.get<std::string>());
-                    }
-                }
-                hkMgr.setHotkeyExcludedApps(it.key(), apps);
-            }
-        }
+        hkMgr.syncPerHotkeyExcludedAppsFromConfig();
+        hkMgr.syncUserFullscreenExemptFromConfig();
         if (HWND initFg = GetForegroundWindow()) {
             hkMgr.updateForegroundProcess(tools3000::core::WinUtils::getProcessNameFromWindow(initFg));
         }
@@ -2261,28 +2243,24 @@ void initializeSubsystems(HWND hwnd) {
                             {"globalExcludedApps", tools3000::core::HotkeyManager::instance().getGlobalExcludedApps()}
                         });
                     });
-                } else if (e.key == "/general/fullscreenMode" ||
+                } else if (e.key == "/hotkeys/fullscreenExempt" ||
+                           e.key == "/general/fullscreenMode" ||
                            e.key == "/gesture/autoBypassFullscreen" ||
                            e.key == "/capture" ||
                            e.key == "/capture/autoBypassFullscreen") {
-                    tools3000::core::MainThreadDispatcher::instance().postDeferred([]() {
+                    const bool reloadUserExempt = (e.key == "/hotkeys/fullscreenExempt");
+                    tools3000::core::MainThreadDispatcher::instance().postDeferred([reloadUserExempt]() {
+                        if (reloadUserExempt) {
+                            tools3000::core::HotkeyManager::instance().syncUserFullscreenExemptFromConfig();
+                        }
                         syncForegroundFullscreenState(true);
                     });
                 } else if (e.key == "*") {
                     tools3000::core::MainThreadDispatcher::instance().postDeferred([]() {
-                        auto& cfg = tools3000::core::ConfigManager::instance();
-                        std::vector<std::string> reloaded;
-                        if (const auto rawGlobal = cfg.get<nlohmann::json>("/hotkeys/globalExcludedApps", nlohmann::json::array());
-                            rawGlobal.is_array()) {
-                            for (const auto& item : rawGlobal) {
-                                if (item.is_string()) {
-                                    reloaded.push_back(item.get<std::string>());
-                                }
-                            }
-                        }
                         auto& hkMgr = tools3000::core::HotkeyManager::instance();
                         const auto prevExcluded = hkMgr.getGlobalExcludedApps();
-                        hkMgr.setGlobalExcludedApps(reloaded);
+                        hkMgr.syncGlobalExcludedAppsFromConfig();
+                        hkMgr.syncUserFullscreenExemptFromConfig();
                         const auto nextExcluded = hkMgr.getGlobalExcludedApps();
                         syncForegroundFullscreenState(true);
                         if (nextExcluded != prevExcluded) {
@@ -2526,6 +2504,7 @@ void initializeSubsystems(HWND hwnd) {
         GetCursorPos(&cursorPt);
         tools3000::ui::InPlaceTextReplacer::instance().triggerSilentTranslateReplace(cursorPt, fg);
     });
+    tools3000::ui::QuickTranslateZhConvertHelper::registerHostIntegrations();
 
     // 独立翻译窗口全局热键（默认 Alt+Shift+T）+ 划词浮窗展开回调 + 划词小图标/三连空格按需监听
     const tools3000::core::HotkeyDef openTranslatorFallback{
@@ -2681,6 +2660,7 @@ void initializeSubsystems(HWND hwnd) {
         }
 
         auto& hm = tools3000::core::HotkeyManager::instance();
+        if (id == tools3000::ui::QuickTranslateZhConvertHelper::kPresetId) return tools3000::ui::QuickTranslateZhConvertHelper::handlePresetHotkeyUpdate(rawHotkey);
         if (isTranslateInPlacePresetId(id)) {
             constexpr const char* kTranslateHotkeyName = "Translate In-Place";
             const auto prevDef = hm.getHotkeyDef(kTranslateHotkeyName);
@@ -6156,6 +6136,19 @@ LRESULT CALLBACK MessageWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     }
 
     if (msg == WM_POWERBROADCAST) {
+        if (wParam == PBT_POWERSETTINGCHANGE && lParam != 0) {
+            const auto* setting = reinterpret_cast<const POWERBROADCAST_SETTING*>(lParam);
+            if (setting->PowerSetting == GUID_CONSOLE_DISPLAY_STATE && setting->DataLength >= 1) {
+                if (setting->Data[0] == 0) {
+                    LOG_INFO("Display power off detected (GUID_CONSOLE_DISPLAY_STATE=0); dismissing transient overlays");
+                    tools3000::core::EventBus::instance().publish(tools3000::core::CancelTransientUiEvent{});
+                    tools3000::ui::CinemaZoomEngine::instance().handleSystemInterruption("display_off");
+                    tools3000::ui::SpotlightOverlay::instance().dismiss();
+                    tools3000::ui::ScreenAnnotatorOverlay::instance().exitAndClear();
+                }
+            }
+            return TRUE;
+        }
         tools3000::core::EventBus::instance().publish(tools3000::core::CancelTransientUiEvent{});
         tools3000::core::EventBus::instance().publish(tools3000::core::SystemPowerChangedEvent{static_cast<uint32_t>(wParam)});
         if (wParam == PBT_APMSUSPEND) {
@@ -6183,6 +6176,10 @@ LRESULT CALLBACK MessageWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (g_fullscreenWinEventHook) {
             UnhookWinEvent(g_fullscreenWinEventHook);
             g_fullscreenWinEventHook = nullptr;
+        }
+        if (g_displayPowerNotify) {
+            UnregisterPowerSettingNotification(g_displayPowerNotify);
+            g_displayPowerNotify = nullptr;
         }
         if (g_powerNotify) {
             UnregisterSuspendResumeNotification(g_powerNotify);

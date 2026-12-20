@@ -16,9 +16,11 @@
 #include "core/translate/TranslateDictionaryAndTts.h"
 #include "core/translate/VlmVisionOcr.h"
 #include "core/utils/UiThreadJoin.h"
+#include "capture/PluginTranslateBridge.h"
 #include "capture/ScreenCapture.h"
 #include "capture/ClipboardUtils.h"
 #include "capture/ScreenRecorder.h"
+#include "capture/RecordEncoderPolicy.h"
 #include "capture/WgcWindowCaptureBackend.h"
 #include "capture/RecordingEnvironmentGuard.h"
 #include "capture/RecordingIndicator.h"
@@ -117,6 +119,7 @@ void syncCaptureFullscreenHotkeysExempt() {
 
 bool isModifierChordFullscreenAllowedForHotkey(const char* hotkeyName) {
     if (!hotkeyName || !*hotkeyName) return false;
+    if (tools3000::core::HotkeyManager::instance().isHotkeyFullscreenExempt(hotkeyName)) return true;
     if (tools3000::core::WinUtils::getFullscreenPolicyMode() != tools3000::core::FullscreenPolicyMode::Smart) return false;
     const auto def = tools3000::core::HotkeyManager::instance().getHotkeyDef(hotkeyName);
     if (!def || def->isEmpty() || def->isDoubleTap() || def->modifiers == tools3000::core::ModKey::None) return false;
@@ -146,7 +149,11 @@ CaptureOptions configuredCaptureOptions() {
 
 CaptureOptions configuredCaptureOptionsForHotkey(const char* hotkeyName) {
     auto opts = configuredCaptureOptions();
-    if (opts.autoBypassFullscreen && isModifierChordFullscreenAllowedForHotkey(hotkeyName)) opts.autoBypassFullscreen = false;
+    if (opts.autoBypassFullscreen && hotkeyName && *hotkeyName &&
+        (tools3000::core::HotkeyManager::instance().isHotkeyFullscreenExempt(hotkeyName) ||
+         isModifierChordFullscreenAllowedForHotkey(hotkeyName))) {
+        opts.autoBypassFullscreen = false;
+    }
     return opts;
 }
 
@@ -992,15 +999,16 @@ static void startMemoryOcrTask(
         tools3000::core::MainThreadDispatcher::instance().post([isZh, hasAnchor, anchorRc]() {
             tools3000::ocr::OcrResultWindow::instance().showResult(
                 tools3000::core::trUtf8CstrFor(isZh, "正在识别...", "Recognizing..."),
-                hasAnchor ? &anchorRc : nullptr);
+                hasAnchor ? &anchorRc : nullptr, {}, {}, tools3000::ocr::OcrTextSource::Loading);
         });
     } else {
         tools3000::core::EventBus::instance().publish(tools3000::core::ShowToastEvent{
             tools3000::core::trWCstrFor(isZh, L"正在识别...", L"Recognizing...")});
     }
 
+    const DWORD startClipSeq = GetClipboardSequenceNumber();
     std::jthread prevWorker = std::move(g_ocrWorker);
-    g_ocrWorker = std::jthread([prev = std::move(prevWorker), img = std::move(img), myGen,
+    g_ocrWorker = std::jthread([prev = std::move(prevWorker), img = std::move(img), myGen, startClipSeq,
                                 hasAnchor, anchorRc, presentation, useWorkbench, usePin, showResultWindow]() mutable {
         if (prev.joinable()) {
             prev.join();
@@ -1051,39 +1059,37 @@ static void startMemoryOcrTask(
             std::wstring resultDetail;
             tools3000::ocr::OcrEngine::formatEngineProvenance(
                 page.engineSources, page.elapsedMs, zh, resultBadge, resultDetail);
-            std::string fullText;
-            for (const auto& r : page.lines) {
-                fullText += r.text + "\r\n";
-            }
-            if (fullText.empty() && !page.qrCodes.empty()) {
-                for (const auto& q : page.qrCodes) fullText += q.text + "\r\n";
-            }
+            auto [fullText, source] = tools3000::ocr::collectOcrPageText(
+                page.lines, page.qrCodes, /*trailingCrlf=*/true);
             const auto& ocrCfg = tools3000::core::ConfigManager::instance();
             const bool copy = shouldCopyOcrResultToClipboard(
                 presentation,
                 ocrCfg.get<bool>("/ocr/copyResult", true));
-            if (!fullText.empty() && copy) {
-                tools3000::core::WinUtils::copyToClipboard(
-                    formatOcrTextForClipboard(fullText, ocrCfg));
+            bool copied = false;
+            if (copy) {
+                const DWORD nowClipSeq = GetClipboardSequenceNumber();
+                if (startClipSeq == 0 || nowClipSeq == startClipSeq) {
+                    copied = tools3000::ocr::copyOcrTextToClipboard(fullText, source, &page.lines);
+                } else {
+                    LOG_INFO("PluginEntry: skipped late OCR clipboard overwrite because clipboard changed (startSeq={}, nowSeq={})",
+                             startClipSeq, nowClipSeq);
+                }
             }
 
             if (useWorkbench) {
-                std::string textToShow = fullText.empty()
-                    ? std::string(tools3000::core::trUtf8CstrFor(zh, "未识别到文字", "No text recognized"))
-                    : std::move(fullText);
                 tools3000::core::MainThreadDispatcher::instance().post(
-                    [img = std::move(img), page = std::move(page), textToShow = std::move(textToShow),
+                    [img = std::move(img), page = std::move(page), fullText = std::move(fullText), source,
                      hasAnchor, anchorRc, resultBadge = std::move(resultBadge),
                      resultDetail = std::move(resultDetail)]() mutable {
                         auto payload = buildOcrWorkbenchPayload(
-                            img, std::move(page), std::move(textToShow),
+                            img, std::move(page), {std::move(fullText), source},
                             std::move(resultBadge), std::move(resultDetail));
                         tools3000::ocr::OcrResultWindow::instance().showWorkbenchResult(
                             payload, hasAnchor ? &anchorRc : nullptr);
                     });
             } else if (usePin) {
                 tools3000::core::MainThreadDispatcher::instance().post(
-                    [img = std::move(img), page = std::move(page), fullText = std::move(fullText),
+                    [img = std::move(img), page = std::move(page), fullText = std::move(fullText), source,
                      hasAnchor, anchorRc, resultBadge, resultDetail, showResultWindow, zh]() mutable {
                         RECT currentAnchor = anchorRc;
                         if (!page.lines.empty() || !page.qrCodes.empty()) {
@@ -1107,7 +1113,7 @@ static void startMemoryOcrTask(
                                 fullText.empty()
                                     ? std::string(tools3000::core::trUtf8CstrFor(zh, "未识别到文字", "No text recognized"))
                                     : fullText,
-                                hasAnchor ? &currentAnchor : nullptr, resultBadge, resultDetail);
+                                hasAnchor ? &currentAnchor : nullptr, resultBadge, resultDetail, source);
                         }
                     });
             } else {
@@ -1115,7 +1121,7 @@ static void startMemoryOcrTask(
                 if (fullText.empty()) {
                     toastMsg = tools3000::core::trWCstrFor(zh, L"未识别到文字", L"No text recognized");
                 } else {
-                    toastMsg = copy
+                    toastMsg = copied
                         ? std::wstring(tools3000::core::trWCstrFor(zh, L"文字已复制到剪贴板", L"Text copied to clipboard"))
                         : std::wstring(tools3000::core::trWCstrFor(zh, L"文字识别完成", L"Text recognition completed"));
                     if (!resultBadge.empty()) toastMsg += L" (" + resultBadge + L")";
@@ -1158,8 +1164,9 @@ static void onCaptureCompletedForOcr(const tools3000::capture::CaptureResult& re
         tools3000::core::EventBus::instance().publish(tools3000::core::ShowToastEvent{
             tools3000::core::trWCstrFor(isZh, L"正在识别...", L"Recognizing...")});
     }
+    const DWORD startClipSeq = GetClipboardSequenceNumber();
     if (g_ocrWorker.joinable()) g_ocrWorker.join();
-    g_ocrWorker = std::jthread([path]() {
+    g_ocrWorker = std::jthread([path, startClipSeq]() {
         const bool zh = tools3000::core::isUiLanguageChinese();
         struct FileStageGuard {
             ~FileStageGuard() {
@@ -1206,11 +1213,19 @@ static void onCaptureCompletedForOcr(const tools3000::capture::CaptureResult& re
                     tools3000::core::trWCstrFor(zh, L"未识别到文字", L"No text recognized")});
             } else {
                 const auto& ocrCfg = tools3000::core::ConfigManager::instance();
-                const bool copy = ocrCfg.get<bool>("/ocr/copyResult", true);
+                const bool copy = shouldCopyOcrResultToClipboard(
+                    loadOcrCapturePresentation(ocrCfg), ocrCfg.get<bool>("/ocr/copyResult", true));
                 const bool showResult = ocrCfg.get<bool>("/ocr/showResultWindow", true);
+                bool copied = false;
                 if (copy) {
-                    tools3000::core::WinUtils::copyToClipboard(
-                        formatOcrTextForClipboard(text, ocrCfg));
+                    const DWORD nowClipSeq = GetClipboardSequenceNumber();
+                    if (startClipSeq == 0 || nowClipSeq == startClipSeq) {
+                        copied = tools3000::ocr::copyOcrTextToClipboard(
+                            text, tools3000::ocr::OcrTextSource::Body, &page.lines);
+                    } else {
+                        LOG_INFO("PluginEntry: skipped late file OCR clipboard overwrite because clipboard changed (startSeq={}, nowSeq={})",
+                                 startClipSeq, nowClipSeq);
+                    }
                 }
                 if (showResult) {
                     tools3000::core::MainThreadDispatcher::instance().post(
@@ -1219,7 +1234,7 @@ static void onCaptureCompletedForOcr(const tools3000::capture::CaptureResult& re
                                 text, nullptr, resultBadge, resultDetail);
                         });
                 } else {
-                    std::wstring toastMsg = copy
+                    std::wstring toastMsg = copied
                         ? std::wstring(tools3000::core::trWCstrFor(zh, L"文字已复制到剪贴板", L"Text copied to clipboard"))
                         : std::wstring(tools3000::core::trWCstrFor(zh, L"文字识别完成", L"Text recognition completed"));
                     if (!resultBadge.empty()) {
@@ -1269,6 +1284,8 @@ static void triggerOcrCapture(std::optional<OcrCapturePresentation> presentation
         return;
     }
     LOG_INFO("OCR Capture Triggered");
+    // 用户显式呼出 OCR 框选：趁拖框的 500~1500ms 异步预热独立 OCR Worker 管道握手（纯截图零触发）
+    tools3000::ocr::OcrWorkerClient::instance().prewarmAsync();
     // 纯内存直达识别：零截图剪贴板污染、零临时文件落盘、零幽灵历史记录
     opts.copyToClipboard = false;
     opts.saveToFile = false;
@@ -1297,6 +1314,8 @@ static void triggerTranslateCapture() {
         return;
     }
     LOG_INFO("Capture Translate Triggered");
+    // 用户显式呼出截图翻译框选：趁拖框异步预热独立 OCR Worker 管道握手（纯截图零触发）
+    tools3000::ocr::OcrWorkerClient::instance().prewarmAsync();
     opts.copyToClipboard = false;
     opts.saveToFile = false;
     opts.savePath.clear();
@@ -1851,6 +1870,7 @@ public:
                 {"pinToolbarShowTranslate", config.get<bool>("/capture/pinToolbarShowTranslate", true)},
                 {"pinShowBorder", config.get<bool>("/capture/pinShowBorder", true)},
                 {"pinShowShadow", config.get<bool>("/capture/pinShowShadow", true)},
+                {"restorePinsOnStartup", config.get<bool>("/capture/restorePinsOnStartup", true)},
                 {"persistHistory", config.get<bool>("/capture/persistHistory", true)},
                 {"pinBorderStyle", pinBorderStyleToString(parsePinBorderStyle(
                     config.get<std::string>("/capture/pinBorderStyle", "soft_glow")))},
@@ -2021,7 +2041,7 @@ public:
                     "showShortcutHints", "autoBypassFullscreen", "beautyShellEnabled",
                     "watermarkEnabled", "showSizePosition", "showSizeUnit",
                     "pinToolbarShowAnnotate", "pinToolbarShowOcr", "pinToolbarShowTranslate",
-                    "pinShowBorder", "pinShowShadow", "persistHistory", "pinMiddleClickClose", "contextMenuPinImage"
+                    "pinShowBorder", "pinShowShadow", "restorePinsOnStartup", "persistHistory", "pinMiddleClickClose", "contextMenuPinImage"
                 };
                 // 截图流程音效开关（贴图/复制/保存/快速保存），键名取自原生单一事实源
                 const std::string capturePrefix = "/capture/";
@@ -2196,6 +2216,7 @@ public:
                     CaptureHistory::instance().setPersistEnabled(normalizedParams.at("persistHistory").get<bool>());
                     CaptureHistory::instance().loadFromDiskIfNeeded();
                 }
+                if (normalizedParams.value("restorePinsOnStartup", false)) PinSessionStore::instance().scheduleSave();
                 if (normalizedParams.contains("autoBypassFullscreen")) {
                     runOnUiThread([]() {
                         syncCaptureFullscreenHotkeysExempt();
@@ -2265,6 +2286,7 @@ public:
                 {"gifShowProgressBar", config.get<bool>("/recording/gifShowProgressBar", false)},
                 {"gifLoopCount", std::clamp(config.get<int>("/recording/gifLoopCount", 0), -1, 100)},
                 {"experimentalGpuEncoding", config.get<bool>("/recording/experimentalGpuEncoding", false)},
+                {"encoderMode", config.get<std::string>("/recording/encoderMode", "auto")},
                 {"voiceEnhance", config.get<bool>("/recording/voiceEnhance", true)},
                 {"hideDesktopIcons", config.get<bool>("/recording/hideDesktopIcons", false)},
                 {"hideTaskbar", config.get<bool>("/recording/hideTaskbar", false)},
@@ -2363,6 +2385,7 @@ public:
 
         mb.registerHandler("recording.updateSettings", [](const nlohmann::json& params) -> nlohmann::json {
             static const std::unordered_set<std::string> formats = {"mp4_h264", "mp4_h265", "webm_vp9", "gif"};
+            static const std::unordered_set<std::string> encoderModes = {"auto", "hardware", "software"};
             static const std::unordered_set<int> countdowns = {0, 3, 5, 10};
             if (!params.is_object() || params.empty()) return {{"success", false}, {"error", "no settings supplied"}};
             auto curStudioWm = tools3000::capture::WatermarkRenderer::loadStudioWatermarkConfig();
@@ -2372,6 +2395,8 @@ public:
             for (const auto& [key, value] : params.items()) {
                 if (key == "format" && (!value.is_string() || !formats.contains(value.get<std::string>())))
                     return {{"success", false}, {"error", "invalid recording format"}};
+                if (key == "encoderMode" && (!value.is_string() || !encoderModes.contains(value.get<std::string>())))
+                    return {{"success", false}, {"error", "invalid encoderMode"}};
                 if (key == "fps" && (!value.is_number_integer() || value.get<int>() < 1 || value.get<int>() > 120))
                     return {{"success", false}, {"error", "fps must be between 1 and 120"}};
                 if (key == "bitrate" && (!value.is_number_integer() || value.get<int>() < 1 || value.get<int>() > 100))
@@ -2504,7 +2529,7 @@ public:
                      key == "studioCursorHalo" || key == "gifShowProgressBar") &&
                     !value.is_boolean())
                     return {{"success", false}, {"error", key + " must be boolean"}};
-                if (key != "format" && key != "fps" && key != "bitrate" && key != "saveDirectory" &&
+                if (key != "format" && key != "encoderMode" && key != "fps" && key != "bitrate" && key != "saveDirectory" &&
                     key != "countdownSeconds" && key != "gifShowProgressBar" && key != "gifLoopCount" &&
                     key != "includeCursor" && key != "showClickEffects" &&
                     key != "showClickZoom" && key != "includeKeycast" &&
@@ -2574,6 +2599,11 @@ public:
                 });
             }
             return {{"success", saved}, {"error", saved ? "" : "failed to persist settings"}};
+        });
+
+        mb.registerHandler("recording.resetEncoderCache", [](const nlohmann::json&) -> nlohmann::json {
+            tools3000::capture::RecordEncoderProbeCache::instance().clearAll();
+            return {{"success", true}};
         });
 
         mb.registerHandler("ocr.getSettings", [](const nlohmann::json&) -> nlohmann::json {
@@ -2753,237 +2783,28 @@ public:
             return {{"success", saved}, {"error", saved ? "" : "failed to persist settings"}};
         });
 
-        auto providerToUi = [](const std::string& p) -> std::string {
-            using namespace tools3000::core::translate;
-            if (p == TranslationConstants::kProviderOpenAiCompatible) return "openai";
-            if (p == TranslationConstants::kProviderDeepL) return "deepl";
-            if (p == TranslationConstants::kProviderClaude) return "claude";
-            return "free_auto";
-        };
-        auto langToUi = [](const std::string& rawLang, const std::string& fallbackUiLang) -> std::string {
-            std::string canonical = tools3000::core::translate::TranslationService::canonicalizeLanguageCode(rawLang);
-            if (canonical.empty() || canonical == "auto") {
-                canonical = tools3000::core::translate::TranslationService::canonicalizeLanguageCode(fallbackUiLang);
-            }
-            if (canonical == "zh-CN" || canonical == "auto" || canonical.empty()) return "zh-Hans";
-            if (canonical == "zh-TW") return "zh-Hant";
-            if (canonical == "pt-BR") return "pt";
-            return canonical;
-        };
-
-        auto serializeTranslateSettings = [providerToUi, langToUi](const tools3000::core::translate::TranslationSettings& s) -> nlohmann::json {
-            using namespace tools3000::core::translate;
-            const std::string uiLang = tools3000::core::UiI18n::getEffectiveLanguageTag();
-            const std::string targetUi = langToUi(s.targetLang, uiLang);
-            const std::string secondaryUi = langToUi(s.secondaryTargetLang, targetUi == "en" ? "zh-CN" : "en");
-            const int timeoutSec = std::clamp(
-                (s.timeoutMs + 500) / 1000,
-                TranslationConstants::kMinTimeoutMs / 1000,
-                TranslationConstants::kMaxTimeoutMs / 1000);
-            return {
-                {"provider", providerToUi(s.provider)},
-                {"targetLang", targetUi},
-                {"secondaryTargetLang", secondaryUi},
-                {"freePrimary", s.freePrimary == TranslationConstants::kFreePrimaryGoogle ? "google" : "edge"},
-                {"openaiBaseUrl", s.openaiBaseUrl},
-                {"openaiModel", s.openaiModel},
-                {"hasOpenaiApiKey", !s.openaiApiKey.empty()},
-                {"openaiApiKeyMasked", TranslationService::maskApiKeyForUi(s.openaiApiKey)},
-                {"deeplEndpoint", s.deeplBaseUrl},
-                {"hasDeeplApiKey", !s.deeplApiKey.empty()},
-                {"deeplApiKeyMasked", TranslationService::maskApiKeyForUi(s.deeplApiKey)},
-                {"claudeBaseUrl", s.claudeBaseUrl},
-                {"claudeModel", s.claudeModel},
-                {"hasClaudeKey", !s.claudeApiKey.empty()},
-                {"hasClaudeApiKey", !s.claudeApiKey.empty()},
-                {"claudeApiKeyMasked", TranslationService::maskApiKeyForUi(s.claudeApiKey)},
-                {"promptPreset", s.promptPreset},
-                {"customSystemPrompt", s.customSystemPrompt},
-                {"glossaryText", s.glossaryText},
-                {"compareEngines", s.compareEngines},
-                {"selectionIconEnabled", s.selectionIconEnabled},
-                {"selectionIconBlacklist", s.selectionIconBlacklist},
-                {"tripleSpaceTranslateEnabled", s.tripleSpaceTranslateEnabled},
-                {"vlmOcrEnabled", s.vlmOcrEnabled},
-                {"vlmOcrModel", s.vlmOcrModel},
-                {"timeoutSec", timeoutSec},
-                {"capturePresentation", translateCapturePresentationToString(
-                    loadTranslateCapturePresentation(tools3000::core::ConfigManager::instance()))}
-            };
-        };
-
-        auto applyTranslateParams = [](tools3000::core::translate::TranslationSettings& dst,
-                                       const nlohmann::json& params,
-                                       std::string& outError) -> bool {
-            using namespace tools3000::core::translate;
-            if (!params.is_object()) {
-                outError = "invalid translate settings payload";
-                return false;
-            }
-            for (const auto& [key, value] : params.items()) {
-                if (key == "provider") {
-                    if (!value.is_string()) { outError = "invalid provider"; return false; }
-                    const std::string v = value.get<std::string>();
-                    if (v == "free_auto" || v == TranslationConstants::kProviderAutoFree) {
-                        dst.provider = TranslationConstants::kProviderAutoFree;
-                    } else if (v == "openai" || v == TranslationConstants::kProviderOpenAiCompatible) {
-                        dst.provider = TranslationConstants::kProviderOpenAiCompatible;
-                    } else if (v == "deepl") {
-                        dst.provider = TranslationConstants::kProviderDeepL;
-                    } else if (v == TranslationConstants::kProviderClaude) {
-                        dst.provider = TranslationConstants::kProviderClaude;
-                    } else {
-                        outError = "unsupported translation provider: " + v;
-                        return false;
-                    }
-                } else if (key == "targetLang") {
-                    if (!value.is_string() || value.get<std::string>().empty()) {
-                        outError = "invalid targetLang";
-                        return false;
-                    }
-                    dst.targetLang = TranslationService::canonicalizeLanguageCode(value.get<std::string>());
-                } else if (key == "secondaryTargetLang") {
-                    if (!value.is_string() || value.get<std::string>().empty()) {
-                        outError = "invalid secondaryTargetLang";
-                        return false;
-                    }
-                    dst.secondaryTargetLang = TranslationService::canonicalizeLanguageCode(value.get<std::string>());
-                } else if (key == "freePrimary") {
-                    if (!value.is_string()) { outError = "invalid freePrimary"; return false; }
-                    const std::string v = value.get<std::string>();
-                    if (v != TranslationConstants::kFreePrimaryEdge && v != TranslationConstants::kFreePrimaryGoogle) {
-                        outError = "unsupported freePrimary channel: " + v;
-                        return false;
-                    }
-                    dst.freePrimary = v;
-                } else if (key == "openaiBaseUrl") {
-                    if (!value.is_string()) { outError = "invalid openaiBaseUrl"; return false; }
-                    dst.openaiBaseUrl = value.get<std::string>();
-                } else if (key == "openaiModel") {
-                    if (!value.is_string()) { outError = "invalid openaiModel"; return false; }
-                    dst.openaiModel = value.get<std::string>();
-                } else if (key == "openaiApiKey") {
-                    if (!value.is_string()) { outError = "invalid openaiApiKey"; return false; }
-                    const std::string k = value.get<std::string>();
-                    if (!k.empty()) dst.openaiApiKey = k;
-                } else if (key == "clearOpenaiApiKey") {
-                    if (!value.is_boolean()) { outError = "invalid clearOpenaiApiKey"; return false; }
-                    if (value.get<bool>()) dst.openaiApiKey.clear();
-                } else if (key == "deeplEndpoint") {
-                    if (!value.is_string()) { outError = "invalid deeplEndpoint"; return false; }
-                    dst.deeplBaseUrl = value.get<std::string>();
-                } else if (key == "deeplApiKey") {
-                    if (!value.is_string()) { outError = "invalid deeplApiKey"; return false; }
-                    const std::string k = value.get<std::string>();
-                    if (!k.empty()) dst.deeplApiKey = k;
-                } else if (key == "clearDeeplApiKey") {
-                    if (!value.is_boolean()) { outError = "invalid clearDeeplApiKey"; return false; }
-                    if (value.get<bool>()) dst.deeplApiKey.clear();
-                } else if (key == "claudeBaseUrl") {
-                    if (!value.is_string()) { outError = "invalid claudeBaseUrl"; return false; }
-                    dst.claudeBaseUrl = value.get<std::string>();
-                } else if (key == "claudeModel") {
-                    if (!value.is_string()) { outError = "invalid claudeModel"; return false; }
-                    dst.claudeModel = value.get<std::string>();
-                } else if (key == "claudeApiKey") {
-                    if (!value.is_string()) { outError = "invalid claudeApiKey"; return false; }
-                    const std::string k = value.get<std::string>();
-                    if (!k.empty()) dst.claudeApiKey = k;
-                } else if (key == "clearClaudeApiKey") {
-                    if (!value.is_boolean()) { outError = "invalid clearClaudeApiKey"; return false; }
-                    if (value.get<bool>()) dst.claudeApiKey.clear();
-                } else if (key == "promptPreset") {
-                    if (!value.is_string()) { outError = "invalid promptPreset"; return false; }
-                    const std::string p = value.get<std::string>();
-                    if (p != "accurate" && p != "academic" && p != "natural" &&
-                        p != "code" && p != "polish" && p != "custom") {
-                        outError = "unsupported promptPreset: " + p;
-                        return false;
-                    }
-                    dst.promptPreset = p;
-                } else if (key == "customSystemPrompt") {
-                    if (!value.is_string() || value.get_ref<const std::string&>().size() > 8192) {
-                        outError = "invalid customSystemPrompt";
-                        return false;
-                    }
-                    dst.customSystemPrompt = value.get<std::string>();
-                } else if (key == "glossaryText") {
-                    if (!value.is_string() || value.get_ref<const std::string&>().size() > 32768) {
-                        outError = "invalid glossaryText";
-                        return false;
-                    }
-                    dst.glossaryText = value.get<std::string>();
-                } else if (key == "compareEngines") {
-                    if (!value.is_array()) { outError = "compareEngines must be an array"; return false; }
-                    std::vector<std::string> nextEngines;
-                    for (const auto& item : value) {
-                        if (!item.is_string()) continue;
-                        const std::string eid = item.get<std::string>();
-                        if (eid == "index_translate" || eid == "edge_free" || eid == "google_free" ||
-                            eid == "deepl" || eid == "openai_compatible" || eid == "claude") {
-                            if (std::find(nextEngines.begin(), nextEngines.end(), eid) == nextEngines.end() &&
-                                nextEngines.size() < TranslationConstants::kMaxCompareEngines) {
-                                nextEngines.push_back(eid);
-                            }
-                        }
-                    }
-                    if (!nextEngines.empty()) {
-                        dst.compareEngines = std::move(nextEngines);
-                    }
-                } else if (key == "selectionIconEnabled") {
-                    if (!value.is_boolean()) { outError = "invalid selectionIconEnabled"; return false; }
-                    dst.selectionIconEnabled = value.get<bool>();
-                } else if (key == "selectionIconBlacklist") {
-                    if (!value.is_string() || value.get_ref<const std::string&>().size() > 4096) {
-                        outError = "invalid selectionIconBlacklist";
-                        return false;
-                    }
-                    dst.selectionIconBlacklist = value.get<std::string>();
-                } else if (key == "tripleSpaceTranslateEnabled") {
-                    if (!value.is_boolean()) { outError = "invalid tripleSpaceTranslateEnabled"; return false; }
-                    dst.tripleSpaceTranslateEnabled = value.get<bool>();
-                } else if (key == "vlmOcrEnabled") {
-                    if (!value.is_boolean()) { outError = "invalid vlmOcrEnabled"; return false; }
-                    dst.vlmOcrEnabled = value.get<bool>();
-                } else if (key == "vlmOcrModel") {
-                    if (!value.is_string() || value.get_ref<const std::string&>().size() > 256) {
-                        outError = "invalid vlmOcrModel";
-                        return false;
-                    }
-                    dst.vlmOcrModel = value.get<std::string>();
-                } else if (key == "timeoutSec") {
-                    if (!value.is_number_integer()) { outError = "invalid timeoutSec"; return false; }
-                    dst.timeoutMs = std::clamp(value.get<int>(), 3, 60) * 1000;
-                } else if (key == "capturePresentation") {
-                    if (!value.is_string() || !isValidTranslatePresentationString(value.get<std::string>())) {
-                        outError = "invalid translate capturePresentation";
-                        return false;
-                    }
-                } else {
-                    outError = "unsupported translate setting: " + key;
-                    return false;
-                }
-            }
-            return true;
-        };
-
-        mb.registerHandler("translate.getSettings", [serializeTranslateSettings](const nlohmann::json&) -> nlohmann::json {
-            return serializeTranslateSettings(tools3000::core::translate::TranslationService::instance().loadSettings());
+        mb.registerHandler("translate.getSettings", [](const nlohmann::json&) -> nlohmann::json {
+            return translate_bridge::serializeTranslateSettings(
+                tools3000::core::translate::TranslationService::instance().loadSettings());
         });
 
-        mb.registerHandler("translate.updateSettings", [serializeTranslateSettings, applyTranslateParams](const nlohmann::json& params) -> nlohmann::json {
+        mb.registerHandler("translate.updateSettings", [](const nlohmann::json& params) -> nlohmann::json {
             if (!params.is_object() || params.empty()) {
                 return {{"success", false}, {"error", "no settings supplied"}};
             }
             auto next = tools3000::core::translate::TranslationService::instance().loadSettings();
             std::string err;
-            if (!applyTranslateParams(next, params, err)) {
+            if (!translate_bridge::applyTranslateParams(next, params, err)) {
                 return {{"success", false}, {"error", err}};
             }
             bool saved = tools3000::core::translate::TranslationService::instance().saveSettings(next);
             if (saved && params.contains("capturePresentation") && params["capturePresentation"].is_string()) {
                 saved = tools3000::core::ConfigManager::instance().set(
                     kTranslatePresentationConfigKey, params["capturePresentation"].get<std::string>());
+            }
+            if (saved && params.contains("zhConvertProfile") && params["zhConvertProfile"].is_string()) {
+                saved = tools3000::core::ConfigManager::instance().set(
+                    "/translate/zhConvertProfile", params["zhConvertProfile"].get<std::string>());
             }
             if (saved) {
                 const auto reloaded = tools3000::core::translate::TranslationService::instance().loadSettings();
@@ -2996,7 +2817,8 @@ public:
             return {
                 {"success", saved},
                 {"error", saved ? "" : "failed to persist translation settings"},
-                {"settings", serializeTranslateSettings(tools3000::core::translate::TranslationService::instance().loadSettings())}
+                {"settings", translate_bridge::serializeTranslateSettings(
+                    tools3000::core::translate::TranslationService::instance().loadSettings())}
             };
         });
 
@@ -3249,30 +3071,8 @@ public:
             };
         });
 
-        mb.registerHandler("translate.testConnection", [applyTranslateParams](const nlohmann::json& params) -> nlohmann::json {
-            using namespace tools3000::core::translate;
-            auto candidate = TranslationService::instance().loadSettings();
-            if (params.is_object() && !params.empty()) {
-                std::string err;
-                if (!applyTranslateParams(candidate, params, err)) {
-                    return {{"success", false}, {"errorCode", "invalid_params"}, {"errorMessage", err}};
-                }
-            }
-            TranslationBatchRequest req;
-            req.texts = {"Hello, Tools3000!"};
-            req.uiLanguageCode = tools3000::core::UiI18n::getEffectiveLanguageTag();
-            req.bypassCache = true;
-            const auto res = TranslationService::instance().translateBatchWithSettings(req, candidate);
-            const std::string sampleOutput = res.translations.empty() ? "" : res.translations[0];
-            return {
-                {"success", res.success},
-                {"providerUsed", res.providerUsed},
-                {"resolvedTargetLang", res.effectiveTargetLang},
-                {"elapsedMs", res.elapsedMs},
-                {"sampleOutput", sampleOutput},
-                {"errorCode", res.errorCode},
-                {"errorMessage", res.errorDetail}
-            };
+        mb.registerHandler("translate.testConnection", [](const nlohmann::json& params) -> nlohmann::json {
+            return translate_bridge::handleTestConnection(params);
         });
 
         auto serializeModelStatus = []() -> nlohmann::json {
@@ -3770,7 +3570,8 @@ public:
                 ? tools3000::ocr::OcrEngine::normalizeLineBreakMode(params["lineBreakMode"].get<std::string>())
                 : loadOcrLineBreakMode(ocrCfg);
             const std::string formattedText =
-                tools3000::ocr::OcrEngine::formatTextForLineBreakModeUtf8(text, lineBreakMode);
+                tools3000::ocr::formatOcrTextForClipboardWithSource(
+                    text, tools3000::ocr::OcrTextSource::Body, lineBreakMode, &page.lines);
             if (copy && !formattedText.empty()) tools3000::core::WinUtils::copyToClipboard(formattedText);
             return {
                 {"success", true},
@@ -3974,22 +3775,11 @@ public:
                                             : L"Custom VLM OCR failed; please check endpoint URL and API key")
                                 });
                             }
-                            std::string fullText;
-                            for (const auto& l : page.lines) {
-                                if (!fullText.empty()) fullText += "\r\n";
-                                fullText += l.text;
-                            }
-                            if (fullText.empty() && !page.qrCodes.empty()) {
-                                for (const auto& q : page.qrCodes) {
-                                    if (!fullText.empty()) fullText += "\r\n";
-                                    fullText += q.text;
-                                }
-                            }
+                            auto fullText = tools3000::ocr::collectOcrPageText(page.lines, page.qrCodes);
                             const auto& ocrCfg = tools3000::core::ConfigManager::instance();
                             const bool copy = ocrCfg.get<bool>("/ocr/copyResult", true);
-                            if (!fullText.empty() && copy) {
-                                tools3000::core::WinUtils::copyToClipboard(
-                                    formatOcrTextForClipboard(fullText, ocrCfg));
+                            if (copy) {
+                                tools3000::ocr::copyOcrTextToClipboard(fullText.text, fullText.source, &page.lines);
                             }
                             const bool zhNow = isEffectiveUiChinese();
                             std::wstring badge;
@@ -4738,11 +4528,13 @@ public:
             mb.markMethodAsync(asyncMethod);
         }
 
+        PinWindow::initializeSessionPersistence();
         return true;
     }
 
     void shutdown() override {
         LOG_INFO("CapturePlugin: 卸载截图/录屏引擎");
+        PinWindow::shutdownSessionPersistence();
         // 先关闭所有外部入口并等待在途回调归零，再停止内部线程和窗口。
         PinWindow::beginModuleShutdown();
         auto& bridge = tools3000::core::MessageBridge::instance();

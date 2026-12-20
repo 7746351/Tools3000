@@ -7,6 +7,7 @@
 #endif
 
 #include "capture/MarkupEngineInternal.h"
+#include "capture/NumberBadgeMetrics.h"
 #include "capture/MarkupTransform2D.h"
 #include "core/i18n/UiI18n.h"
 #include "capture/TextAnnotationHelper.h"
@@ -973,36 +974,41 @@ namespace {
                                         bool fill = true,
                                         float dpiScale = 1.0f,
                                         tools3000::capture::NumberBadgeShape shape = tools3000::capture::NumberBadgeShape::Circle,
-                                        tools3000::capture::NumberFormat format = tools3000::capture::NumberFormat::Arabic) {
+                                        tools3000::capture::NumberFormat format = tools3000::capture::NumberFormat::Arabic,
+                                        bool hideLabel = false) {
         ensureGdiplusStartup();
         const float scale = dpiScale > 0.0f ? dpiScale : 1.0f;
         const int radius = static_cast<int>(std::round(15.0f * scale));
-        const std::wstring numWStr = tools3000::capture::formatNumberBadgeLabel(number, format);
-
-        const bool preferCjkFont = (format == tools3000::capture::NumberFormat::Chinese);
-        Gdiplus::FontFamily primaryFamily(tools3000::capture::CaptureTextEditor::resolveMarkupFontFamilyName(!preferCjkFont));
-        Gdiplus::FontFamily fallbackFamily(preferCjkFont ? L"Segoe UI" : L"Microsoft YaHei UI");
-        const Gdiplus::FontFamily* activeFamily = primaryFamily.IsAvailable() ? &primaryFamily : &fallbackFamily;
-
-        const std::size_t charLen = numWStr.size();
-        float emSize = 16.0f * scale;
-        if (preferCjkFont) {
-            emSize = ((charLen >= 3) ? 12.0f : (charLen == 2 ? 13.2f : 15.0f)) * scale;
-        } else {
-            emSize = ((charLen >= 4) ? 12.0f : (charLen == 3 ? 12.5f : (charLen == 2 ? 13.8f : 16.0f))) * scale;
-        }
+        const std::wstring numWStr = hideLabel
+            ? std::wstring()
+            : tools3000::capture::formatNumberBadgeLabel(number, format);
 
         Gdiplus::GraphicsPath textPath(Gdiplus::FillModeWinding);
-        Gdiplus::StringFormat genericFormat(Gdiplus::StringFormat::GenericTypographic());
-        textPath.AddString(numWStr.c_str(), -1, activeFamily, Gdiplus::FontStyleBold,
-                           emSize, Gdiplus::PointF(0.0f, 0.0f), &genericFormat);
-        textPath.Flatten(nullptr, 0.05f);
-        Gdiplus::RectF pathBounds;
-        textPath.GetBounds(&pathBounds);
+        Gdiplus::RectF pathBounds(0.0f, 0.0f, 0.0f, 0.0f);
+        const std::size_t charLen = numWStr.size();
+        if (!hideLabel && charLen > 0) {
+            const bool preferCjkFont = (format == tools3000::capture::NumberFormat::Chinese);
+            Gdiplus::FontFamily primaryFamily(tools3000::capture::CaptureTextEditor::resolveMarkupFontFamilyName(!preferCjkFont));
+            Gdiplus::FontFamily fallbackFamily(preferCjkFont ? L"Segoe UI" : L"Microsoft YaHei UI");
+            const Gdiplus::FontFamily* activeFamily = primaryFamily.IsAvailable() ? &primaryFamily : &fallbackFamily;
+
+            float emSize = 16.0f * scale;
+            if (preferCjkFont) {
+                emSize = ((charLen >= 3) ? 12.0f : (charLen == 2 ? 13.2f : 15.0f)) * scale;
+            } else {
+                emSize = ((charLen >= 4) ? 12.0f : (charLen == 3 ? 12.5f : (charLen == 2 ? 13.8f : 16.0f))) * scale;
+            }
+
+            Gdiplus::StringFormat genericFormat(Gdiplus::StringFormat::GenericTypographic());
+            textPath.AddString(numWStr.c_str(), -1, activeFamily, Gdiplus::FontStyleBold,
+                               emSize, Gdiplus::PointF(0.0f, 0.0f), &genericFormat);
+            textPath.Flatten(nullptr, 0.05f);
+            textPath.GetBounds(&pathBounds);
+        }
 
         float boxH = radius * 2.0f;
         float boxW = boxH;
-        if (pathBounds.Width > 0.0f) {
+        if (!hideLabel && pathBounds.Width > 0.0f) {
             if (shape == tools3000::capture::NumberBadgeShape::RoundedSquare) {
                 // 圆角矩形模式下，多字符（如 VIII、十一、二十五）自动横向延展为精致微晶胶囊，绝不挤字
                 boxW = (std::max)(boxH, std::ceil(pathBounds.Width + 14.0f * scale));
@@ -1035,6 +1041,9 @@ namespace {
             const float luminance = (0.299f * rVal + 0.587f * gVal + 0.114f * bVal) / 255.0f;
             const bool isBrightColor = luminance > 0.72f;
 
+            const bool drawChrome = tools3000::capture::shouldDrawNumberBadgeChrome(hideLabel);
+            const float hollowStrokeW = tools3000::capture::resolveNumberHollowStrokeWidth(scale, hideLabel);
+
             if (shape == tools3000::capture::NumberBadgeShape::RoundedSquare) {
                 const float r = (std::min)(6.5f * scale, boxH * 0.45f);
                 const float bx = cx - boxW * 0.5f;
@@ -1048,39 +1057,53 @@ namespace {
                 squarePath.CloseFigure();
 
                 if (fill) {
-                    Gdiplus::SolidBrush shadowBrush(Gdiplus::Color(95, 0, 0, 0));
-                    g.TranslateTransform(1.5f * scale, 2.5f * scale);
-                    g.FillPath(&shadowBrush, &squarePath);
-                    g.ResetTransform();
+                    if (drawChrome) {
+                        Gdiplus::SolidBrush shadowBrush(Gdiplus::Color(95, 0, 0, 0));
+                        g.TranslateTransform(1.5f * scale, 2.5f * scale);
+                        g.FillPath(&shadowBrush, &squarePath);
+                        g.ResetTransform();
+                    }
 
                     Gdiplus::SolidBrush fillBrush(Gdiplus::Color(255, rVal, gVal, bVal));
                     g.FillPath(&fillBrush, &squarePath);
 
-                    Gdiplus::Pen ringPen(isBrightColor ? Gdiplus::Color(75, 15, 23, 42) : Gdiplus::Color(220, 255, 255, 255), 1.2f * scale);
-                    g.DrawPath(&ringPen, &squarePath);
+                    if (drawChrome) {
+                        Gdiplus::Pen ringPen(isBrightColor ? Gdiplus::Color(75, 15, 23, 42) : Gdiplus::Color(220, 255, 255, 255), 1.2f * scale);
+                        g.DrawPath(&ringPen, &squarePath);
+                    }
                 } else {
-                    Gdiplus::SolidBrush bgBrush(isBrightColor ? Gdiplus::Color(220, 15, 23, 42) : Gdiplus::Color(235, 255, 255, 255));
-                    g.FillPath(&bgBrush, &squarePath);
+                    if (drawChrome) {
+                        Gdiplus::SolidBrush bgBrush(isBrightColor ? Gdiplus::Color(220, 15, 23, 42) : Gdiplus::Color(235, 255, 255, 255));
+                        g.FillPath(&bgBrush, &squarePath);
+                    }
 
-                    Gdiplus::Pen outlinePen(Gdiplus::Color(255, rVal, gVal, bVal), 2.2f * scale);
+                    Gdiplus::Pen outlinePen(Gdiplus::Color(255, rVal, gVal, bVal), hollowStrokeW);
                     g.DrawPath(&outlinePen, &squarePath);
                 }
             } else {
                 if (fill) {
-                    Gdiplus::SolidBrush shadowBrush(Gdiplus::Color(95, 0, 0, 0));
-                    g.FillEllipse(&shadowBrush, cx - radius + 1.5f * scale, cy - radius + 2.5f * scale, radius * 2.0f, radius * 2.0f);
+                    if (drawChrome) {
+                        Gdiplus::SolidBrush shadowBrush(Gdiplus::Color(95, 0, 0, 0));
+                        g.FillEllipse(&shadowBrush, cx - radius + 1.5f * scale, cy - radius + 2.5f * scale, radius * 2.0f, radius * 2.0f);
+                    }
 
                     Gdiplus::SolidBrush circleBrush(Gdiplus::Color(255, rVal, gVal, bVal));
                     g.FillEllipse(&circleBrush, cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
 
-                    Gdiplus::Pen ringPen(isBrightColor ? Gdiplus::Color(75, 15, 23, 42) : Gdiplus::Color(220, 255, 255, 255), 1.5f * scale);
-                    g.DrawEllipse(&ringPen, cx - radius + 1.0f * scale, cy - radius + 1.0f * scale, (radius - 1.0f * scale) * 2.0f, (radius - 1.0f * scale) * 2.0f);
+                    if (drawChrome) {
+                        Gdiplus::Pen ringPen(isBrightColor ? Gdiplus::Color(75, 15, 23, 42) : Gdiplus::Color(220, 255, 255, 255), 1.5f * scale);
+                        g.DrawEllipse(&ringPen, cx - radius + 1.0f * scale, cy - radius + 1.0f * scale, (radius - 1.0f * scale) * 2.0f, (radius - 1.0f * scale) * 2.0f);
+                    }
                 } else {
-                    Gdiplus::SolidBrush bgBrush(isBrightColor ? Gdiplus::Color(220, 15, 23, 42) : Gdiplus::Color(235, 255, 255, 255));
-                    g.FillEllipse(&bgBrush, cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
+                    if (drawChrome) {
+                        Gdiplus::SolidBrush bgBrush(isBrightColor ? Gdiplus::Color(220, 15, 23, 42) : Gdiplus::Color(235, 255, 255, 255));
+                        g.FillEllipse(&bgBrush, cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
+                    }
 
-                    Gdiplus::Pen outlinePen(Gdiplus::Color(255, rVal, gVal, bVal), 2.2f * scale);
-                    g.DrawEllipse(&outlinePen, cx - radius + 1.0f * scale, cy - radius + 1.0f * scale, (radius - 1.0f * scale) * 2.0f, (radius - 1.0f * scale) * 2.0f);
+                    Gdiplus::Pen outlinePen(Gdiplus::Color(255, rVal, gVal, bVal), hollowStrokeW);
+                    const float inset = drawChrome ? 1.0f * scale : hollowStrokeW * 0.5f;
+                    const float drawD = (std::max)(1.0f, (radius - inset) * 2.0f);
+                    g.DrawEllipse(&outlinePen, cx - radius + inset, cy - radius + inset, drawD, drawD);
                 }
             }
 
@@ -1089,7 +1112,7 @@ namespace {
                 : Gdiplus::Color(255, rVal, gVal, bVal);
             Gdiplus::SolidBrush numBrush(digitColor);
 
-            if (pathBounds.Width > 0.0f && pathBounds.Height > 0.0f) {
+            if (!hideLabel && pathBounds.Width > 0.0f && pathBounds.Height > 0.0f) {
                 float fitScale = 1.0f;
                 if (shape == tools3000::capture::NumberBadgeShape::Circle) {
                     const float safeInnerR = (std::max)(4.0f, radius - (fill ? 3.2f : 4.3f) * scale);
@@ -2007,8 +2030,7 @@ class NumberHandler : public DefaultBoxHandler {
 public:
     static float computeEffectiveScale(const MarkupElement& element) {
         const float baseDpi = element.dpiScale > 0.0f ? element.dpiScale : 1.0f;
-        const float thick = element.thickness > 0.0f ? element.thickness : 2.0f;
-        const float sizeFactor = std::clamp(0.76f + thick * 0.08f, 0.80f, 3.00f);
+        const float sizeFactor = resolveNumberSizeScale(element.thickness, element.numberSizeScale);
         return baseDpi * sizeFactor;
     }
 
@@ -2016,7 +2038,7 @@ public:
         const float effScale = computeEffectiveScale(element);
         const int halfH = static_cast<int>(std::round(16.0f * effScale));
         int halfW = halfH;
-        if (element.numberShape == NumberBadgeShape::RoundedSquare) {
+        if (!element.hideNumberLabel && element.numberShape == NumberBadgeShape::RoundedSquare) {
             const std::wstring label = formatNumberBadgeLabel(element.numberValue, element.numberFormat);
             if (label.size() >= 2) {
                 const float perChar = (element.numberFormat == NumberFormat::Chinese) ? 12.2f : 8.2f;
@@ -2139,8 +2161,9 @@ public:
                     const double targetHalfH = (std::max)(1.0, projDist - static_cast<double>(pad - 1));
                     targetSizeFactor = (targetHalfH / 16.0) / static_cast<double>(baseDpi);
                 }
-                const double targetThick = (targetSizeFactor - 0.76) / 0.08;
-                element.thickness = std::clamp(static_cast<float>(targetThick), 1.0f, 28.0f);
+                const float clampedScale = std::clamp(static_cast<float>(targetSizeFactor), kNumberBadgeMinScale, kNumberBadgeMaxScale);
+                element.numberSizeScale = clampedScale;
+                element.thickness = std::clamp((clampedScale - 0.76f) / 0.08f, 1.0f, 28.0f);
             }
         } else {
             element.moveBy(dx, dy);
@@ -2231,7 +2254,8 @@ public:
         }
 
         renderSnipasteStyleNumberBadge(canvas, element.numberValue, element.startPt, color,
-                                       element.fill, effScale, element.numberShape, element.numberFormat);
+                                       element.fill, effScale, element.numberShape, element.numberFormat,
+                                       element.hideNumberLabel);
     }
 };
 

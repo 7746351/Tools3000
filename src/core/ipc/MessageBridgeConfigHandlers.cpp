@@ -5,6 +5,7 @@
 #include "core/ipc/MessageBridgeInternal.h"
 #include "core/ipc/WindowKitController.h"
 #include "core/i18n/UiI18n.h"
+#include "core/i18n/RegionPreferences.h"
 #include "core/logger/Logger.h"
 #include "core/config/ConfigManager.h"
 #include "core/config/TrayClickPolicy.h"
@@ -175,6 +176,31 @@ std::string canonicalHotkeyName(std::string name) {
     return name;
 }
 
+std::unordered_set<std::string> readFullscreenExemptHotkeysFromConfig() {
+    std::unordered_set<std::string> result;
+    const auto raw = tools3000::core::ConfigManager::instance().get<json>(
+        "/hotkeys/fullscreenExempt", json::array());
+    if (!raw.is_array()) {
+        return result;
+    }
+    for (const auto& item : raw) {
+        if (!item.is_string()) {
+            continue;
+        }
+        std::string name = canonicalHotkeyName(item.get<std::string>());
+        if (!name.empty()) {
+            result.insert(std::move(name));
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> sortedStringList(const std::unordered_set<std::string>& items) {
+    std::vector<std::string> sorted(items.begin(), items.end());
+    std::sort(sorted.begin(), sorted.end());
+    return sorted;
+}
+
 }  // namespace
 
 void syncRuntimeSettingsFromConfig(const char* source) {
@@ -196,6 +222,7 @@ void syncRuntimeSettingsFromConfig(const char* source) {
     tools3000::core::KeyboardHook::instance().syncConfigCache();
 
     auto& hotkeyMgr = tools3000::core::HotkeyManager::instance();
+    hotkeyMgr.setUserFullscreenExemptHotkeys(readFullscreenExemptHotkeysFromConfig());
     for (const auto& entry : hotkeyMgr.getAllHotkeys()) {
         const std::string cfgKey = "/hotkeys/" + entry.name;
         if (!config.has(cfgKey)) {
@@ -571,6 +598,8 @@ void registerConfigHandlers(MessageBridge& bridge) {
                 {"scope", entry.scope},
                 {"suspendedByApp", entry.suspendedByApp},
                 {"excludedApps", entry.excludedApps},
+                {"fullscreenExempt", entry.fullscreenExempt},
+                {"userFullscreenExempt", entry.userFullscreenExempt},
                 {"conflict", entry.conflict},
                 {"conflictType", entry.conflictType},
                 {"conflictWith", entry.conflictWith}
@@ -817,7 +846,55 @@ void registerConfigHandlers(MessageBridge& bridge) {
         }
         return {
             {"global", manager.getGlobalExcludedApps()},
-            {"perHotkey", perHotkey}
+            {"perHotkey", perHotkey},
+            {"fullscreenExempt", sortedStringList(manager.getUserFullscreenExemptHotkeys())}
+        };
+    });
+    bridge.registerHandler("hotkey.getFullscreenPolicy", [](const json&) -> json {
+        auto& config = ConfigManager::instance();
+        auto& manager = HotkeyManager::instance();
+        const auto mode = WinUtils::parseFullscreenPolicyMode(
+            config.get<std::string>("/general/fullscreenMode", "smart"));
+        WinUtils::setFullscreenPolicyMode(mode);
+        return {
+            {"fullscreenMode", WinUtils::fullscreenPolicyModeToString(mode)},
+            {"suspendScope", static_cast<int>(manager.fullscreenSuspendScope())},
+            {"fullscreenSuspended", manager.isFullscreenSuspended()},
+            {"captureAutoBypassFullscreen", config.get<bool>("/capture/autoBypassFullscreen", true)},
+            {"exemptHotkeys", sortedStringList(manager.getUserFullscreenExemptHotkeys())},
+            {"effectiveExemptHotkeys", sortedStringList(manager.getFullscreenExemptHotkeys())}
+        };
+    });
+    bridge.registerHandler("hotkey.setFullscreenExempt", [](const json& params) -> json {
+        const std::string name = canonicalHotkeyName(params.value("name", ""));
+        if (name.empty()) {
+            return {{"success", false}, {"error", "invalid hotkey"}};
+        }
+        if (!params.contains("exempt") || !params["exempt"].is_boolean()) {
+            return {{"success", false}, {"error", "exempt must be boolean"}};
+        }
+        const bool exempt = params["exempt"].get<bool>();
+        auto& manager = HotkeyManager::instance();
+        const bool previousUserExempt = manager.isHotkeyUserFullscreenExempt(name);
+        manager.setHotkeyUserFullscreenExempt(name, exempt);
+        const auto savedList = sortedStringList(manager.getUserFullscreenExemptHotkeys());
+        if (!ConfigManager::instance().set("/hotkeys/fullscreenExempt", savedList)) {
+            manager.setHotkeyUserFullscreenExempt(name, previousUserExempt);
+            return {{"success", false}, {"error", "failed to persist fullscreen exempt"}};
+        }
+        const bool effectiveExempt = manager.isHotkeyFullscreenExempt(name);
+        MessageBridge::instance().pushEvent("hotkeys:changed", {
+            {"name", name},
+            {"fullscreenExempt", effectiveExempt},
+            {"userFullscreenExempt", exempt},
+            {"exemptHotkeys", savedList}
+        });
+        return {
+            {"success", true},
+            {"name", name},
+            {"fullscreenExempt", effectiveExempt},
+            {"userFullscreenExempt", exempt},
+            {"exemptHotkeys", savedList}
         };
     });
     bridge.registerHandler("hotkey.setGlobalExclusions", [](const json& params) -> json {
@@ -886,8 +963,13 @@ void registerConfigHandlers(MessageBridge& bridge) {
         const auto parsedFullscreenMode = WinUtils::parseFullscreenPolicyMode(
             config.get<std::string>("/general/fullscreenMode", "smart"));
         WinUtils::setFullscreenPolicyMode(parsedFullscreenMode);
+        const auto region = regions::snapshot(config.get<std::string>("/general/regionPreference", "auto"),
+                                              UiI18n::getEffectiveLanguageTag());
         return {
             {"autoStart", autoStart},
+            {"regionPreference", region.preference},
+            {"automaticRegion", region.automaticRegion},
+            {"resolvedRegion", region.resolved()},
             {"runAsAdmin", config.get<bool>("/general/runAsAdmin", true)},
             {"elevated", WinUtils::isCurrentProcessElevated()},
             {"minimizeToTray", config.get<bool>("/general/minimizeToTray", true)},
@@ -991,7 +1073,7 @@ void registerConfigHandlers(MessageBridge& bridge) {
         };
         static const std::unordered_set<std::string> readOnlyKeys = {
             "elevated", "isPortableMode", "dataDirectory", "activeCustomPackId", "isRtl",
-            "systemLanguage", "rawSystemLanguage", "resolvedLanguage"
+            "systemLanguage", "rawSystemLanguage", "resolvedLanguage", "automaticRegion", "resolvedRegion"
         };
         static const std::unordered_set<std::string> accents = {
             "violet", "cyan", "amber", "blue", "mint", "coral", "emerald", "rose"
@@ -1044,6 +1126,9 @@ void registerConfigHandlers(MessageBridge& bridge) {
             if (key == "logLevel" && (!value.is_string() || !logLevels.contains(value.get<std::string>()))) {
                 return {{"success", false}, {"error", "invalid log level"}};
             }
+            if (key == "regionPreference" && (!value.is_string() || !regions::isPreference(value.get<std::string>()))) {
+                return {{"success", false}, {"error", "invalid region preference"}};
+            }
             if (key == "language" && (!value.is_string() ||
                 value.get<std::string>().empty() ||
                 !UiI18n::isSupportedLanguageSetting(value.get<std::string>()))) {
@@ -1066,7 +1151,7 @@ void registerConfigHandlers(MessageBridge& bridge) {
                     return {{"success", false}, {"error", "invalid log retention days"}};
                 }
             }
-            if (!boolKeys.contains(key) && key != "theme" && key != "accentColor" && key != "surfaceMaterial" && key != "gpuiMemoryPolicy" && key != "logLevel" && key != "language" && key != "fontFamily" && key != "uiScale" && key != "trayIconTheme" && key != "trayLeftClickAction" && key != "trayLeftClickFeature" && key != "logRetentionDays" && key != "fullscreenMode") {
+            if (!boolKeys.contains(key) && key != "theme" && key != "accentColor" && key != "surfaceMaterial" && key != "gpuiMemoryPolicy" && key != "logLevel" && key != "language" && key != "regionPreference" && key != "fontFamily" && key != "uiScale" && key != "trayIconTheme" && key != "trayLeftClickAction" && key != "trayLeftClickFeature" && key != "logRetentionDays" && key != "fullscreenMode") {
                 return {{"success", false}, {"error", "unsupported setting: " + key}};
             }
             if (key == "uiScale" && value.is_string()) {

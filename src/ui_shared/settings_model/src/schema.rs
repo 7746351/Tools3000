@@ -466,10 +466,13 @@ pub fn is_page_visible_in_sidebar(page: &PageDef, active_plugins: &HashSet<Strin
 
 // ── 选项常量表（100% 与 C++ 后端白名单枚举一一对齐） ──────────────────────────
 const FULLSCREEN_CHOICES: &[ChoiceOption] = &[
-    ChoiceOption { value: "smart", label_key: "", fallback_zh: "智能模式", fallback_en: "Smart" },
-    ChoiceOption { value: "strict_all", label_key: "", fallback_zh: "全屏严格静默", fallback_en: "Strict All Fullscreen" },
-    ChoiceOption { value: "gesture_only", label_key: "", fallback_zh: "仅静默鼠标手势", fallback_en: "Gestures Only" },
-    ChoiceOption { value: "off", label_key: "", fallback_zh: "关闭免打扰", fallback_en: "Off" },
+    ChoiceOption { value: "smart", label_key: "", fallback_zh: "智能避让", fallback_en: "Smart" },
+    ChoiceOption { value: "strict_all", label_key: "", fallback_zh: "严格全避让", fallback_en: "Strict All" },
+    ChoiceOption { value: "gesture_only", label_key: "", fallback_zh: "仅避让手势", fallback_en: "Gestures Only" },
+    ChoiceOption { value: "off", label_key: "", fallback_zh: "关闭避让", fallback_en: "Off" },
+];
+const REGION_CHOICES: &[ChoiceOption] = &[ ChoiceOption { value: "auto", label_key: "general.regionAuto", fallback_zh: "跟随系统地区", fallback_en: "System region" }, ChoiceOption { value: "global", label_key: "general.regionGlobal", fallback_zh: "全球通用", fallback_en: "Global" },
+    ChoiceOption { value: "CN", label_key: "general.regionChina", fallback_zh: "中国大陆", fallback_en: "Mainland China" }, ChoiceOption { value: "JP", label_key: "general.regionJapan", fallback_zh: "日本", fallback_en: "Japan" },
 ];
 /// 对齐 UiI18n.h 的 auto + 16 官方语种
 const UI_LANGUAGE_CHOICES: &[ChoiceOption] = &[
@@ -689,10 +692,10 @@ const OCR_WIN_LANG_CHOICES: &[ChoiceOption] = &[
     ChoiceOption { value: "th-TH", label_key: "", fallback_zh: "泰语 (th-TH)", fallback_en: "Thai" },
 ];
 const OCR_PRES_CHOICES: &[ChoiceOption] = &[
-    ChoiceOption { value: "workbench", label_key: "", fallback_zh: "工作台窗口（可编辑对比）", fallback_en: "Workbench" },
+    ChoiceOption { value: "workbench", label_key: "", fallback_zh: "工作台窗口", fallback_en: "Workbench" },
     ChoiceOption { value: "ephemeral", label_key: "", fallback_zh: "轻盈悬浮窗", fallback_en: "Floating Card" },
     ChoiceOption { value: "pin", label_key: "", fallback_zh: "贴图原位选字", fallback_en: "Pin Live Text" },
-    ChoiceOption { value: "silent_copy", label_key: "", fallback_zh: "静默识别直写剪贴板（截图栏 Shift+OCR 可单次触发）", fallback_en: "Silent Copy (Shift+Click OCR for one-shot)" },
+    ChoiceOption { value: "silent_copy", label_key: "", fallback_zh: "静默直写剪贴板", fallback_en: "Silent Copy" },
 ];
 const OCR_INPLACE_STYLE_CHOICES: &[ChoiceOption] = &[
     ChoiceOption { value: "overlay", label_key: "", fallback_zh: "原图叠加层", fallback_en: "Overlay on Original" },
@@ -832,6 +835,7 @@ const SEARCH_CAT_CHOICES: &[ChoiceOption] = &[
     ChoiceOption { value: "app", label_key: "", fallback_zh: "应用程序", fallback_en: "Apps" },
     ChoiceOption { value: "bookmark", label_key: "", fallback_zh: "浏览器书签", fallback_en: "Bookmarks" },
     ChoiceOption { value: "system", label_key: "", fallback_zh: "系统命令", fallback_en: "System" },
+    ChoiceOption { value: "shortcut", label_key: "", fallback_zh: "快捷方式", fallback_en: "Shortcuts" },
     ChoiceOption { value: "doc", label_key: "", fallback_zh: "文档", fallback_en: "Documents" },
     ChoiceOption { value: "image", label_key: "", fallback_zh: "图片", fallback_en: "Images" },
     ChoiceOption { value: "video", label_key: "", fallback_zh: "视频", fallback_en: "Videos" },
@@ -1036,9 +1040,10 @@ pub const SETTINGS_SCHEMA: &[SettingDef] = &[
     def_toggle!("gen-admin", "general", "", "启动与运行权限", "Startup & Privilege", SettingLevel::Standard, "general", "runAsAdmin", "general.updateSettings", "true", "以管理员权限运行", "Run as Administrator", "允许在任务管理器、终端等提权窗口上响应热键与手势（切换后将按需提权或降权重启）", "Keep shortcuts and gestures active over elevated windows", "admin uac elevated guanliyuan"),
     def_toggle!("gen-min-tray", "general", "", "启动与运行权限", "Startup & Privilege", SettingLevel::Standard, "general", "minimizeToTray", "general.updateSettings", "true", "关闭设置窗最小化到托盘", "Minimize to Tray on Close", "点击关闭按钮时隐藏至托盘继续后台服务", "Hide to system tray instead of exiting", "minimize tray close tuopan"),
     def_toggle!("gen-auto-rel-mem", "general", "", "启动与运行权限", "Startup & Privilege", SettingLevel::Advanced, "general", "autoReleaseSettingsMemory", "general.updateSettings", "true", "关闭设置窗口后自动回收界面内存", "Auto-Release Settings Memory", "关闭设置面板并闲置片刻后自动归还渲染缓存，降低后台常驻内存", "Reclaim settings window memory automatically after closing", "memory release trim neicun"),
-    def_choice!("gen-fullscreen", "general", "", "启动与运行权限", "Startup & Privilege", SettingLevel::Essential, "general", "fullscreenMode", "general.updateSettings", "\"smart\"", FULLSCREEN_CHOICES, "全屏免打扰策略", "Fullscreen Do Not Disturb", "智能模式下全屏游戏自动静默鼠标手势与裸单键热键（保留组合键截图与 PPT 演示）；严格模式静默全部热键", "Smart mode pauses gestures & single-key hotkeys in fullscreen games while keeping modifier screenshot shortcuts & PPT working", "fullscreen game dnd ppt quanping youxi"),
+    def_choice!("gen-fullscreen", "general", "", "启动与运行权限", "Startup & Privilege", SettingLevel::Essential, "general", "fullscreenMode", "general.updateSettings", "\"smart\"", FULLSCREEN_CHOICES, "全屏游戏自动避让策略", "Fullscreen Game Auto-Yield", "智能避让模式下，全屏游戏自动静默鼠标手势与裸单键热键（保留组合键截图与 PPT 演示）；严格全避让静默全部热键；可在每条热键右侧避让弹窗内单独勾选「全屏强制生效」", "Smart mode pauses gestures & bare single-key hotkeys in fullscreen games while keeping modifier shortcuts & PPT working; Strict pauses all hotkeys; per-shortcut exemptions can be toggled in each shortcut's exclusion dialog", "fullscreen game dnd ppt quanping youxi birang"),
 
     def_choice!("gen-language", "general", "", "界面与托盘行为", "UI & Tray Behavior", SettingLevel::Essential, "general", "language", "general.updateSettings", "\"auto\"", UI_LANGUAGE_CHOICES, "界面显示语言", "Interface Language", "默认跟随 Windows 系统语言，支持 16 官方语种即时切换无需重启", "Follow system display language or pick from 16 official locales", "language locale i18n yuyan"),
+    def_choice!("gen-region", "general", "", "界面与托盘行为", "UI & Tray Behavior", SettingLevel::Essential, "general", "regionPreference", "general.updateSettings", "\"auto\"", REGION_CHOICES, "地区偏好", "Region preference", "调整翻译服务推荐顺序和搜索示例，保留已配置的服务", "Adjust translation suggestions and search examples while keeping configured services", "region country localization diqu"),
     def_choice!("gen-ui-scale", "general", "", "界面与托盘行为", "UI & Tray Behavior", SettingLevel::Essential, "general", "uiScale", "general.updateSettings", "\"auto\"", UI_SCALE_CHOICES, "全局界面缩放比例", "Global Interface Scale", "统一调节设置中心、命令面板、待办清单、剪贴板、窗口管理与截图工具栏的整体显示大小（支持高分屏智能放大）", "Uniformly scale Settings, Command Palette, To Do, Clipboard, Window Kit, and capture toolbars (with automatic HiDPI comfort boost)", "scale zoom dpi hidpi size suofang gaofenshu daxiao ziti"),
     def_choice!("gen-font", "general", "", "界面与托盘行为", "UI & Tray Behavior", SettingLevel::Advanced, "general", "fontFamily", "general.updateSettings", "\"auto\"", FONT_CHOICES, "界面显示字体", "Interface Font", "默认使用内置单文件思源黑体 500，防系统残缺字体劫持", "Defaults to bundled Noto Sans SC 500", "font typography noto ziti"),
     def_choice!("gen-tray-theme", "general", "", "界面与托盘行为", "UI & Tray Behavior", SettingLevel::Standard, "general", "trayIconTheme", "general.updateSettings", "\"system\"", TRAY_THEME_CHOICES, "托盘图标风格", "Tray Icon Style", "自定义系统托盘区图标的明暗与配色形态", "Customize tray icon appearance", "tray icon theme tuopan tubiao"),
@@ -1121,6 +1126,7 @@ pub const SETTINGS_SCHEMA: &[SettingDef] = &[
     def_choice!("cap-pin-bstyle", "capture", "pin_region", "贴图选字与交互", "Pin Live Text & Behavior", SettingLevel::Advanced, "capture", "pinBorderStyle", "capture.updateSettings", "\"soft_glow\"", PIN_BORDER_CHOICES, "贴图边框视觉风格", "Pin Border Style", "柔和流光、鲜亮边框或纯立体投影", "Border rendering style", "pin border style")
         .with_dep("cap-pin-border", DepCondition::Truthy, DepUnmetBehavior::Hide, "需先开启贴图分组流光边框", "Enable Pin Group Glow Border first"),
     def_toggle!("cap-pin-shadow", "capture", "pin_region", "贴图选字与交互", "Pin Live Text & Behavior", SettingLevel::Standard, "capture", "pinShowShadow", "capture.updateSettings", "true", "贴图显示悬浮阴影", "Show Pin Drop Shadow", "为桌面贴图绘制柔和悬浮阴影；关闭后可纯平面无影并排对比（亦可在单张贴图右键切换）", "Draw a soft drop shadow for desktop pins; disable for flat shadowless side-by-side comparison (also toggleable via pin right-click menu)", "pinShowShadow shadow pin tietu yinying"),
+    def_toggle!("cap-restore-pins", "capture", "pin_region", "贴图选字与交互", "Pin Live Text & Behavior", SettingLevel::Standard, "capture", "restorePinsOnStartup", "capture.updateSettings", "true", "重启后自动恢复桌面贴图", "Restore Desktop Pins on Startup", "自动本地保存桌面上的所有贴图（含图像、透明图、文本与动图及分组状态），重启应用后原位无感恢复", "Automatically save desktop pins (images, transparent PNGs, text, GIFs, and groups) locally and restore them seamlessly on restart", "restorePinsOnStartup restore pin persist session restart chongqi huifu tietu"),
     def_choice!("cap-pin-dbl", "capture", "pin_region", "贴图选字与交互", "Pin Live Text & Behavior", SettingLevel::Standard, "capture", "pinDoubleClickAction", "capture.updateSettings", "\"edit\"", PIN_DBLCLICK_CHOICES, "双击贴图动作", "Double-Click Pin Action", "双击贴图时进入标注编辑、折叠缩略或直接关闭", "Action on double-clicking a pin", "pin double click"),
     def_choice!("cap-pin-mid", "capture", "pin_region", "贴图选字与交互", "Pin Live Text & Behavior", SettingLevel::Advanced, "capture", "pinMiddleClickAction", "capture.updateSettings", "\"reset_scale\"", PIN_MIDCLICK_CHOICES, "中键点击贴图动作", "Middle-Click Pin Action", "鼠标中键点击贴图时的快捷动作", "Action on middle-clicking a pin", "pin middle click"),
     def_toggle!("cap-pin-tb-ann", "capture", "pin_region", "悬停工具栏与右键菜单", "Toolbar & Shell Integration", SettingLevel::Advanced, "capture", "pinToolbarShowAnnotate", "capture.updateSettings", "true", "悬停工具栏显示「标注」按钮", "Show Annotate Button", "贴图工具栏直出二次标注入口", "Show annotate button on pin toolbar", "pin toolbar annotate"),
@@ -1225,6 +1231,8 @@ pub const SETTINGS_SCHEMA: &[SettingDef] = &[
     def_hotkey!("tr-hk-open-win", "ocr", "translate", "划词与截屏翻译", "Selection & Capture Translate", SettingLevel::Essential, "Open Translator", "打开独立翻译窗口快捷键", "Open Translator Window Shortcut", "一键呼出独立多引擎对照翻译工作台，支持词典查词、剪贴板自动监听与生词本（默认 Alt+Shift+T）", "Open standalone multi-engine translator window with dictionary, clipboard watch & vocab book (default Alt+Shift+T)", "open translator window standalone fanyi chuangkou alt+shift+t"),
     def_hotkey!("tr-hk-quick", "ocr", "translate", "划词与截屏翻译", "Selection & Capture Translate", SettingLevel::Essential, "Translate Selection", "划词 / 剪贴板翻译快捷键", "Translate Selection Shortcut", "选中任意文字一键呼出译文或翻译剪贴板文本", "Translate selected text or clipboard", "translate selection shortcut fanyi"),
     def_hotkey!("tr-hk-inplace", "ocr", "translate", "划词与截屏翻译", "Selection & Capture Translate", SettingLevel::Standard, "Translate In-Place", "无弹窗原位翻译替换选中文本", "Silent In-Place Translate", "选中任意输入框/编辑器中的文字后按下，直接翻译并原位替换选中文本（不弹窗）", "Translate selected text and replace it directly in place", "translate inplace replace selection fanyi"),
+    def_hotkey!("tr-hk-zh-convert", "ocr", "translate", "划词与截屏翻译", "Selection & Capture Translate", SettingLevel::Standard, "Convert Chinese Script", "划词简繁互转快捷键（离线原位替换）", "Offline Chinese Script Convert Shortcut", "选中中文后按下即可基于内置 OpenCC 词库 0ms 离线简繁互转并原位替换；默认留空以免与原位翻译冲突，可按需自由绑定并保存至个人配置", "Convert selected Chinese text between Simplified and Traditional offline via OpenCC; unassigned by default to avoid conflicts", "zh convert chinese simplified traditional opencc jianfan fantizi jiantizi"),
+    def_choice!("tr-zh-convert-profile", "ocr", "translate", "划词与截屏翻译", "Selection & Capture Translate", SettingLevel::Standard, "translate", "zhConvertProfile", "translate.updateSettings", "\"standard\"", crate::catalog::TR_ZH_CONVERT_PROFILE_CHOICES, "离线简繁转换词库标准 (OpenCC)", "Chinese Script Conversion Standard (OpenCC)", "选择离线简繁互转的字形与地区惯用词标准（支持 OpenCC 标准、台湾正体、台湾惯用词与香港繁体）", "Choose OpenCC dictionary standard for offline Simplified/Traditional conversion", "zhConvertProfile opencc s2t s2tw s2twp s2hk taiwan hongkong jianfan"),
     def_toggle!("tr-sel-icon", "ocr", "translate", "划词与输入体验增强", "Selection & Input Enhancements", SettingLevel::Standard, "translate", "selectionIconEnabled", "translate.updateSettings", "false", "划词后自动浮现小翻译图标", "Show Floating Translate Icon on Selection", "鼠标拖拽选中任意文本后在光标旁轻柔浮现小图标，点击即刻翻译（默认关闭，免打扰阅读）", "Show a subtle translate trigger icon beside text selections; click to translate (off by default)", "selectionIconEnabled selection icon float huaci tubiao"),
     def_text!("tr-sel-blacklist", "ocr", "translate", "划词与输入体验增强", "Selection & Input Enhancements", SettingLevel::Standard, "translate", "selectionIconBlacklist", "translate.updateSettings", "\"\"", "划词浮标进程黑名单", "Selection Icon Process Blacklist", "以逗号或分号分隔进程名（如 Code.exe, mstsc.exe），命中时自动静默不弹划词图标", "Comma or semicolon separated process names (e.g. Code.exe, mstsc.exe) where the floating icon stays hidden", "selectionIconBlacklist blacklist exclude process heimingdan")
         .with_dep("tr-sel-icon", DepCondition::Truthy, DepUnmetBehavior::Hide, "需先开启「划词后自动浮现小翻译图标」", "Enable floating translate icon on selection first"),
@@ -1266,7 +1274,7 @@ pub const SETTINGS_SCHEMA: &[SettingDef] = &[
     def_toggle!("clip-plain", "clipboard", "behavior", "粘贴与展示行为", "Paste & Display Behavior", SettingLevel::Standard, "clipboard", "plainTextByDefault", "clipboard.updateSettings", "false", "默认以纯文本格式粘贴", "Plain Text by Default", "自动剥离富文本字体颜色与排版格式", "Strip rich formatting by default", "plainText"),
     def_toggle!("clip-hide-blur", "clipboard", "behavior", "粘贴与展示行为", "Paste & Display Behavior", SettingLevel::Essential, "clipboard", "hideOnBlur", "clipboard.updateSettings", "true", "点击窗口外部自动隐藏", "Auto-Hide on Blur", "未置顶时点击其他窗口即收起面板", "Hide popup when clicking outside", "hideOnBlur"),
     def_toggle!("clip-hide-paste", "clipboard", "behavior", "粘贴与展示行为", "Paste & Display Behavior", SettingLevel::Essential, "clipboard", "hideOnPaste", "clipboard.updateSettings", "true", "粘贴完成后自动关闭面板", "Hide After Paste", "连续批量粘贴时可关闭此项", "Dismiss popup after pasting", "hideOnPaste"),
-    def_toggle!("clip-dedup", "clipboard", "behavior", "粘贴与展示行为", "Paste & Display Behavior", SettingLevel::Standard, "clipboard", "dedupEnabled", "clipboard.updateSettings", "true", "自动去重并置顶最新复制", "Auto-Deduplicate & Promote Latest Copy", "重复复制相同纯文本（含不同网页来源）时自动合并去重并置顶至第一顺位", "Merge duplicate plain text copies (even across different web sources) and promote to the top", "dedupEnabled dedup duplicate top quchong zhiding"),
+    def_toggle!("clip-dedup", "clipboard", "behavior", "粘贴与展示行为", "Paste & Display Behavior", SettingLevel::Standard, "clipboard", "dedupEnabled", "clipboard.updateSettings", "true", "自动去重并置顶最新复制", "Auto-Deduplicate & Promote Latest Copy", "重复复制相同文本（忽略首尾空白与网页富文本差异）或划词工具短时二次清洗写回时，自动合并去重并置顶至第一顺位", "Merge duplicate text (ignoring edge whitespace/HTML differences) and rapid cleanup rewrites from selection tools, promoting to the top", "dedupEnabled dedup duplicate top quchong zhiding"),
     def_toggle!("clip-promote-paste", "clipboard", "behavior", "粘贴与展示行为", "Paste & Display Behavior", SettingLevel::Standard, "clipboard", "promoteOnPaste", "clipboard.updateSettings", "false", "从历史面板粘贴后置顶该项", "Promote Item on Paste", "在历史剪贴板选中旧记录粘贴后，自动将其更新至最新顺位方便连续复用", "Move older clipboard entry to the top after pasting from history for easy reuse", "promoteOnPaste promote paste top zhiding fuyong"),
     def_toggle!("clip-keep-drag", "clipboard", "behavior", "粘贴与展示行为", "Paste & Display Behavior", SettingLevel::Advanced, "clipboard", "keepOpenAfterDrag", "clipboard.updateSettings", "true", "拖拽移动面板后保持打开", "Keep Open After Drag", "拖动面板微调位置后不因焦点抖动误关闭", "Prevent closing after dragging clipboard window", "keepOpenAfterDrag"),
     def_toggle!("clip-single-click", "clipboard", "behavior", "粘贴与展示行为", "Paste & Display Behavior", SettingLevel::Standard, "clipboard", "singleClickPaste", "clipboard.updateSettings", "false", "单击条目直接粘贴（免双击）", "Single-Click to Paste", "开启后鼠标单击列表条目即刻粘贴", "Paste immediately on single click", "singleClickPaste"),
@@ -1456,13 +1464,8 @@ pub const SETTINGS_SCHEMA: &[SettingDef] = &[
         .with_dep("wm-mm-en", DepCondition::Truthy, DepUnmetBehavior::Hide, "需先启用多屏协同模块", "Enable Multi-Monitor Tools first"),
     def_action!("wm-act-rescue", "window_manager", "utilities", "多屏协同与托盘收纳", "Multi-Monitor & Tray Minimize", SettingLevel::Standard, "救援屏外失踪窗口", "还原全部托盘窗口", false, "一键窗口急救工具", "Window Rescue Tools", "拔掉外接显示器后快速拉回卡在屏外的窗口，或还原全部托盘窗口", "Recover off-screen or tray-minimized windows", "rescue restore tray"),
 
-    // ═══════════════════════════════════════════════════════════════════════════
     // 9. 键盘映射 (keyboard_remapper) — 2 页签 (rules / filters)，全工作台直出，总启停收归「功能模块」
-    // ═══════════════════════════════════════════════════════════════════════════
-
-    // ═══════════════════════════════════════════════════════════════════════════
     // 10. 全局快速搜索 (search) — 4 页签真实 RPC (search.saveSettings)
-    // ═══════════════════════════════════════════════════════════════════════════
     def_hotkey!("srch-hk-main", "search", "general", "呼出热键与窗口行为", "Hotkeys & Window Behavior", SettingLevel::Essential, "Toggle Search", "全局快速搜索呼出快捷键", "Instant Search Shortcut", "毫秒级搜索全盘文件、应用、书签与文档内容", "Open Instant Search anywhere", "search hotkey alt+space sousuo"),
     def_hotkey!("srch-hk-folder", "search", "general", "呼出热键与窗口行为", "Hotkeys & Window Behavior", SettingLevel::Standard, "Search In Current Folder", "限定当前目录极速搜索快捷键", "Search In Current Folder Shortcut", "在资源管理器中一键只搜当前文件夹内部文件", "Search strictly within active Explorer folder", "folder search hotkey"),
     def_text!("srch-preview-sc", "search", "general", "呼出热键与窗口行为", "Hotkeys & Window Behavior", SettingLevel::Standard, "search", "previewShortcut", "search.saveSettings", "\"Alt+P\"", "搜索结果快速预览快捷键", "Quick Preview Shortcut", "在搜索窗口内快速打开/关闭 QuickLook 预览面板（默认 Alt+P）", "Shortcut inside Search to toggle QuickLook preview", "previewShortcut quicklook"),
@@ -1475,7 +1478,7 @@ pub const SETTINGS_SCHEMA: &[SettingDef] = &[
     def_toggle!("srch-pinyin", "search", "general", "检索匹配与展示", "Matching & Display", SettingLevel::Essential, "search", "pinyinEnabled", "search.saveSettings", "true", "启用中文全拼与首字母检索", "Pinyin & Initials Matching", "输入 jh 或 jihua 毫秒匹配中文文件名", "Match Chinese filenames by Pinyin", "pinyinEnabled"),
     def_toggle!("srch-live-ref", "search", "general", "检索匹配与展示", "Matching & Display", SettingLevel::Standard, "search", "liveRefreshEnabled", "search.saveSettings", "true", "USN 文件变动实时刷新结果", "Live USN Result Refresh", "搜索窗口打开期间新创建或重命名的文件毫秒级自动刷新", "Refresh open search results live on filesystem changes", "liveRefreshEnabled"),
     def_choice!("srch-def-mode", "search", "general", "检索匹配与展示", "Matching & Display", SettingLevel::Standard, "search", "defaultSearchMode", "search.saveSettings", "\"name\"", SEARCH_MODE_CHOICES, "呼出默认检索模式", "Default Search Mode", "仅匹配文件名、文件名+正文双搜或仅搜正文内容", "Default filename vs content search mode", "defaultSearchMode name both content"),
-    def_choice!("srch-ranking", "search", "general", "检索匹配与展示", "Matching & Display", SettingLevel::Standard, "search", "rankingProfile", "search.saveSettings", "\"balanced_frecency\"", SEARCH_RANKING_CHOICES, "智能排序权重档案", "Result Ranking Profile", "选择启动器优先、文件优先或书签与开发排序预设（与搜索窗 6 类排序协同生效）", "Choose Launcher First, Files First, or Bookmarks & Dev preset", "rankingProfile frecency"),
+    def_choice!("srch-ranking", "search", "general", "检索匹配与展示", "Matching & Display", SettingLevel::Standard, "search", "rankingProfile", "search.saveSettings", "\"balanced_frecency\"", SEARCH_RANKING_CHOICES, "智能排序权重档案", "Result Ranking Profile", "选择启动器优先、文件优先或书签与开发排序预设（与搜索窗 7 类排序协同生效）", "Choose Launcher First, Files First, or Bookmarks & Dev preset", "rankingProfile frecency"),
     def_toggle!("srch-path", "search", "general", "检索匹配与展示", "Matching & Display", SettingLevel::Advanced, "search", "matchPath", "search.saveSettings", "false", "默认同时匹配完整父目录路径", "Match Full Path", "关闭则优先精准匹配文件名，结果更干净", "Match directory path in addition to filename", "matchPath"),
     def_toggle!("srch-case", "search", "general", "检索匹配与展示", "Matching & Display", SettingLevel::Advanced, "search", "caseSensitive", "search.saveSettings", "false", "默认区分大小写", "Case Sensitive", "开启后严格区分英文大小写", "Case-sensitive filename matching", "caseSensitive"),
     def_choice!("srch-def-cat", "search", "general", "检索匹配与展示", "Matching & Display", SettingLevel::Standard, "search", "defaultCategory", "search.saveSettings", "\"all\"", SEARCH_CAT_CHOICES, "呼出默认搜索分类", "Default Category", "打开搜索窗时默认选中的标签页", "Default tab on open", "defaultCategory")
@@ -2715,6 +2718,15 @@ mod tests {
         assert_eq!(persist_hist.field_path, "persistHistory");
         assert_eq!(persist_hist.rpc_method, "capture.updateSettings");
         assert_eq!(default_value(persist_hist), json!(true));
+
+        let restore_pins = find_setting_by_id("cap-restore-pins").expect("cap-restore-pins must exist");
+        assert_eq!((restore_pins.domain, restore_pins.field_path, restore_pins.rpc_method), ("capture", "restorePinsOnStartup", "capture.updateSettings"));
+        assert_eq!(default_value(restore_pins), json!(true));
+        let (m, p) = build_domain_update_rpc(restore_pins, json!(false)).unwrap();
+        assert_eq!((m.as_str(), p), ("capture.updateSettings", json!({ "restorePinsOnStartup": false })));
+        let en_i18n = SettingsI18n::from_tag("en");
+        assert_eq!(en_i18n.translate_zh(restore_pins.fallback_zh), restore_pins.fallback_en);
+        assert_eq!(en_i18n.translate_zh(restore_pins.desc_fallback_zh), restore_pins.desc_fallback_en);
 
         let clip_dedup = find_setting_by_id("clip-dedup").expect("clip-dedup must exist");
         assert_eq!(clip_dedup.domain, "clipboard");

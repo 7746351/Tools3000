@@ -3,6 +3,7 @@
 #define TOOLS3000_CAPTURE_CAPTURERENDERER_H
 
 #include "capture/CaptureState.h"
+#include "capture/CaptureDisplayPalette.h"
 #include <windows.h>
 #include <d2d1.h>
 #include <dwrite.h>
@@ -22,6 +23,7 @@ public:
     void releaseWindowResources();
     bool updateDpiScale(float scale);
     void applyThemeColors();
+    void invalidateDisplayPalette() { m_displayPalette.invalidate(); invalidate(); }
     
     void render(CaptureState& state);
     void invalidate() {
@@ -51,6 +53,7 @@ private:
     bool createRenderResources(CaptureState& state);
     bool createTextFormatsForScale(float scale);
 
+    void drawCollage(CaptureState& state);
     void drawDimOverlay(const D2D1_RECT_F& selectionRect, CaptureState& state);
     void drawSelection(const D2D1_RECT_F& rect, CaptureState& state);
     void drawSizeInfo(const D2D1_RECT_F& rect, CaptureState& state);
@@ -90,6 +93,7 @@ private:
                                       D2D1_RECT_F& outMonitorRect, D2D1_RECT_F& outWorkRect) const;
     bool rebuildBitmapTiles(const cv::Mat& bgra, D2D1_ALPHA_MODE alphaMode,
                             std::vector<BitmapTile>& tiles, int& outW, int& outH);
+    void rebuildBlurredBackdropBitmap(const cv::Mat& bgra);
     void drawTiledRegion(const std::vector<BitmapTile>& tiles, int totalW, int totalH,
                          const D2D1_RECT_F& dstRect, const D2D1_RECT_F& srcRect,
                          D2D1_BITMAP_INTERPOLATION_MODE interp, bool highQualityCubic = false);
@@ -127,6 +131,7 @@ private:
                                       bool isHovered,
                                       ID2D1Brush* hoverBrush = nullptr);
 
+    CaptureDisplayPalette m_displayPalette;
     HWND m_hwnd = nullptr;
     bool m_needsRender = true;
     bool m_markupCacheDirty = true;
@@ -134,6 +139,7 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_renderTarget;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_screenBitmap;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> m_blurredBackdropBitmap;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_markupCacheBitmap;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_historyBitmap;
     std::vector<BitmapTile> m_historyTiles;

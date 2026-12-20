@@ -67,33 +67,6 @@ impl SettingsAppView {
                 }
             }
         }
-        if let Some(meta) = self.domains.remove("__backup_meta") {
-            let s = meta.get("settings").unwrap_or(&meta);
-            self.hydrate_backup_scope(s);
-            self.ui_values.insert("backup_meta".into(), meta);
-        }
-        if let Some(res) = self.domains.remove("__bak_save_then_run") {
-            let ok = res.get("success").and_then(Value::as_bool).unwrap_or(true);
-            if ok {
-                self.invoke_host_action_and_refresh(
-                    "backup.backupNow",
-                    json!({}),
-                    i18n::tr_zh_str("已自动保存配置并完成本次云端快照备份"),
-                    "general",
-                    cx,
-                );
-                let payload = self.build_backup_payload(cx);
-                self.fetch_rpc_into("_backup_snapshots", "backup.listSnapshots", payload, cx);
-                self.fetch_rpc_into("__backup_meta", "backup.getSettings", json!({}), cx);
-            } else {
-                let err = res
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| i18n::tr_zh_str("保存云备份草稿失败，未触发立即备份"));
-                self.toast_text = Some((err, true));
-            }
-        }
         if let Some(res) = self.domains.remove("__i18n_action_res") {
             let ok = res.get("success").and_then(Value::as_bool).unwrap_or(true);
             let canceled = res
