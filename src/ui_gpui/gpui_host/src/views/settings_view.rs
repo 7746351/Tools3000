@@ -6592,7 +6592,7 @@ impl SettingsAppView {
                                             .border_color(pal.sidebar_bg),
                                     )
                                 }),
-                        )
+                        ))
                         .child(
                             div()
                                 .id("rail-onboarding")
