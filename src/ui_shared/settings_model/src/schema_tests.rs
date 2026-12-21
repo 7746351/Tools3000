@@ -902,37 +902,8 @@
         assert_ne!(en.translate_zh(stop_min.desc_fallback_zh), stop_min.desc_fallback_zh);
     }
 
-    #[test]
-    fn general_update_mirror_schema_contract_and_i18n() {
-        let def = find_setting_by_id("gen-update-mirror")
-            .expect("gen-update-mirror must exist in schema");
-        assert_eq!(def.page_id, "general");
-        assert_eq!(def.tab_id, "");
-        assert_eq!(def.level, SettingLevel::Standard);
-        assert_eq!(def.kind, ControlKind::Toggle);
-        assert_eq!(def.domain, "general");
-        assert_eq!(def.field_path, "updateMirrorEnabled");
-        assert_eq!(def.rpc_method, "general.updateSettings");
-        assert_eq!(default_value(def), json!(true));
-
-        let (method, payload) = build_domain_update_rpc(def, json!(false)).unwrap();
-        assert_eq!(method, "general.updateSettings");
-        assert_eq!(payload, json!({ "updateMirrorEnabled": false }));
-
-        let en = SettingsI18n::from_tag("en");
-        assert_eq!(
-            en.translate_zh(def.fallback_zh),
-            "Enable Official CDN Mirror for Updates"
-        );
-        assert_eq!(
-            en.translate_zh(def.desc_fallback_zh),
-            "Race Cloudflare R2 mirror against GitHub Releases for faster downloads, always verified against official SHA-256 checksums and code signatures"
-        );
-        let ja = SettingsI18n::from_tag("ja");
-        assert_ne!(ja.translate_zh(def.fallback_zh), def.fallback_zh);
-        let ar = SettingsI18n::from_tag("ar");
-        assert_ne!(ar.translate_zh(def.fallback_zh), def.fallback_zh);
-    }
+    // 离线定制版移除了「国内官方镜像加速更新下载」开关（gen-update-mirror），
+    // 因此上游针对该设置项的契约断言不适用。
 
     #[test]
     fn all_schema_settings_have_bidirectional_cpp_rpc_wiring() {
