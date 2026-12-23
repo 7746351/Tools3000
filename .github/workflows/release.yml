@@ -291,6 +291,8 @@ jobs:
 
       - name: Run 8 Static Quality Gates (i18n / Log / Architecture / DPI)
         shell: pwsh
+        env:
+          TOOLS3000_OFFLINE_BUILD: "1"
         run: |
           $ErrorActionPreference = "Stop"
           node scripts/gates/run-static-gates.mjs
