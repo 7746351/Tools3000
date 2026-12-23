@@ -22,6 +22,24 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+// 离线构建（TOOLS3000_OFFLINE_BUILD）需要把本地 OCR 引擎模型（.onnx / .lwm）直接打入主仓，
+// 否则无法在完全断网环境下运行。上游双仓资产门禁面向「模型外置、按需联网下载」的正式版设计，
+// 与离线版「模型本地自带、禁止联网下载」的诉求相反，故对离线模型目录做精准豁免（其余规则照常生效）。
+const OFFLINE_BUILD = process.env.TOOLS3000_OFFLINE_BUILD === '1' || process.env.TOOLS3000_OFFLINE_BUILD === 'true';
+const OFFLINE_MODEL_DIRS = [
+  'resources/models/',
+  'resources/snowshot-ocr/',
+  'third_party/lw_ppocr/models/',
+  'third_party/snowshot_ocr/models/',
+];
+const OFFLINE_MODEL_EXTENSIONS = new Set(['.onnx', '.lwm']);
+function isOfflineModelPath(relPath) {
+  if (!OFFLINE_BUILD) return false;
+  if (!OFFLINE_MODEL_EXTENSIONS.has(path.extname(relPath).toLowerCase())) return false;
+  return OFFLINE_MODEL_DIRS.some((d) => relPath.startsWith(d));
+}
+
 function resolveRepoRoot() {
   const idx = process.argv.indexOf('--root');
   if (idx !== -1 && process.argv[idx + 1]) {
@@ -182,6 +200,11 @@ function main() {
 
     const ext = path.extname(relPath).toLowerCase();
     const size = stat.size;
+
+    // 离线构建豁免：本地 OCR 引擎模型（.onnx / .lwm）直接随包分发，不触发禁扩展名/单文件上限规则。
+    if (isOfflineModelPath(relPath)) {
+      continue;
+    }
 
     // 规则 1：docs/images/** 绝对 0 文件容忍
     if (relPath.startsWith('docs/images/')) {
