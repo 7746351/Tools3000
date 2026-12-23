@@ -1,0 +1,64 @@
+name: Bug Report / 问题反馈
+description: Report a bug, crash, DPI/multi-monitor glitch, or compatibility issue / 反馈异常、崩溃或兼容性问题
+title: "[Bug] "
+type: Bug
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue! Clear reproduction steps help us fix it quickly. (Tip: You can also export a privacy-scrubbed diagnostic bundle directly from **Settings -> Feedback** inside Tools3000.)
+        感谢反馈问题！清晰的复现步骤有助于快速定位修复（也可直接在软件左下角「问题反馈」导出自动脱敏诊断包）。
+
+        > **[Security Notice / 安全提示]** Maintainers will **never** ask you in comments to run a PowerShell one-liner (`Win+R` / `irm ... | iex`). Any such comment claiming to "clear cache" or "fix UI" is malware spam — do not run it and report it immediately.
+        > 本仓库在**任何情况下都不会**在评论区要求您按 `Win+R` 或运行 PowerShell 一行外部脚本（如声称“清理缓存/修复界面”的 `irm`/`iex` 混淆命令），遇到此类评论均为恶意投毒，切勿执行并请直接举报。
+  - type: textarea
+    id: description
+    attributes:
+      label: Problem Description / 问题描述
+      description: What happened vs. what you expected / 简述实际现象与期望的正常行为
+      placeholder: e.g. Magnifier offset by 10px on secondary 4K 200% display when pressing F1...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      description: Minimal steps to trigger the issue / 按顺序列出最小复现步骤
+      placeholder: |
+        1. Open ...
+        2. Press ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tools3000 Version / 软件版本
+      description: Visible under Settings -> About / 可在「设置 -> 关于」查看
+      placeholder: e.g. v1.4.5 (Installer / Portable / Scoop / Winget)
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Windows Version & Architecture / 系统与架构
+      options:
+        - Windows 11 (x64)
+        - Windows 11 (ARM64)
+        - Windows 10 (x64)
+        - Windows Server 2019 / 2022 / 2025
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: Display & DPI Scaling / 分辨率与缩放比例 (Optional)
+      placeholder: e.g. Primary 3840x2160 @ 200%, Secondary 1920x1080 @ 100%
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Screenshots / 诊断日志或截图 (Optional)
+      description: Paste relevant lines from %LOCALAPPDATA%\Tools3000\logs\tools3000.log (or attach screenshots)
+      render: text

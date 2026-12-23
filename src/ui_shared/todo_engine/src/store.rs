@@ -1,0 +1,2075 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// store.rs — 纯 Rust 原子 WAL + 快照事务存储引擎（0 外部 C 依赖、亚毫秒检索）
+//
+// 持久化策略:
+//   - 主快照: <data_dir>/todo.db.json（唯一临时文件 + sync_all + Win32 MoveFileExW 原子替换）
+//   - 热备快照: <data_dir>/todo.db.json.bak（主快照损坏时自动隔离 .corrupt.<ts> 并无缝回退恢复）
+//   - 预写日志: <data_dir>/todo.wal.jsonl（每次写操作 0.1ms 增量追加，达到阈值自动压实）
+//   - 跨进程独占锁: <data_dir>/todo.lock（PID 存活校验 + Token 归属防误删 + UI 短超时防冻屏）
+//   - 托管附件目录: <data_dir>/attachments/（仅存放剪贴板截图等托管副本，本地引用零复制）
+//   - 启动自愈: 加载 todo.db.json 后重放 todo.wal.jsonl 中未压实事务，极端断电 0 丢失
+// ─────────────────────────────────────────────────────────────────────────────
+
+use crate::ledger::{attention_priority, recompute_task_rollup, task_needs_attention};
+use crate::model::{
+    compare_sidebar_top_key_desc, compute_between_position_key, compute_position_key_before,
+    extract_hashtags, normalize_line_breaks, now_unix_ms, now_utc_rfc3339, parse_reminder_unix_ms,
+    shift_reminder_for_next_due, today_iso_date, ListViewPref, RecurrenceRule, SmartCounts,
+    StepStatus, TodoAttachment, TodoDatabase, TodoList, TodoListGroup, TodoSortBy, TodoStep,
+    TodoTask, WorkState, LIST_ALL, LIST_ASSIGNED, LIST_ATTENTION, LIST_COMPLETED, LIST_IMPORTANT,
+    LIST_MY_DAY, LIST_PLANNED, LIST_TASKS,
+};
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const WAL_COMPACT_THRESHOLD: usize = 32;
+const LOCK_FILE_NAME: &str = "todo.lock";
+pub const DEFAULT_LOCK_RETRY_DEADLINE_MS: u64 = 2_000;
+pub const UI_LOCK_RETRY_DEADLINE_MS: u64 = 350;
+const LOCK_STALE_SECS: u64 = 15;
+const LOCK_HARD_STALE_SECS: u64 = 60;
+const LOCK_POLL_INTERVAL_MS: u64 = 15;
+const ATOMIC_REPLACE_MAX_ATTEMPTS: usize = 5;
+const ATOMIC_REPLACE_RETRY_DELAY_MS: u64 = 15;
+
+static LOCK_TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
+static SNAPSHOT_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+static CORRUPT_QUARANTINE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[cfg(windows)]
+mod win32_fs {
+    use std::ffi::OsStr;
+    use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    const ERROR_ACCESS_DENIED: u32 = 5;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(
+            lp_existing_file_name: *const u16,
+            lp_new_file_name: *const u16,
+            dw_flags: u32,
+        ) -> i32;
+        fn OpenProcess(
+            dw_desired_access: u32,
+            b_inherit_handle: i32,
+            dw_process_id: u32,
+        ) -> *mut core::ffi::c_void;
+        fn GetExitCodeProcess(
+            h_process: *mut core::ffi::c_void,
+            lp_exit_code: *mut u32,
+        ) -> i32;
+        fn CloseHandle(h_object: *mut core::ffi::c_void) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    fn to_wide_null(s: &OsStr) -> Vec<u16> {
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn atomic_replace_file(src: &Path, dst: &Path) -> io::Result<()> {
+        let src_w = to_wide_null(src.as_os_str());
+        let dst_w = to_wide_null(dst.as_os_str());
+        // SAFETY: src_w 与 dst_w 均为以 NUL 结尾的有效 UTF-16 宽字符串，MoveFileExW 仅读取指针内容。
+        let ok = unsafe {
+            MoveFileExW(
+                src_w.as_ptr(),
+                dst_w.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    pub fn is_process_alive(pid: u32) -> Option<bool> {
+        if pid == 0 {
+            return None;
+        }
+        if pid == std::process::id() {
+            return Some(true);
+        }
+        // SAFETY: OpenProcess/GetExitCodeProcess/CloseHandle 为标准 Win32 kernel32 API，句柄非空时必关闭。
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                let err = GetLastError();
+                return Some(err == ERROR_ACCESS_DENIED);
+            }
+            let mut exit_code: u32 = 0;
+            let got = GetExitCodeProcess(handle, &mut exit_code);
+            let _ = CloseHandle(handle);
+            if got != 0 {
+                Some(exit_code == STILL_ACTIVE)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod win32_fs {
+    use std::fs;
+    use std::io;
+    use std::path::Path;
+
+    pub fn atomic_replace_file(src: &Path, dst: &Path) -> io::Result<()> {
+        fs::rename(src, dst)
+    }
+
+    pub fn is_process_alive(pid: u32) -> Option<bool> {
+        if pid == 0 {
+            return None;
+        }
+        if pid == std::process::id() {
+            return Some(true);
+        }
+        None
+    }
+}
+
+fn atomic_replace_with_retry(src: &Path, dst: &Path) -> io::Result<()> {
+    let mut last_err: Option<io::Error> = None;
+    for attempt in 0..ATOMIC_REPLACE_MAX_ATTEMPTS {
+        match win32_fs::atomic_replace_file(src, dst) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_err = Some(e);
+                if attempt + 1 < ATOMIC_REPLACE_MAX_ATTEMPTS {
+                    thread::sleep(Duration::from_millis(ATOMIC_REPLACE_RETRY_DELAY_MS));
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "atomic replace failed")))
+}
+
+fn next_lock_token() -> String {
+    let seq = LOCK_TOKEN_SEQ.fetch_add(1, Ordering::Relaxed);
+    let ts = now_unix_ms().max(0) as u64;
+    format!("{:x}-{:x}-{:x}", std::process::id(), ts, seq)
+}
+
+fn parse_lock_pid(content: &str) -> Option<u32> {
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("pid=") {
+            let digits = rest.split_whitespace().next().unwrap_or("");
+            if let Ok(pid) = digits.parse::<u32>() {
+                return Some(pid);
+            }
+        }
+    }
+    None
+}
+
+fn parse_lock_token(content: &str) -> Option<&str> {
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("token=") {
+            let tok = rest.trim();
+            if !tok.is_empty() {
+                return Some(tok);
+            }
+        }
+    }
+    None
+}
+
+fn snapshot_backup_path(snapshot_path: &Path) -> PathBuf {
+    let mut os = snapshot_path.as_os_str().to_os_string();
+    os.push(".bak");
+    PathBuf::from(os)
+}
+
+fn quarantine_corrupt_snapshot(snapshot_path: &Path) {
+    if !snapshot_path.exists() {
+        return;
+    }
+    let epoch_ms = now_unix_ms().max(0);
+    let mut base = snapshot_path.as_os_str().to_os_string();
+    base.push(format!(".corrupt.{epoch_ms}"));
+    let mut corrupt_path = PathBuf::from(base);
+    if corrupt_path.exists() {
+        let seq = CORRUPT_QUARANTINE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let mut alt = snapshot_path.as_os_str().to_os_string();
+        alt.push(format!(".corrupt.{epoch_ms}.{seq}"));
+        corrupt_path = PathBuf::from(alt);
+    }
+    if fs::rename(snapshot_path, &corrupt_path).is_err() {
+        let _ = fs::copy(snapshot_path, &corrupt_path);
+    }
+}
+
+enum SnapshotReadOutcome {
+    Loaded(TodoDatabase),
+    Missing,
+    Corrupt,
+}
+
+fn try_read_snapshot(path: &Path) -> Result<SnapshotReadOutcome, String> {
+    match fs::read_to_string(path) {
+        Ok(raw) => match serde_json::from_str::<TodoDatabase>(&raw) {
+            Ok(db) => Ok(SnapshotReadOutcome::Loaded(db)),
+            Err(_) => Ok(SnapshotReadOutcome::Corrupt),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(SnapshotReadOutcome::Missing),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(SnapshotReadOutcome::Corrupt),
+        Err(e) => Err(format!("read snapshot failed: {e}")),
+    }
+}
+
+struct FileLockGuard {
+    path: PathBuf,
+    token: String,
+}
+
+impl FileLockGuard {
+    #[allow(dead_code)]
+    fn acquire(data_dir: &Path) -> Result<Self, String> {
+        Self::acquire_with_timeout(data_dir, DEFAULT_LOCK_RETRY_DEADLINE_MS)
+    }
+
+    fn acquire_with_timeout(data_dir: &Path, max_wait_ms: u64) -> Result<Self, String> {
+        fs::create_dir_all(data_dir).map_err(|e| format!("create todo dir failed: {e}"))?;
+        let lock_path = data_dir.join(LOCK_FILE_NAME);
+        let deadline = Instant::now() + Duration::from_millis(max_wait_ms);
+
+        loop {
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock_path)
+            {
+                Ok(mut f) => {
+                    let token = next_lock_token();
+                    let body = format!("pid={}\ntoken={}\n", std::process::id(), token);
+                    let _ = f.write_all(body.as_bytes());
+                    let _ = f.flush();
+                    drop(f);
+                    return Ok(Self {
+                        path: lock_path,
+                        token,
+                    });
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied
+                    ) =>
+                {
+                    if let Ok(meta) = fs::metadata(&lock_path) {
+                        if let Ok(modified) = meta.modified() {
+                            if let Ok(age) = SystemTime::now().duration_since(modified) {
+                                if age >= Duration::from_secs(LOCK_STALE_SECS) {
+                                    let should_reclaim =
+                                        if age >= Duration::from_secs(LOCK_HARD_STALE_SECS) {
+                                            true
+                                        } else {
+                                            match fs::read_to_string(&lock_path)
+                                                .ok()
+                                                .and_then(|raw| parse_lock_pid(&raw))
+                                            {
+                                                Some(owner_pid) => matches!(
+                                                    win32_fs::is_process_alive(owner_pid),
+                                                    Some(false)
+                                                ),
+                                                None => true,
+                                            }
+                                        };
+                                    if should_reclaim {
+                                        let _ = fs::remove_file(&lock_path);
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let now = Instant::now();
+                    if now >= deadline {
+                        return Err(format!(
+                            "acquire todo lock timeout after {}ms: {}",
+                            max_wait_ms,
+                            lock_path.display()
+                        ));
+                    }
+                    let remain = deadline.saturating_duration_since(now);
+                    thread::sleep(remain.min(Duration::from_millis(LOCK_POLL_INTERVAL_MS)));
+                }
+                Err(e) => return Err(format!("acquire todo lock failed: {e}")),
+            }
+        }
+    }
+}
+
+impl Drop for FileLockGuard {
+    fn drop(&mut self) {
+        if let Ok(content) = fs::read_to_string(&self.path) {
+            if parse_lock_token(&content) == Some(self.token.as_str()) {
+                let _ = fs::remove_file(&self.path);
+            }
+        }
+    }
+}
+
+fn file_disk_signature(path: &Path) -> (u64, u64) {
+    match fs::metadata(path) {
+        Ok(meta) => {
+            let mtime_ns = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0);
+            (mtime_ns, meta.len())
+        }
+        Err(_) => (0, 0),
+    }
+}
+
+fn compute_disk_signature(snapshot_path: &Path, wal_path: &Path) -> (u64, u64, u64, u64) {
+    let (sm, sl) = file_disk_signature(snapshot_path);
+    let (wm, wl) = file_disk_signature(wal_path);
+    (sm, sl, wm, wl)
+}
+
+static ID_SEQ: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn next_unique_id(prefix: &str) -> String {
+    let ts = now_unix_ms() as u64;
+    let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}_{ts:x}_{seq:x}")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub(crate) enum WalRecord {
+    UpsertGroup {
+        group: TodoListGroup,
+    },
+    DeleteGroup {
+        group_id: String,
+    },
+    UpsertList {
+        list: TodoList,
+    },
+    DeleteList {
+        list_id: String,
+    },
+    DeleteListWithTasks {
+        list_id: String,
+        delete_tasks: bool,
+    },
+    UpsertTask {
+        task: TodoTask,
+    },
+    DeleteTask {
+        task_id: String,
+    },
+    UpsertViewPref {
+        view_id: String,
+        pref: ListViewPref,
+    },
+    ReplaceAll {
+        db: TodoDatabase,
+    },
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct QuickAddParams {
+    pub title: String,
+    pub list_id: String,
+    pub note: String,
+    pub important: bool,
+    pub in_my_day: bool,
+    pub due_date: String,
+    pub reminder_at: String,
+    pub recurrence: RecurrenceRule,
+    pub recurrence_interval: u32,
+    pub recurrence_weekdays: Vec<u8>,
+    pub extra_tags: Vec<String>,
+    pub steps: Vec<String>,
+    pub assignee: String,
+    pub attached_path: String,
+    pub source_app: String,
+}
+
+pub struct TodoStore {
+    data_dir: PathBuf,
+    snapshot_path: PathBuf,
+    wal_path: PathBuf,
+    db: TodoDatabase,
+    wal_entries_since_compact: usize,
+    last_disk_signature: (u64, u64, u64, u64),
+    lock_timeout_ms: u64,
+}
+
+impl TodoStore {
+    pub fn default_data_dir() -> PathBuf {
+        if let Ok(explicit) = std::env::var("TOOLS3000_TODO_DIR") {
+            let trimmed = explicit.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
+        }
+        if let Ok(root) = std::env::var("TOOLS3000_DATA_ROOT") {
+            let trimmed = root.trim();
+            if !trimmed.is_empty() {
+                let root_path = PathBuf::from(trimmed);
+                let todo_dir = root_path.join("todo");
+                if todo_dir.is_dir() || root_path.is_dir() {
+                    return todo_dir;
+                }
+            }
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            return PathBuf::from(local).join("Tools3000").join("todo");
+        }
+        std::env::temp_dir().join("Tools3000").join("todo")
+    }
+
+    pub fn attachments_dir(&self) -> PathBuf {
+        self.data_dir.join("attachments")
+    }
+
+    fn load_db_from_disk_locked(
+        snapshot_path: &Path,
+        wal_path: &Path,
+    ) -> Result<(TodoDatabase, usize, bool, bool), String> {
+        let bak_path = snapshot_backup_path(snapshot_path);
+        let (mut db, recovered_from_backup) = match try_read_snapshot(snapshot_path)? {
+            SnapshotReadOutcome::Loaded(loaded) => (loaded, false),
+            SnapshotReadOutcome::Corrupt => {
+                // 主快照损坏：绝不静默归零，先隔离损坏现场再回退 .bak 热备
+                quarantine_corrupt_snapshot(snapshot_path);
+                match try_read_snapshot(&bak_path) {
+                    Ok(SnapshotReadOutcome::Loaded(bak_db)) => (bak_db, true),
+                    _ => (TodoDatabase::default(), false),
+                }
+            }
+            SnapshotReadOutcome::Missing => match try_read_snapshot(&bak_path) {
+                Ok(SnapshotReadOutcome::Loaded(bak_db)) => (bak_db, true),
+                _ => (TodoDatabase::default(), false),
+            },
+        };
+
+        let mut replayed = 0usize;
+        if wal_path.is_file() {
+            if let Ok(file) = File::open(wal_path) {
+                for line in BufReader::new(file).lines().map_while(Result::ok) {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if let Ok(rec) = serde_json::from_str::<WalRecord>(trimmed) {
+                        Self::apply_record_in_mem(&mut db, rec);
+                        replayed += 1;
+                    }
+                }
+            }
+        }
+
+        // 自愈 Microsoft To Do UWP 历史导入遗留的孤立 `\r` (U+000D) 换行符，统一规范为 `\n`
+        let mut normalized_any = false;
+        for task in &mut db.tasks {
+            let norm_title = normalize_line_breaks(&task.title);
+            if norm_title != task.title {
+                task.title = norm_title;
+                normalized_any = true;
+            }
+            let norm_note = normalize_line_breaks(&task.note);
+            if norm_note != task.note {
+                task.note = norm_note;
+                normalized_any = true;
+            }
+        }
+        Ok((db, replayed, normalized_any, recovered_from_backup))
+    }
+
+    pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, String> {
+        Self::open_with_lock_timeout(data_dir, UI_LOCK_RETRY_DEADLINE_MS)
+    }
+
+    pub fn open_with_lock_timeout(
+        data_dir: impl AsRef<Path>,
+        lock_timeout_ms: u64,
+    ) -> Result<Self, String> {
+        let dir = data_dir.as_ref().to_path_buf();
+        fs::create_dir_all(&dir).map_err(|e| format!("create todo dir failed: {e}"))?;
+        let _lock = FileLockGuard::acquire_with_timeout(&dir, lock_timeout_ms)?;
+        let snapshot_path = dir.join("todo.db.json");
+        let wal_path = dir.join("todo.wal.jsonl");
+
+        let (db, replayed, normalized_any, recovered_from_backup) =
+            Self::load_db_from_disk_locked(&snapshot_path, &wal_path)?;
+
+        let mut store = Self {
+            data_dir: dir,
+            snapshot_path,
+            wal_path,
+            db,
+            wal_entries_since_compact: replayed,
+            last_disk_signature: (0, 0, 0, 0),
+            lock_timeout_ms,
+        };
+        store.refresh_my_day_for_today_locked(&today_iso_date());
+        if store.wal_entries_since_compact > 0 || normalized_any || recovered_from_backup {
+            let _ = store.compact_snapshot_locked(!recovered_from_backup);
+        }
+        store.last_disk_signature = store.disk_signature();
+        Ok(store)
+    }
+
+    pub fn set_lock_timeout_ms(&mut self, lock_timeout_ms: u64) {
+        self.lock_timeout_ms = lock_timeout_ms;
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    pub fn database(&self) -> &TodoDatabase {
+        &self.db
+    }
+
+    /// 获取当前磁盘上 todo.db.json 与 todo.wal.jsonl 的轻量签名 `(snap_mtime, snap_len, wal_mtime, wal_len)`
+    pub fn disk_signature(&self) -> (u64, u64, u64, u64) {
+        compute_disk_signature(&self.snapshot_path, &self.wal_path)
+    }
+
+    /// 零成本检测磁盘快照或 WAL 是否被外部进程（如 `t3k todo`）修改
+    pub fn has_external_disk_changes(&self) -> bool {
+        self.disk_signature() != self.last_disk_signature
+    }
+
+    /// 若磁盘签名相较上次记录发生变化，自动持锁重载并返回 `true`；无变化时返回 `false`
+    pub fn sync_from_disk_if_changed(&mut self) -> bool {
+        if !self.has_external_disk_changes() {
+            return false;
+        }
+        self.reload_from_disk().is_ok()
+    }
+
+    /// 跨日自动刷新「我的一天」：非今天的已过期 My Day 自动移出今日（保留在原清单，绝不丢失任务），
+    /// 截止日期恰好是今天的未完成任务自动浮现至「我的一天」。
+    pub fn refresh_my_day_for_today(&mut self, today: &str) {
+        let needs_local_change = self.db.tasks.iter().any(|task| {
+            (task.in_my_day && !task.my_day_date.is_empty() && task.my_day_date != today)
+                || (!task.completed && !task.in_my_day && task.due_date == today)
+        });
+        if !needs_local_change && !self.has_external_disk_changes() {
+            return;
+        }
+        let today_owned = today.to_string();
+        let _ = self.with_write_tx(|db| {
+            let changed_ids = Self::apply_my_day_refresh_on_db(db, &today_owned);
+            let mut records = Vec::with_capacity(changed_ids.len());
+            for id in changed_ids {
+                if let Some(t) = db.tasks.iter().find(|x| x.id == id).cloned() {
+                    records.push(WalRecord::UpsertTask { task: t });
+                }
+            }
+            Ok(((), records))
+        });
+    }
+
+    fn refresh_my_day_for_today_locked(&mut self, today: &str) {
+        let changed_ids = Self::apply_my_day_refresh_on_db(&mut self.db, today);
+        let mut records = Vec::with_capacity(changed_ids.len());
+        for id in changed_ids {
+            if let Some(t) = self.db.tasks.iter().find(|x| x.id == id).cloned() {
+                records.push(WalRecord::UpsertTask { task: t });
+            }
+        }
+        if !records.is_empty() && Self::append_wal_records_locked(&self.wal_path, &records).is_ok() {
+            self.wal_entries_since_compact += records.len();
+        }
+    }
+
+    fn apply_my_day_refresh_on_db(db: &mut TodoDatabase, today: &str) -> Vec<String> {
+        let mut changed_ids = Vec::new();
+        for task in &mut db.tasks {
+            if task.in_my_day && !task.my_day_date.is_empty() && task.my_day_date != today {
+                task.in_my_day = false;
+                task.my_day_date.clear();
+                changed_ids.push(task.id.clone());
+            } else if !task.completed && !task.in_my_day && task.due_date == today {
+                task.in_my_day = true;
+                task.my_day_date = today.to_string();
+                changed_ids.push(task.id.clone());
+            }
+        }
+        changed_ids
+    }
+
+    fn apply_record_in_mem(db: &mut TodoDatabase, rec: WalRecord) {
+        match rec {
+            WalRecord::UpsertGroup { group } => {
+                if let Some(existing) = db.groups.iter_mut().find(|g| g.id == group.id) {
+                    *existing = group;
+                } else {
+                    db.groups.push(group);
+                }
+            }
+            WalRecord::DeleteGroup { group_id } => {
+                db.groups.retain(|g| g.id != group_id);
+                // 安全解散组：绝不删清单或任务，全部归还顶层独立清单
+                for l in &mut db.lists {
+                    if l.group_id == group_id {
+                        l.group_id.clear();
+                    }
+                }
+            }
+            WalRecord::UpsertList { list } => {
+                if let Some(existing) = db.lists.iter_mut().find(|l| l.id == list.id) {
+                    *existing = list;
+                } else {
+                    db.lists.push(list);
+                }
+            }
+            WalRecord::DeleteList { list_id } => {
+                db.lists.retain(|l| l.id != list_id);
+                for t in &mut db.tasks {
+                    if t.list_id == list_id {
+                        t.list_id = LIST_TASKS.to_string();
+                    }
+                }
+            }
+            WalRecord::DeleteListWithTasks {
+                list_id,
+                delete_tasks,
+            } => {
+                db.lists.retain(|l| l.id != list_id);
+                if delete_tasks {
+                    db.tasks.retain(|t| t.list_id != list_id);
+                } else {
+                    for t in &mut db.tasks {
+                        if t.list_id == list_id {
+                            t.list_id = LIST_TASKS.to_string();
+                        }
+                    }
+                }
+            }
+            WalRecord::UpsertTask { task } => {
+                if let Some(existing) = db.tasks.iter_mut().find(|t| t.id == task.id) {
+                    *existing = task;
+                } else {
+                    db.tasks.push(task);
+                }
+            }
+            WalRecord::DeleteTask { task_id } => {
+                db.tasks.retain(|t| t.id != task_id);
+            }
+            WalRecord::UpsertViewPref { view_id, pref } => {
+                db.view_prefs.insert(view_id, pref);
+            }
+            WalRecord::ReplaceAll { db: new_db } => {
+                *db = new_db;
+            }
+        }
+    }
+
+    fn append_wal_records_locked(wal_path: &Path, records: &[WalRecord]) -> Result<(), String> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        let mut buf = String::new();
+        for rec in records {
+            let line = serde_json::to_string(rec).map_err(|e| format!("serialize wal: {e}"))?;
+            buf.push_str(&line);
+            buf.push('\n');
+        }
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(wal_path)
+            .map_err(|e| format!("open wal: {e}"))?;
+        file.write_all(buf.as_bytes())
+            .map_err(|e| format!("write wal: {e}"))?;
+        file.sync_data().map_err(|e| format!("sync wal: {e}"))?;
+        Ok(())
+    }
+
+    /// 原子事务写入口：持锁 -> 检测外部磁盘变更并先重载合并 -> 在最新状态上执行变更 -> 落盘 WAL / 压实 -> 提交内存。
+    /// 失败时绝不污染 `self.db`，根治跨进程 Lost Update 与内存/磁盘分裂。
+    pub(crate) fn with_write_tx<T>(
+        &mut self,
+        op: impl FnOnce(&mut TodoDatabase) -> Result<(T, Vec<WalRecord>), String>,
+    ) -> Result<T, String> {
+        let _lock = FileLockGuard::acquire_with_timeout(&self.data_dir, self.lock_timeout_ms)?;
+        let cur_sig = self.disk_signature();
+        let (mut working_db, mut working_wal_entries, recovered_from_backup) =
+            if cur_sig != self.last_disk_signature {
+                let (fresh_db, replayed, _normalized, recovered) =
+                    Self::load_db_from_disk_locked(&self.snapshot_path, &self.wal_path)?;
+                (fresh_db, replayed, recovered)
+            } else {
+                (self.db.clone(), self.wal_entries_since_compact, false)
+            };
+
+        let (result, records) = op(&mut working_db)?;
+
+        if !records.is_empty() {
+            Self::append_wal_records_locked(&self.wal_path, &records)?;
+            working_wal_entries += records.len();
+        }
+
+        // WAL 已成功落盘后再提交内存态，确保后续即便压实偶发失败，内存仍与磁盘（快照+WAL）保持真值一致
+        self.db = working_db;
+        self.wal_entries_since_compact = working_wal_entries;
+        self.last_disk_signature = self.disk_signature();
+
+        if self.wal_entries_since_compact >= WAL_COMPACT_THRESHOLD || recovered_from_backup {
+            self.compact_snapshot_locked(!recovered_from_backup)?;
+            self.last_disk_signature = self.disk_signature();
+        }
+        Ok(result)
+    }
+
+    fn compact_db_to_disk_locked(
+        data_dir: &Path,
+        snapshot_path: &Path,
+        wal_path: &Path,
+        db: &TodoDatabase,
+        backup_existing: bool,
+    ) -> Result<(), String> {
+        let payload =
+            serde_json::to_string_pretty(db).map_err(|e| format!("serialize snapshot: {e}"))?;
+        let seq = SNAPSHOT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = data_dir.join(format!("todo.db.json.{}.{}.tmp", std::process::id(), seq));
+        {
+            let write_res = (|| -> io::Result<()> {
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&tmp_path)?;
+                file.write_all(payload.as_bytes())?;
+                file.sync_all()?;
+                Ok(())
+            })();
+            if let Err(e) = write_res {
+                let _ = fs::remove_file(&tmp_path);
+                return Err(format!("write tmp: {e}"));
+            }
+        }
+        if backup_existing
+            && fs::metadata(snapshot_path)
+                .map(|m| m.is_file() && m.len() > 0)
+                .unwrap_or(false)
+        {
+            let bak = snapshot_backup_path(snapshot_path);
+            let bak_tmp =
+                data_dir.join(format!("todo.db.json.bak.{}.{}.tmp", std::process::id(), seq));
+            if fs::copy(snapshot_path, &bak_tmp).is_ok() {
+                if let Ok(f) = OpenOptions::new().write(true).open(&bak_tmp) {
+                    let _ = f.sync_all();
+                }
+                if atomic_replace_with_retry(&bak_tmp, &bak).is_err() {
+                    let _ = fs::remove_file(&bak_tmp);
+                }
+            } else {
+                let _ = fs::remove_file(&bak_tmp);
+            }
+        }
+        if let Err(e) = atomic_replace_with_retry(&tmp_path, snapshot_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("replace snapshot: {e}"));
+        }
+        let _ = fs::write(wal_path, b"");
+        Ok(())
+    }
+
+    fn compact_snapshot_locked(&mut self, backup_existing: bool) -> Result<(), String> {
+        Self::compact_db_to_disk_locked(
+            &self.data_dir,
+            &self.snapshot_path,
+            &self.wal_path,
+            &self.db,
+            backup_existing,
+        )?;
+        self.wal_entries_since_compact = 0;
+        Ok(())
+    }
+
+    pub fn compact_snapshot(&mut self) -> Result<(), String> {
+        let _lock = FileLockGuard::acquire_with_timeout(&self.data_dir, self.lock_timeout_ms)?;
+        let mut recovered_from_backup = false;
+        if self.disk_signature() != self.last_disk_signature {
+            let (fresh_db, replayed, _normalized, recovered) =
+                Self::load_db_from_disk_locked(&self.snapshot_path, &self.wal_path)?;
+            self.db = fresh_db;
+            self.wal_entries_since_compact = replayed;
+            recovered_from_backup = recovered;
+        }
+        self.compact_snapshot_locked(!recovered_from_backup)?;
+        self.last_disk_signature = self.disk_signature();
+        Ok(())
+    }
+
+    pub fn create_list(&mut self, name: &str, color: &str, icon: &str) -> Result<TodoList, String> {
+        let clean = name.trim();
+        if clean.is_empty() {
+            return Err("list_name_empty".to_string());
+        }
+        let color_s = if color.trim().is_empty() {
+            "blue".to_string()
+        } else {
+            color.trim().to_string()
+        };
+        let icon_s = if icon.trim().is_empty() {
+            "list".to_string()
+        } else {
+            icon.trim().to_string()
+        };
+        let created_at = now_unix_ms();
+        let fallback_pos = now_utc_rfc3339();
+        self.with_write_tx(|db| {
+            // 侧栏按 position DESC（大在上、小在下）与微软 To Do 保持同向；
+            // 手动新建清单取严格小于当前最小非空 position 的键，使其自然追加在列表末尾且不抢占已导入清单顶部。
+            let min_existing = db
+                .groups
+                .iter()
+                .map(|g| g.position.trim())
+                .chain(db.lists.iter().map(|l| l.position.trim()))
+                .filter(|p| !p.is_empty())
+                .min();
+            let position = match min_existing {
+                Some(min_pos) => compute_position_key_before(min_pos),
+                None => fallback_pos.clone(),
+            };
+            let list = TodoList {
+                id: next_unique_id("list"),
+                name: clean.to_string(),
+                color: color_s.clone(),
+                icon: icon_s.clone(),
+                created_at,
+                position,
+                theme_id: String::new(),
+                sort_by: TodoSortBy::Default,
+                sort_asc: false,
+                group_id: String::new(),
+            };
+            let rec = WalRecord::UpsertList { list: list.clone() };
+            Self::apply_record_in_mem(db, rec.clone());
+            Ok((list, vec![rec]))
+        })
+    }
+
+    pub fn create_group(&mut self, name: &str) -> Result<TodoListGroup, String> {
+        self.create_group_after(name, None)
+    }
+
+    /// 在指定顶层清单或分组正下方新建分组（若锚点为空则落至末尾），严格遵循与微软 To Do 同向的 `position DESC` 混排顺序
+    pub fn create_group_after(
+        &mut self,
+        name: &str,
+        after_anchor_id: Option<&str>,
+    ) -> Result<TodoListGroup, String> {
+        let clean = name.trim();
+        let resolved_name = if clean.is_empty() {
+            "未命名的组".to_string()
+        } else {
+            clean.to_string()
+        };
+        let created_at = now_unix_ms();
+        let fallback_pos = now_utc_rfc3339();
+        self.with_write_tx(|db| {
+            // 与侧栏完全同源的顶层节点排序：非空 position 按 DESC 降序（大在上、小在下），空 position 排末尾
+            let mut top_keys: Vec<(String, String, usize)> = Vec::new();
+            let mut ord = 0usize;
+            for g in &db.groups {
+                top_keys.push((g.id.clone(), g.position.trim().to_string(), ord));
+                ord += 1;
+            }
+            for l in &db.lists {
+                if l.group_id.trim().is_empty() {
+                    top_keys.push((l.id.clone(), l.position.trim().to_string(), ord));
+                    ord += 1;
+                }
+            }
+            top_keys.sort_by(|a, b| compare_sidebar_top_key_desc(&a.1, a.2, &b.1, b.2));
+
+            // 若传入的是某个分组内子清单，向上映射到其所属分组作为锚点
+            let resolved_anchor: Option<String> = after_anchor_id.and_then(|aid| {
+                if let Some(l) = db.lists.iter().find(|x| x.id == aid) {
+                    if !l.group_id.trim().is_empty() {
+                        return Some(l.group_id.clone());
+                    }
+                    return Some(l.id.clone());
+                }
+                if db.groups.iter().any(|g| g.id == aid) {
+                    return Some(aid.to_string());
+                }
+                None
+            });
+
+            let computed_pos = if let Some(anchor_id) = resolved_anchor {
+                if let Some(idx) = top_keys.iter().position(|(id, _, _)| id == &anchor_id) {
+                    let above_key = top_keys[idx].1.as_str();
+                    let below_key = top_keys.get(idx + 1).map(|(_, k, _)| k.as_str()).unwrap_or("");
+                    if !above_key.is_empty() && !below_key.is_empty() && below_key < above_key {
+                        compute_between_position_key(below_key, Some(above_key))
+                    } else if !above_key.is_empty() {
+                        compute_position_key_before(above_key)
+                    } else {
+                        String::new()
+                    }
+                } else if let Some(min_pos) = top_keys.iter().map(|(_, k, _)| k.as_str()).filter(|k| !k.is_empty()).min() {
+                    compute_position_key_before(min_pos)
+                } else {
+                    fallback_pos.clone()
+                }
+            } else if let Some(min_pos) = top_keys.iter().map(|(_, k, _)| k.as_str()).filter(|k| !k.is_empty()).min() {
+                compute_position_key_before(min_pos)
+            } else {
+                fallback_pos.clone()
+            };
+
+            let group = TodoListGroup {
+                id: next_unique_id("grp"),
+                name: resolved_name,
+                position: computed_pos,
+                collapsed: false,
+                created_at,
+            };
+            let rec = WalRecord::UpsertGroup {
+                group: group.clone(),
+            };
+            Self::apply_record_in_mem(db, rec.clone());
+            Ok((group, vec![rec]))
+        })
+    }
+
+    pub fn rename_group(
+        &mut self,
+        group_id: &str,
+        new_name: &str,
+    ) -> Result<Option<TodoListGroup>, String> {
+        let clean = new_name.trim();
+        if clean.is_empty() {
+            return Err("group_name_empty".to_string());
+        }
+        let gid = group_id.to_string();
+        let clean_owned = clean.to_string();
+        self.with_write_tx(|db| {
+            let Some(group) = db.groups.iter_mut().find(|g| g.id == gid) else {
+                return Ok((None, Vec::new()));
+            };
+            group.name = clean_owned;
+            let cloned = group.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertGroup { group: cloned }],
+            ))
+        })
+    }
+
+    pub fn toggle_group_collapsed(&mut self, group_id: &str) -> Result<Option<bool>, String> {
+        let gid = group_id.to_string();
+        self.with_write_tx(|db| {
+            let Some(group) = db.groups.iter_mut().find(|g| g.id == gid) else {
+                return Ok((None, Vec::new()));
+            };
+            group.collapsed = !group.collapsed;
+            let next = group.collapsed;
+            let cloned = group.clone();
+            Ok((Some(next), vec![WalRecord::UpsertGroup { group: cloned }]))
+        })
+    }
+
+    /// 安全解散清单分组：仅删除组容器，组内所有清单安全释放回顶层（绝不删除清单与任务）
+    pub fn delete_group(&mut self, group_id: &str) -> Result<bool, String> {
+        let gid = group_id.to_string();
+        self.with_write_tx(|db| {
+            if !db.groups.iter().any(|g| g.id == gid) {
+                return Ok((false, Vec::new()));
+            }
+            let rec = WalRecord::DeleteGroup { group_id: gid };
+            Self::apply_record_in_mem(db, rec.clone());
+            Ok((true, vec![rec]))
+        })
+    }
+
+    /// 将自定义清单移入指定分组（`group_id` 为空字符串时表示移出分组回到顶层）
+    pub fn assign_list_to_group(&mut self, list_id: &str, group_id: &str) -> Result<bool, String> {
+        let target = group_id.trim().to_string();
+        let lid = list_id.to_string();
+        self.with_write_tx(|db| {
+            if !target.is_empty() && !db.groups.iter().any(|g| g.id == target) {
+                return Err("group_not_found".to_string());
+            }
+            let Some(list) = db.lists.iter_mut().find(|l| l.id == lid) else {
+                return Ok((false, Vec::new()));
+            };
+            if list.group_id == target {
+                return Ok((true, Vec::new()));
+            }
+            list.group_id = target;
+            let cloned = list.clone();
+            Ok((true, vec![WalRecord::UpsertList { list: cloned }]))
+        })
+    }
+
+    /// 深拷贝指定清单及其全部任务（保留分组、主题、排序及所有子步骤/备注/标签/附件）
+    pub fn duplicate_list(&mut self, list_id: &str) -> Result<Option<TodoList>, String> {
+        let lid = list_id.to_string();
+        self.with_write_tx(|db| {
+            let Some(orig) = db.lists.iter().find(|l| l.id == lid).cloned() else {
+                return Ok((None, Vec::new()));
+            };
+            let now = now_unix_ms();
+            let base_copy_name = format!("{} (副本)", orig.name);
+            let mut copy_name = base_copy_name;
+            let mut suffix = 2usize;
+            while db
+                .lists
+                .iter()
+                .any(|l| l.name.eq_ignore_ascii_case(&copy_name))
+            {
+                copy_name = format!("{} (副本 {})", orig.name, suffix);
+                suffix += 1;
+            }
+            let new_list = TodoList {
+                id: next_unique_id("list"),
+                name: copy_name,
+                color: orig.color.clone(),
+                icon: orig.icon.clone(),
+                created_at: now,
+                position: now_utc_rfc3339(),
+                theme_id: orig.theme_id.clone(),
+                sort_by: orig.sort_by,
+                sort_asc: orig.sort_asc,
+                group_id: orig.group_id.clone(),
+            };
+            let source_tasks: Vec<TodoTask> = db
+                .tasks
+                .iter()
+                .filter(|t| t.list_id == lid)
+                .cloned()
+                .collect();
+
+            let mut records = Vec::with_capacity(1 + source_tasks.len());
+            let list_rec = WalRecord::UpsertList {
+                list: new_list.clone(),
+            };
+            Self::apply_record_in_mem(db, list_rec.clone());
+            records.push(list_rec);
+
+            for src in source_tasks {
+                let copied_steps = src
+                    .steps
+                    .into_iter()
+                    .map(|s| TodoStep {
+                        id: next_unique_id("step"),
+                        title: s.title,
+                        completed: s.completed,
+                        status: if s.completed { StepStatus::Done } else { StepStatus::Todo },
+                        ..Default::default()
+                    })
+                    .collect();
+                let copied_atts = src
+                    .attachments
+                    .into_iter()
+                    .map(|mut a| {
+                        a.id = next_unique_id("att");
+                        a.is_managed_copy = false;
+                        a
+                    })
+                    .collect();
+                let cloned_task = TodoTask {
+                    id: next_unique_id("task"),
+                    list_id: new_list.id.clone(),
+                    steps: copied_steps,
+                    attachments: copied_atts,
+                    created_at: now,
+                    updated_at: now,
+                    ..src
+                };
+                let task_rec = WalRecord::UpsertTask { task: cloned_task };
+                Self::apply_record_in_mem(db, task_rec.clone());
+                records.push(task_rec);
+            }
+            Ok((Some(new_list), records))
+        })
+    }
+
+    pub fn rename_list(&mut self, list_id: &str, new_name: &str) -> Result<Option<TodoList>, String> {
+        let clean = new_name.trim();
+        if clean.is_empty() {
+            return Err("list_name_empty".to_string());
+        }
+        let lid = list_id.to_string();
+        let clean_owned = clean.to_string();
+        self.with_write_tx(|db| {
+            let Some(list) = db.lists.iter_mut().find(|l| l.id == lid) else {
+                return Ok((None, Vec::new()));
+            };
+            list.name = clean_owned;
+            let cloned = list.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertList { list: cloned }],
+            ))
+        })
+    }
+
+    pub fn delete_list(&mut self, list_id: &str) -> Result<bool, String> {
+        self.delete_list_with_options(list_id, false)
+    }
+
+    pub fn delete_list_with_options(
+        &mut self,
+        list_id: &str,
+        delete_tasks: bool,
+    ) -> Result<bool, String> {
+        let lid = list_id.to_string();
+        self.with_write_tx(|db| {
+            if !db.lists.iter().any(|l| l.id == lid) {
+                return Ok((false, Vec::new()));
+            }
+            let rec = WalRecord::DeleteListWithTasks {
+                list_id: lid,
+                delete_tasks,
+            };
+            Self::apply_record_in_mem(db, rec.clone());
+            Ok((true, vec![rec]))
+        })
+    }
+
+    pub fn get_view_theme(&self, view_id: &str) -> String {
+        if let Some(list) = self.db.lists.iter().find(|l| l.id == view_id) {
+            return list.theme_id.clone();
+        }
+        self.db
+            .view_prefs
+            .get(view_id)
+            .map(|p| p.theme_id.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn set_view_theme(&mut self, view_id: &str, theme_id: &str) -> Result<(), String> {
+        let vid = view_id.to_string();
+        let trimmed = theme_id.trim().to_string();
+        self.with_write_tx(|db| {
+            if let Some(list) = db.lists.iter_mut().find(|l| l.id == vid) {
+                list.theme_id = trimmed;
+                let cloned = list.clone();
+                return Ok(((), vec![WalRecord::UpsertList { list: cloned }]));
+            }
+            let pref = db.view_prefs.entry(vid.clone()).or_default();
+            pref.theme_id = trimmed;
+            let cloned = pref.clone();
+            Ok((
+                (),
+                vec![WalRecord::UpsertViewPref {
+                    view_id: vid,
+                    pref: cloned,
+                }],
+            ))
+        })
+    }
+
+    pub fn get_view_sort(&self, view_id: &str) -> (TodoSortBy, bool) {
+        if let Some(list) = self.db.lists.iter().find(|l| l.id == view_id) {
+            return (list.sort_by, list.sort_asc);
+        }
+        self.db
+            .view_prefs
+            .get(view_id)
+            .map(|p| (p.sort_by, p.sort_asc))
+            .unwrap_or((TodoSortBy::Default, false))
+    }
+
+    pub fn set_view_sort(
+        &mut self,
+        view_id: &str,
+        sort_by: TodoSortBy,
+        sort_asc: bool,
+    ) -> Result<(), String> {
+        let vid = view_id.to_string();
+        self.with_write_tx(|db| {
+            if let Some(list) = db.lists.iter_mut().find(|l| l.id == vid) {
+                list.sort_by = sort_by;
+                list.sort_asc = sort_asc;
+                let cloned = list.clone();
+                return Ok(((), vec![WalRecord::UpsertList { list: cloned }]));
+            }
+            let pref = db.view_prefs.entry(vid.clone()).or_default();
+            pref.sort_by = sort_by;
+            pref.sort_asc = sort_asc;
+            let cloned = pref.clone();
+            Ok((
+                (),
+                vec![WalRecord::UpsertViewPref {
+                    view_id: vid,
+                    pref: cloned,
+                }],
+            ))
+        })
+    }
+
+    pub fn add_task(&mut self, params: QuickAddParams) -> Result<TodoTask, String> {
+        let normalized_title = normalize_line_breaks(&params.title);
+        let clean_title = normalized_title.trim();
+        if clean_title.is_empty() {
+            return Err("task_title_empty".to_string());
+        }
+        let normalized_note = normalize_line_breaks(&params.note);
+        let today = today_iso_date();
+        let now = now_unix_ms();
+
+        let (resolved_list, auto_my_day, auto_important) = match params.list_id.as_str() {
+            "" | LIST_MY_DAY => (LIST_TASKS.to_string(), true, params.important),
+            LIST_IMPORTANT => (LIST_TASKS.to_string(), params.in_my_day, true),
+            LIST_PLANNED | LIST_ASSIGNED | LIST_ATTENTION | LIST_ALL | LIST_COMPLETED | LIST_TASKS => {
+                (LIST_TASKS.to_string(), params.in_my_day, params.important)
+            }
+            custom => (custom.to_string(), params.in_my_day, params.important),
+        };
+
+        let in_my_day = params.in_my_day || auto_my_day;
+        let due_date = if params.due_date.trim().is_empty() && params.list_id == LIST_PLANNED {
+            today.clone()
+        } else {
+            params.due_date.trim().to_string()
+        };
+
+        let mut attachments = Vec::new();
+        if !params.attached_path.trim().is_empty() {
+            attachments.push(TodoAttachment::from_local_path(
+                next_unique_id("att"),
+                Path::new(params.attached_path.trim()),
+                false,
+            ));
+        }
+
+        let mut tags = extract_hashtags(clean_title);
+        for extra in &params.extra_tags {
+            let clean = extra.trim().trim_start_matches('#');
+            if !clean.is_empty() && !tags.iter().any(|t| t.eq_ignore_ascii_case(clean)) {
+                tags.push(clean.to_string());
+            }
+        }
+        let steps: Vec<TodoStep> = params
+            .steps
+            .iter()
+            .filter_map(|s| {
+                let st = s.trim();
+                if st.is_empty() {
+                    None
+                } else {
+                    Some(TodoStep {
+                        id: next_unique_id("step"),
+                        title: st.to_string(),
+                        completed: false,
+                        status: StepStatus::Todo,
+                        status_summary: String::new(),
+                        updated_at: now,
+                    })
+                }
+            })
+            .collect();
+
+        let task = TodoTask {
+            id: next_unique_id("task"),
+            list_id: resolved_list,
+            title: clean_title.to_string(),
+            note: normalized_note,
+            completed: false,
+            important: auto_important,
+            in_my_day,
+            my_day_date: if in_my_day { today } else { String::new() },
+            due_date,
+            reminder_at: params.reminder_at.trim().to_string(),
+            reminder_dismissed_at: String::new(),
+            recurrence: params.recurrence,
+            recurrence_interval: params.recurrence_interval.max(1),
+            recurrence_weekdays: params.recurrence_weekdays,
+            assignee: params.assignee.trim().to_string(),
+            steps,
+            tags,
+            attached_path: params.attached_path,
+            source_app: params.source_app,
+            created_at: now,
+            updated_at: now,
+            completed_at: None,
+            position: now_utc_rfc3339(),
+            attachments,
+            work_state: WorkState::Todo,
+            ledger: Vec::new(),
+            last_report_summary: String::new(),
+            last_report_actor: String::new(),
+            last_report_at: 0,
+        };
+        self.with_write_tx(|db| {
+            let rec = WalRecord::UpsertTask { task: task.clone() };
+            Self::apply_record_in_mem(db, rec.clone());
+            Ok((task, vec![rec]))
+        })
+    }
+
+    /// 切换任务完成状态；若为重复任务首次完成，自动生成下一周期新任务（子步骤复位 + 提醒时间按同 HH:MM 顺延）
+    pub fn toggle_completed(&mut self, task_id: &str) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        self.with_write_tx(|db| {
+            let Some(idx) = db.tasks.iter().position(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            let now = now_unix_ms();
+            let was_completed = db.tasks[idx].completed;
+            let next_completed = !was_completed;
+            db.tasks[idx].completed = next_completed;
+            db.tasks[idx].updated_at = now;
+            db.tasks[idx].completed_at = if next_completed { Some(now) } else { None };
+            recompute_task_rollup(&mut db.tasks[idx]);
+            let updated = db.tasks[idx].clone();
+            let mut records = vec![WalRecord::UpsertTask {
+                task: updated.clone(),
+            }];
+
+            if next_completed && updated.recurrence != RecurrenceRule::None {
+                let base = NaiveDate::parse_from_str(&updated.due_date, "%Y-%m-%d")
+                    .unwrap_or_else(|_| chrono::Local::now().date_naive());
+                if let Some(next_due) = updated.recurrence.next_due_date_with_options(
+                    base,
+                    updated.recurrence_interval,
+                    &updated.recurrence_weekdays,
+                ) {
+                    let mut next_task = updated.clone();
+                    next_task.id = next_unique_id("task");
+                    next_task.completed = false;
+                    next_task.completed_at = None;
+                    next_task.created_at = now;
+                    next_task.updated_at = now;
+                    next_task.position = now_utc_rfc3339();
+                    next_task.due_date = next_due.format("%Y-%m-%d").to_string();
+                    next_task.in_my_day = false;
+                    next_task.my_day_date.clear();
+                    next_task.reminder_dismissed_at.clear();
+                    if !updated.reminder_at.trim().is_empty() {
+                        next_task.reminder_at =
+                            shift_reminder_for_next_due(&updated.reminder_at, next_due);
+                    }
+                    for step in &mut next_task.steps {
+                        step.completed = false;
+                    }
+                    let next_rec = WalRecord::UpsertTask { task: next_task };
+                    Self::apply_record_in_mem(db, next_rec.clone());
+                    records.push(next_rec);
+                }
+            }
+            Ok((Some(updated), records))
+        })
+    }
+
+    pub fn toggle_important(&mut self, task_id: &str) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            task.important = !task.important;
+            task.updated_at = now_unix_ms();
+            let cloned = task.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertTask { task: cloned }],
+            ))
+        })
+    }
+
+    pub fn toggle_my_day(&mut self, task_id: &str) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        let today = today_iso_date();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            task.in_my_day = !task.in_my_day;
+            task.my_day_date = if task.in_my_day {
+                today
+            } else {
+                String::new()
+            };
+            task.updated_at = now_unix_ms();
+            let cloned = task.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertTask { task: cloned }],
+            ))
+        })
+    }
+
+    pub fn update_task_details(
+        &mut self,
+        task_id: &str,
+        title: Option<&str>,
+        note: Option<&str>,
+        due_date: Option<&str>,
+        recurrence: Option<RecurrenceRule>,
+    ) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        let title_owned = title.map(str::to_string);
+        let note_owned = note.map(str::to_string);
+        let due_owned = due_date.map(str::to_string);
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            if let Some(t) = title_owned.as_deref() {
+                let normalized = normalize_line_breaks(t);
+                let trimmed = normalized.trim();
+                if !trimmed.is_empty() {
+                    task.title = trimmed.to_string();
+                    task.tags = extract_hashtags(trimmed);
+                }
+            }
+            if let Some(n) = note_owned.as_deref() {
+                task.note = normalize_line_breaks(n);
+            }
+            if let Some(d) = due_owned.as_deref() {
+                task.due_date = d.trim().to_string();
+            }
+            if let Some(r) = recurrence {
+                task.recurrence = r;
+                if r == RecurrenceRule::None {
+                    task.recurrence_interval = 1;
+                    task.recurrence_weekdays.clear();
+                }
+            }
+            task.updated_at = now_unix_ms();
+            let cloned = task.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertTask { task: cloned }],
+            ))
+        })
+    }
+
+    pub fn set_task_recurrence(
+        &mut self,
+        task_id: &str,
+        rule: RecurrenceRule,
+        interval: u32,
+        weekdays: Vec<u8>,
+    ) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            task.recurrence = rule;
+            task.recurrence_interval = if rule == RecurrenceRule::None {
+                1
+            } else {
+                interval.clamp(1, 99)
+            };
+            task.recurrence_weekdays = if rule == RecurrenceRule::Weekly {
+                let mut clean: Vec<u8> = weekdays
+                    .into_iter()
+                    .filter(|&d| (1..=7).contains(&d))
+                    .collect();
+                clean.sort_unstable();
+                clean.dedup();
+                clean
+            } else {
+                Vec::new()
+            };
+            task.updated_at = now_unix_ms();
+            let cloned = task.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertTask { task: cloned }],
+            ))
+        })
+    }
+
+    pub fn set_task_reminder(
+        &mut self,
+        task_id: &str,
+        reminder_at: &str,
+    ) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        let next = reminder_at.trim().to_string();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            if task.reminder_at != next {
+                task.reminder_at = next;
+                task.reminder_dismissed_at.clear();
+            }
+            task.updated_at = now_unix_ms();
+            let cloned = task.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertTask { task: cloned }],
+            ))
+        })
+    }
+
+    pub fn mark_reminder_dismissed(
+        &mut self,
+        task_id: &str,
+        reminder_at: &str,
+    ) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        let ack = reminder_at.trim().to_string();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            task.reminder_dismissed_at = ack;
+            task.updated_at = now_unix_ms();
+            let cloned = task.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertTask { task: cloned }],
+            ))
+        })
+    }
+
+    pub fn set_task_assignee(
+        &mut self,
+        task_id: &str,
+        assignee: &str,
+    ) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        let next_assignee = assignee.trim().to_string();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            task.assignee = next_assignee;
+            task.updated_at = now_unix_ms();
+            let cloned = task.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertTask { task: cloned }],
+            ))
+        })
+    }
+
+    /// 汇总历史跟进人名单与进行中任务计数，用于详情栏一键联想补全
+    pub fn known_assignees(&self) -> Vec<(String, usize)> {
+        let mut stats: HashMap<String, (String, usize, i64)> = HashMap::new();
+        for t in &self.db.tasks {
+            let name = t.assignee.trim();
+            if name.is_empty() {
+                continue;
+            }
+            let key = name.to_ascii_lowercase();
+            let entry = stats
+                .entry(key)
+                .or_insert_with(|| (name.to_string(), 0, t.updated_at));
+            if !t.completed {
+                entry.1 += 1;
+            }
+            if t.updated_at > entry.2 {
+                entry.0 = name.to_string();
+                entry.2 = t.updated_at;
+            }
+        }
+        let mut out: Vec<(String, usize, i64)> = stats.into_values().collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)).then_with(|| a.0.cmp(&b.0)));
+        out.into_iter().map(|(n, c, _)| (n, c)).collect()
+    }
+
+    pub fn move_task_to_list(
+        &mut self,
+        task_id: &str,
+        target_list_id: &str,
+    ) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        let target = if target_list_id.trim().is_empty() {
+            LIST_TASKS.to_string()
+        } else {
+            target_list_id.trim().to_string()
+        };
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            task.list_id = target;
+            task.updated_at = now_unix_ms();
+            let cloned = task.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertTask { task: cloned }],
+            ))
+        })
+    }
+
+    pub fn add_local_file_attachment(
+        &mut self,
+        task_id: &str,
+        path: &Path,
+        is_managed_copy: bool,
+    ) -> Result<Option<TodoTask>, String> {
+        let att = TodoAttachment::from_local_path(next_unique_id("att"), path, is_managed_copy);
+        self.add_attachment(task_id, att)
+    }
+
+    pub fn add_attachment(
+        &mut self,
+        task_id: &str,
+        attachment: TodoAttachment,
+    ) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            let key = attachment.dedup_key();
+            if !task.attachments.iter().any(|cur| cur.dedup_key() == key) {
+                task.attachments.push(attachment);
+                task.updated_at = now_unix_ms();
+                let cloned = task.clone();
+                return Ok((
+                    Some(cloned.clone()),
+                    vec![WalRecord::UpsertTask { task: cloned }],
+                ));
+            }
+            Ok((Some(task.clone()), Vec::new()))
+        })
+    }
+
+    pub fn remove_attachment(
+        &mut self,
+        task_id: &str,
+        attachment_id: &str,
+    ) -> Result<Option<TodoTask>, String> {
+        let managed_dir = self.attachments_dir();
+        let tid = task_id.to_string();
+        let aid = attachment_id.to_string();
+        let (updated, removed_managed_path) = self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok(((None, None), Vec::new()));
+            };
+            let mut removed_path: Option<PathBuf> = None;
+            let before = task.attachments.len();
+            task.attachments.retain(|att| {
+                let hit = att.id == aid || att.name == aid;
+                if hit && att.is_managed_copy && !att.path.trim().is_empty() {
+                    removed_path = Some(PathBuf::from(&att.path));
+                }
+                !hit
+            });
+            if task.attachments.len() != before {
+                task.updated_at = now_unix_ms();
+                let cloned = task.clone();
+                return Ok((
+                    (Some(cloned.clone()), removed_path),
+                    vec![WalRecord::UpsertTask { task: cloned }],
+                ));
+            }
+            Ok(((None, None), Vec::new()))
+        })?;
+        // 仅在事务安全落盘后再清理位于托管附件目录内的副本，绝不误删用户原始路径引用文件
+        if let Some(p) = removed_managed_path {
+            if p.starts_with(&managed_dir) {
+                let _ = fs::remove_file(&p);
+            }
+        }
+        Ok(updated)
+    }
+
+    /// 检索所有已到点（reminder_at <= now_ms）、未完成且尚未触发确认的提醒任务
+    pub fn query_due_reminders(&self, now_ms: i64) -> Vec<TodoTask> {
+        let mut due: Vec<(i64, TodoTask)> = self
+            .db
+            .tasks
+            .iter()
+            .filter_map(|t| {
+                if t.completed || t.reminder_at.trim().is_empty() {
+                    return None;
+                }
+                if t.reminder_dismissed_at.trim() == t.reminder_at.trim() {
+                    return None;
+                }
+                let ts = parse_reminder_unix_ms(&t.reminder_at)?;
+                if ts <= now_ms {
+                    Some((ts, t.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        due.sort_by_key(|(ts, _)| *ts);
+        due.into_iter().map(|(_, t)| t).collect()
+    }
+
+    pub fn add_step(&mut self, task_id: &str, step_title: &str) -> Result<Option<TodoTask>, String> {
+        let clean = step_title.trim();
+        if clean.is_empty() {
+            return Ok(None);
+        }
+        let tid = task_id.to_string();
+        let clean_owned = clean.to_string();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            task.steps.push(TodoStep {
+                id: next_unique_id("step"),
+                title: clean_owned,
+                completed: false,
+                status: StepStatus::Todo,
+                status_summary: String::new(),
+                updated_at: now_unix_ms(),
+            });
+            recompute_task_rollup(task);
+            task.updated_at = now_unix_ms();
+            let cloned = task.clone();
+            Ok((
+                Some(cloned.clone()),
+                vec![WalRecord::UpsertTask { task: cloned }],
+            ))
+        })
+    }
+
+    pub fn toggle_step(&mut self, task_id: &str, step_id: &str) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        let sid = step_id.to_string();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            if let Some(step) = task.steps.iter_mut().find(|s| s.id == sid) {
+                let now = now_unix_ms();
+                step.completed = !step.completed;
+                step.status = if step.completed {
+                    StepStatus::Done
+                } else {
+                    StepStatus::Todo
+                };
+                step.updated_at = now;
+                recompute_task_rollup(task);
+                task.updated_at = now;
+                let cloned = task.clone();
+                return Ok((
+                    Some(cloned.clone()),
+                    vec![WalRecord::UpsertTask { task: cloned }],
+                ));
+            }
+            Ok((None, Vec::new()))
+        })
+    }
+
+    pub fn set_step_status(
+        &mut self,
+        task_id: &str,
+        step_id: &str,
+        status: StepStatus,
+        summary: Option<&str>,
+    ) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        let sid = step_id.to_string();
+        let summary_opt = summary.map(|s| normalize_line_breaks(s).trim().to_string());
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            if let Some(step) = task.steps.iter_mut().find(|s| s.id == sid) {
+                let now = now_unix_ms();
+                step.status = status;
+                step.completed = status == StepStatus::Done;
+                if let Some(s) = summary_opt {
+                    step.status_summary = s;
+                }
+                step.updated_at = now;
+                recompute_task_rollup(task);
+                task.updated_at = now;
+                let cloned = task.clone();
+                return Ok((
+                    Some(cloned.clone()),
+                    vec![WalRecord::UpsertTask { task: cloned }],
+                ));
+            }
+            Ok((None, Vec::new()))
+        })
+    }
+
+    pub fn delete_step(&mut self, task_id: &str, step_id: &str) -> Result<Option<TodoTask>, String> {
+        let tid = task_id.to_string();
+        let sid = step_id.to_string();
+        self.with_write_tx(|db| {
+            let Some(task) = db.tasks.iter_mut().find(|t| t.id == tid) else {
+                return Ok((None, Vec::new()));
+            };
+            let before = task.steps.len();
+            task.steps.retain(|s| s.id != sid);
+            if task.steps.len() != before {
+                task.updated_at = now_unix_ms();
+                let cloned = task.clone();
+                return Ok((
+                    Some(cloned.clone()),
+                    vec![WalRecord::UpsertTask { task: cloned }],
+                ));
+            }
+            Ok((None, Vec::new()))
+        })
+    }
+
+    pub fn delete_task(&mut self, task_id: &str) -> Result<bool, String> {
+        let tid = task_id.to_string();
+        self.with_write_tx(|db| {
+            if !db.tasks.iter().any(|t| t.id == tid) {
+                return Ok((false, Vec::new()));
+            }
+            let rec = WalRecord::DeleteTask { task_id: tid };
+            Self::apply_record_in_mem(db, rec.clone());
+            Ok((true, vec![rec]))
+        })
+    }
+
+    pub fn replace_all_and_compact(&mut self, new_db: TodoDatabase) -> Result<(), String> {
+        let _lock = FileLockGuard::acquire_with_timeout(&self.data_dir, self.lock_timeout_ms)?;
+        Self::compact_db_to_disk_locked(
+            &self.data_dir,
+            &self.snapshot_path,
+            &self.wal_path,
+            &new_db,
+            true,
+        )?;
+        self.db = new_db;
+        self.wal_entries_since_compact = 0;
+        self.last_disk_signature = self.disk_signature();
+        Ok(())
+    }
+
+    /// 从磁盘重新加载 todo.db.json 并重放未压实的 todo.wal.jsonl（供外部备份还原或 CLI 写入后无缝热重载）
+    pub fn reload_from_disk(&mut self) -> Result<(), String> {
+        let fresh = Self::open_with_lock_timeout(&self.data_dir, self.lock_timeout_ms)?;
+        self.db = fresh.db;
+        self.wal_entries_since_compact = fresh.wal_entries_since_compact;
+        self.last_disk_signature = fresh.last_disk_signature;
+        Ok(())
+    }
+
+    /// 导出当前完整已压实内存态的统一稳定 TodoDatabase JSON（供 .t3kpack v2 备份无缝嵌入）
+    pub fn export_snapshot_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(&self.db)
+            .map_err(|e| format!("serialize todo snapshot failed: {e}"))
+    }
+
+    /// 从统一 TodoDatabase JSON 恢复整库并立即压实落盘，返回恢复的任务总数
+    pub fn restore_from_snapshot_json(&mut self, snapshot_json: &str) -> Result<usize, String> {
+        let mut parsed: TodoDatabase = serde_json::from_str(snapshot_json)
+            .map_err(|e| format!("parse todo snapshot failed: {e}"))?;
+        for task in &mut parsed.tasks {
+            task.title = normalize_line_breaks(&task.title);
+            task.note = normalize_line_breaks(&task.note);
+        }
+        let count = parsed.tasks.len();
+        self.replace_all_and_compact(parsed)?;
+        Ok(count)
+    }
+
+    pub fn get_task(&self, task_id: &str) -> Option<&TodoTask> {
+        self.db.tasks.iter().find(|t| t.id == task_id)
+    }
+
+    pub fn smart_counts(&self) -> SmartCounts {
+        let mut counts = SmartCounts::default();
+        for t in &self.db.tasks {
+            if t.completed {
+                counts.completed += 1;
+                continue;
+            }
+            counts.all_active += 1;
+            if t.in_my_day {
+                counts.my_day += 1;
+            }
+            if t.important {
+                counts.important += 1;
+            }
+            if !t.due_date.is_empty() {
+                counts.planned += 1;
+            }
+            if !t.assignee.trim().is_empty() {
+                counts.assigned += 1;
+            }
+            if task_needs_attention(t) {
+                counts.attention += 1;
+            }
+            if t.list_id == LIST_TASKS {
+                counts.tasks_inbox += 1;
+            }
+        }
+        counts
+    }
+
+    pub fn active_count_for_list(&self, list_id: &str) -> usize {
+        self.db
+            .tasks
+            .iter()
+            .filter(|t| !t.completed && t.list_id == list_id)
+            .count()
+    }
+
+    pub fn total_count_for_list(&self, list_id: &str) -> usize {
+        self.db
+            .tasks
+            .iter()
+            .filter(|t| t.list_id == list_id)
+            .count()
+    }
+
+    /// 按智能视图/自定义清单 + 可选搜索关键词查询任务列表，自动尊重各视图独立持久化的排序策略
+    pub fn query_tasks(&self, view_id: &str, search_query: &str) -> Vec<TodoTask> {
+        let q = search_query.trim().to_ascii_lowercase();
+        let mut out: Vec<TodoTask> = self
+            .db
+            .tasks
+            .iter()
+            .filter(|t| {
+                let in_view = if !q.is_empty() {
+                    true
+                } else {
+                    match view_id {
+                        LIST_MY_DAY => t.in_my_day,
+                        LIST_IMPORTANT => t.important,
+                        LIST_PLANNED => !t.due_date.is_empty(),
+                        LIST_ASSIGNED => !t.assignee.trim().is_empty(),
+                        LIST_ATTENTION => task_needs_attention(t),
+                        LIST_ALL => true,
+                        LIST_COMPLETED => t.completed,
+                        LIST_TASKS => t.list_id == LIST_TASKS,
+                        other => t.list_id == other,
+                    }
+                };
+                if !in_view {
+                    return false;
+                }
+                if q.is_empty() {
+                    return true;
+                }
+                t.title.to_ascii_lowercase().contains(&q)
+                    || t.note.to_ascii_lowercase().contains(&q)
+                    || t.assignee.to_ascii_lowercase().contains(&q)
+                    || t.tags.iter().any(|tag| tag.to_ascii_lowercase().contains(&q))
+                    || t.steps
+                        .iter()
+                        .any(|s| s.title.to_ascii_lowercase().contains(&q))
+                    || t.ledger.iter().any(|l| {
+                        l.summary.to_ascii_lowercase().contains(&q)
+                            || l.detail.to_ascii_lowercase().contains(&q)
+                            || l.actor.to_ascii_lowercase().contains(&q)
+                    })
+                    || t.attachments
+                        .iter()
+                        .any(|att| att.name.to_ascii_lowercase().contains(&q))
+            })
+            .cloned()
+            .collect();
+
+        let (sort_by, sort_asc) = if q.is_empty() {
+            self.get_view_sort(view_id)
+        } else {
+            (TodoSortBy::Default, false)
+        };
+        let planned_mode = view_id == LIST_PLANNED && q.is_empty();
+        let attention_mode = view_id == LIST_ATTENTION && q.is_empty();
+
+        out.sort_by(|a, b| {
+            let cmp_pos_desc = || {
+                a.position
+                    .is_empty()
+                    .cmp(&b.position.is_empty())
+                    .then_with(|| b.position.cmp(&a.position))
+            };
+
+            let base_completed = a.completed.cmp(&b.completed);
+            if base_completed != std::cmp::Ordering::Equal {
+                return base_completed;
+            }
+
+            if a.completed && sort_by == TodoSortBy::Default {
+                return b
+                    .completed_at
+                    .cmp(&a.completed_at)
+                    .then_with(cmp_pos_desc)
+                    .then_with(|| b.created_at.cmp(&a.created_at));
+            }
+
+            let primary = match sort_by {
+                TodoSortBy::Default => {
+                    if attention_mode {
+                        attention_priority(b)
+                            .cmp(&attention_priority(a))
+                            .then_with(|| b.last_report_at.cmp(&a.last_report_at))
+                            .then_with(|| b.updated_at.cmp(&a.updated_at))
+                    } else if planned_mode {
+                        a.due_date
+                            .is_empty()
+                            .cmp(&b.due_date.is_empty())
+                            .then_with(|| a.due_date.cmp(&b.due_date))
+                            .then_with(|| b.important.cmp(&a.important))
+                            .then_with(cmp_pos_desc)
+                            .then_with(|| b.created_at.cmp(&a.created_at))
+                    } else {
+                        b.important
+                            .cmp(&a.important)
+                            .then_with(cmp_pos_desc)
+                            .then_with(|| b.created_at.cmp(&a.created_at))
+                    }
+                }
+                TodoSortBy::Importance => {
+                    let ord = b.important.cmp(&a.important);
+                    if sort_asc { ord.reverse() } else { ord }
+                }
+                TodoSortBy::DueDate => {
+                    let empty_ord = a.due_date.is_empty().cmp(&b.due_date.is_empty());
+                    if empty_ord != std::cmp::Ordering::Equal {
+                        empty_ord
+                    } else {
+                        let ord = a.due_date.cmp(&b.due_date);
+                        if sort_asc { ord } else { ord.reverse() }
+                    }
+                }
+                TodoSortBy::MyDay => {
+                    let ord = b.in_my_day.cmp(&a.in_my_day);
+                    if sort_asc { ord.reverse() } else { ord }
+                }
+                TodoSortBy::Alphabetical => {
+                    let ord = a
+                        .title
+                        .to_ascii_lowercase()
+                        .cmp(&b.title.to_ascii_lowercase());
+                    if sort_asc { ord } else { ord.reverse() }
+                }
+                TodoSortBy::CreatedAt => {
+                    let ord = a.created_at.cmp(&b.created_at);
+                    if sort_asc { ord } else { ord.reverse() }
+                }
+            };
+
+            primary
+                .then_with(cmp_pos_desc)
+                .then_with(|| b.created_at.cmp(&a.created_at))
+        });
+        out
+    }
+}
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod sync_tests;

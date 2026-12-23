@@ -1,0 +1,61 @@
+name: Deploy Official Website to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs/site/**'
+      - 'resources/Tools3000-T-signature-assets/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Assemble Static Website
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Assemble static website bundle
+        run: |
+          mkdir -p _site
+          cp docs/site/*.html _site/
+          if [ -d docs/site/locales ]; then
+            cp -r docs/site/locales _site/locales
+          fi
+          if [ -f docs/site/CNAME ]; then
+            cp docs/site/CNAME _site/CNAME
+          fi
+          cp resources/Tools3000-T-signature-assets/t-ribbon-color.svg _site/logo.svg
+          touch _site/.nojekyll
+
+      - name: Upload Pages artifact (v4)
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

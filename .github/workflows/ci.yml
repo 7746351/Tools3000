@@ -1,0 +1,101 @@
+name: CI Quality Gates
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  static-gates-and-worker:
+    name: Native 16-Lang i18n, Static Gates & Update Worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify version single source of truth
+        shell: pwsh
+        run: pwsh -NoProfile -File ./scripts/verify-version.ps1
+
+      - name: Run 6 repository-wide native & 16-lang static quality gates
+        run: node scripts/gates/run-static-gates.mjs
+
+      - name: Run Update Worker telemetry contract unit tests
+        working-directory: infra/update-worker
+        run: node --test
+
+  rust-cli-and-mcp:
+    name: Rust CLI, MCP Server & Cross-Arch Verification
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x64-mcp-introspection
+          - os: windows-latest
+            label: windows-x64-and-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and unified workspace artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Test & build tools3000-cli MCP server (-D warnings)
+        shell: pwsh
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: |
+          cargo test -p tools3000_cli
+          cargo build --release -p tools3000_cli
+
+      - name: Verify live MCP stdio introspection handshake
+        shell: pwsh
+        run: |
+          $exe = if ($IsWindows) { "target/release/tools3000-cli.exe" } else { "target/release/tools3000-cli" }
+          $reqs = @(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}',
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}',
+            '{"jsonrpc":"2.0","id":3,"method":"resources/list"}',
+            '{"jsonrpc":"2.0","id":4,"method":"prompts/list"}'
+          ) -join "`n"
+          $out = @($reqs | & $exe mcp)
+          if ($out.Count -ne 4) { throw "Expected 4 MCP responses, got $($out.Count)" }
+          Write-Host "[OK] MCP stdio introspection verified ($($out.Count) responses)."
+
+      - name: Test all Windows desktop Rust crates in unified workspace
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo test --workspace
+          if ($LASTEXITCODE -ne 0) { throw "cargo test --workspace failed (exit=$LASTEXITCODE)" }
+          Write-Host "[OK] All unified Rust workspace test suites passed."
+
+      - name: Verify Windows ARM64 (aarch64-pc-windows-msvc) native compilation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          rustup target add aarch64-pc-windows-msvc
+          cargo build --release -p tools3000_cli --target aarch64-pc-windows-msvc
+          cargo check --workspace --target aarch64-pc-windows-msvc
+          Write-Host "[OK] Windows ARM64 build & check succeeded across entire unified workspace."

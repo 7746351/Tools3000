@@ -1,0 +1,43 @@
+{
+  "version": "1.7.17",
+  "description": "Lightweight native C++20/Rust all-in-one Windows productivity suite: instant NTFS file & content search (CLI/MCP), QuickLook, persistent clipboard, SnapZones & Workspaces, Text Expander, file dialog jump, File Locksmith, screenshots with 16-language UI & 50-language offline OCR & translation, auto-zoom screen recorder, mouse gestures, and Rust Picasa photo viewer.",
+  "homepage": "https://tools3000.org",
+  "license": "GPL-3.0-only",
+  "notes": [
+    "Tools3000 runs in portable mode under Scoop with user settings persisted in 'data'.",
+    "Run 'tools3000' from terminal or launch Tools3000 from the Start Menu shortcut."
+  ],
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/yuan278501381/Tools3000/releases/download/v1.7.17/Tools3000-v1.7.17-win-x64-portable.zip",
+      "hash": "82c1e36ed74407aef50fec8e23afa25448b5bf7a3699fefb71a8cbe4c02aa643"
+    }
+  },
+  "bin": [
+    [
+      "Tools3000.exe",
+      "tools3000"
+    ]
+  ],
+  "shortcuts": [
+    [
+      "Tools3000.exe",
+      "Tools3000"
+    ]
+  ],
+  "persist": "data",
+  "checkver": {
+    "github": "https://github.com/yuan278501381/Tools3000"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/yuan278501381/Tools3000/releases/download/v$version/Tools3000-v$version-win-x64-portable.zip",
+        "hash": {
+          "url": "https://github.com/yuan278501381/Tools3000/releases/download/v$version/SHA256SUMS.txt",
+          "mode": "extract"
+        }
+      }
+    }
+  }
+}

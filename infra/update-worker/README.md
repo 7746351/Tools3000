@@ -1,0 +1,183 @@
+# Tools3000 Zero-PII Update Gateway & Active Counter (`api.tools3000.org`)
+
+本目录包含 Tools3000 官方边缘更新缓存网关与零隐私聚合活跃计数的完整服务端源码，运行于 Cloudflare Workers + D1（免费层 \$0/月），100% 开源可审计。
+
+## 核心价值
+
+1. **彻底消除 GitHub API 403 限流**：边缘缓存 `api.github.com/repos/yuan278501381/Tools3000/releases/latest`（5 分钟双层缓存 + ETag `If-None-Match` + 陈旧缓存容灾），国内与共享代理用户检查更新毫秒级稳定响应。
+2. **真·零隐私全渠道活跃统计**：覆盖 GitHub Releases、Winget、Scoop、镜像站与绿色便携包等全部渠道，帮助独立开发者了解大致日活 / 周活 / 月活与架构/语种分布。
+
+## 零隐私契约（四槽物理脱钩 · 可抓包逐字节审计）
+
+- **不读取、不记录、不存储用户 IP**（源码中零 `CF-Connecting-IP` / `X-Forwarded-For` 访问，`wrangler.toml` 显式关闭 `observability` 默认日志）。
+- **不生成、不发送任何设备 ID / UUID / 机器指纹 / Cookie / 用户名**。
+- **不采集任何交互内容或行为轨迹**（绝不采集文件名、剪贴板、OCR 文本、按键、使用时长、单模块点击次数、外部插件/脚本或具体硬件型号）。
+- **四槽物理脱钩（Anti-Fingerprinting）**：更新计数、环境粗桶、稳态模块开启态与核心默认偏好/粗粒度区域拆分为 4 个独立轻量 GET 请求且剥离跨槽关联键，服务端收到后当场拆散为独立单维整数计数器并丢弃原报文，无法在服务端拼回任何单机画像。
+
+### 槽 1：更新检查与活跃计数（`GET /v1/latest`）
+
+去重在客户端本地完成（`lastPingDay` / `lastPingWeek` / `lastPingMonth`），总长不足 70 字节：
+
+```http
+GET https://api.tools3000.org/v1/latest?v=1.6.4&a=x64&o=w11&l=zh&p=setup&d=1&w=0&m=0
+```
+
+| 参数 | 含义 | 允许白名单 |
+| :--- | :--- | :--- |
+| `v` | 当前软件版本号 | 严格 `X.Y.Z` |
+| `a` | CPU 架构 | `x64`, `arm64` |
+| `o` | Windows 系统大类 | `w10`..`w29`（原生向前兼容未来 Windows 新代际）, `ws` |
+| `l` | 界面语言（16 语种） | `zh`, `zh-tw`, `en`, `ja`, `ko`, `ru`, `pt-br`, `es`, `de`, `fr`, `pl`, `tr`, `vi`, `it`, `id`, `ar` |
+| `ol` | Windows 系统主语系（可选，零交叉关联） | `zh`, `zh-tw`, `en`, `ja`, `ko`, `ru`, `pt`, `es`, `de`, `fr`, `pl`, `tr`, `vi`, `it`, `id`, `ar`, `uk`, `nl`, `cs`, `th`, `hi`, `sv`, `hu`, `he`, `fa`, `other` |
+| `p` | 分发形态 | `setup`, `portable`, `scoop`, `winget` |
+| `d` / `w` / `m` | 本地日 / 周 / 月首次去重标记 | `0` 或 `1`（关闭匿名统计时全省略，零写库） |
+
+### 槽 2：每月 1 次静态环境粗桶（`GET /v1/env`）
+
+剥离版本号、系统、语言、架构与模块列表，仅用于评估 SSD/HDD 调度策略、多屏高分屏排版与内存阈值：
+
+```http
+GET https://api.tools3000.org/v1/env?s=mix&m=2&dpi=125_150&ram=32&th=dark&adm=1
+```
+
+| 参数 | 含义 | 允许白名单 |
+| :--- | :--- | :--- |
+| `s` | 本机固定盘介质（仅 `DRIVE_FIXED`，排除 U 盘/移动硬盘） | `ssd`, `hdd`, `mix` |
+| `m` | 显示器数量粗桶 | `1`, `2`, `3p` |
+| `dpi` | 最高 DPI 缩放档位 | `100`, `125_150`, `175p` |
+| `ram` | 总物理内存粗桶 | `le8`, `16`, `32`, `gt32` |
+| `th` | Tools3000 主题偏好 | `light`, `dark`, `system` |
+| `adm` | 当前进程是否提权运行 | `0`, `1` |
+
+### 槽 3：每月 1 次稳态模块与引擎桶（`GET /v1/mod` · 安装满 72 小时才触发）
+
+剥离版本、所有硬件信息与偏好设置；仅在客户端首次使用满 **72 小时**后每月最多发送 1 次，避免首日默认配置污染：
+
+```http
+# 常规月度稳态上报
+GET https://api.tools3000.org/v1/mod?f=cap,clp,dlg,gst,kc,sch,sp,td,te,use_cap,use_clp,use_ocr,use_pin,use_sch,use_sch_ft&ocr=winml_gpu&idx=500k_2m&c=6
+
+# 可选同月目录修订增量补报（当月已报旧目录后升级到新目录修订时触发，仅计新目录分母与新增项）
+GET https://api.tools3000.org/v1/mod?f=use_clp,use_inpaint,use_sch&ocr=winml_gpu&idx=500k_2m&c=6&cu=1
+```
+
+| 参数 | 含义 | 允许白名单 |
+| :--- | :--- | :--- |
+| `f` | 当前已开启的内置主模块、窗口子模块与当月真实触发过的子功能短码（逗号分隔去重；子功能仅布尔态，无频次、无路径、无内容、无时间戳） | 核心 15 项（含 `td`）+ 窗口 8 子模块（`wm_*`，`c>=2`）+ 子功能真实月活一期 8 项（`c>=4`：`use_cap`, `use_rec`, `use_ocr`, `use_tr`, `use_pq`, `use_fm_3p`, `use_draw`, `use_wf`）+ 子功能真实月活二期 9 项（`c>=5`：`use_pin`, `use_scroll`, `use_collage`, `use_sch_ft`, `use_sch_pin`, `use_hc`, `use_tr_win`, `use_cli_mcp`, `use_clp_trash`）+ 子功能真实月活三期 19 项（`c>=6`：`use_sch`, `use_clp`, `use_gst`, `use_dlg`, `use_te`, `use_ql`, `use_pv`, `use_td`, `use_cl`, `use_fl`, `use_sp`, `use_kc`, `use_rb`, `use_inpaint`, `use_cap_beauty`, `use_pin_live`, `use_ev_ipc`, `use_superpanel`, `use_backup`） |
+| `ocr` | 离线 OCR 最近实际运行的推理后端（绝不主动加载模型） | `none`, `winml_gpu`, `winml_cpu`, `opencv` |
+| `idx` | 搜索快照索引条数粗桶（只读头部，绝不唤醒搜索服务） | `off`, `lt500k`, `500k_2m`, `gt2m` |
+| `c` | 内置模块目录修订代号（用于新增功能分母隔离，非版本号） | 整数 `1`..`99`（当前 `c=6`） |
+| `cu` | 可选同月目录修订增量补报标记（仅递增 `mod_cat` 与 `since == c` 新增项，绝不重计主样本与旧项） | `0` 或 `1`（为 `1` 时要求 `c >= 2`，常规月报省略） |
+
+### 槽 4：每月 1 次核心默认偏好与粗粒度区域桶（`GET /v1/pref` · 安装满 72 小时才触发）
+
+与槽 1、槽 2、槽 3 彻底物理隔离（剥离版本、系统、语言、所有硬件信息与模块列表）；同样严格受 **72 小时**安装稳态门控，每月最多发送 1 次，由同一匿名开关（`/general/anonymousUpdatePing`）一键彻底停发（100% 向下兼容旧客户端 6 参数请求）：
+
+```http
+GET https://api.tools3000.org/v1/pref?sh=files&cp=toolbar&cg=std&sw=0&tm=free&sm=trim&mat=mica&rg=cn
+```
+
+| 参数 | 含义 | 允许白名单 |
+| :--- | :--- | :--- |
+| `sh` | 搜索空态默认启动页 | `files`, `launcher`, `recent` |
+| `cp` | 截图框选后默认动作 | `toolbar`, `pin`, `copy`, `ocr`, `translate` |
+| `cg` | 截图智能识别粒度 | `std`, `fine`, `off` |
+| `sw` | 是否接管系统 `Win+S` 快捷键 | `0`, `1` |
+| `tm` | 翻译引擎路由模式 | `free`, `byok`, `local` |
+| `sm` | 搜索后台服务内存策略 | `full`, `trim`, `stop` |
+| `mat` | 窗口背景材质偏好 | `mica`, `acrylic`, `solid` |
+| `rg` | Windows 系统地区粗桶（仅读取系统区域设置并映射 Top-20 白名单 + `other`，绝不读 IP 定位） | `cn`, `us`, `tw`, `hk`, `jp`, `kr`, `de`, `fr`, `gb`, `ru`, `br`, `es`, `it`, `pl`, `tr`, `vn`, `id`, `in`, `ca`, `au`, `other` |
+
+## 本地测试
+
+```powershell
+node --test infra/update-worker/test/worker.test.mjs
+```
+
+## 首次部署到 Cloudflare（约 3 分钟）
+
+```powershell
+cd infra/update-worker
+
+# 1. 登录 Cloudflare 账号
+npx wrangler login
+
+# 2. 创建 D1 聚合计数数据库（将输出的 database_id 填入 wrangler.toml）
+npx wrangler d1 create tools3000-stats
+
+# 3. 执行建表迁移
+npx wrangler d1 migrations apply tools3000-stats --remote
+
+# 4. 设置私人看板访问秘钥（用于查看 https://api.tools3000.org/stats?token=...）
+npx wrangler secret put STATS_TOKEN
+
+# 5. （可选）设置只读 GitHub Token 将上游限额从 60/h 提升至 5000/h
+# npx wrangler secret put GITHUB_TOKEN
+
+# 6. （可选）配置应用内免登录反馈一键直提专用 GitHub Fine-grained PAT（最小权限：仅 yuan278501381/Tools3000 单仓 Issues: Read and write）
+# npx wrangler secret put FEEDBACK_GITHUB_TOKEN
+
+# 7. 发布上线（自动绑定自定义域 https://api.tools3000.org 并签发 HTTPS 证书）
+npx wrangler deploy
+```
+
+## Cloudflare R2 国内高速下载镜像接入（`dl.tools3000.org` · 零出口流量费）
+
+Cloudflare R2 对公开自定义域（`dl.tools3000.org`）出站流量永久 **$0/GB**（免费层含 10 GB 存储与千万级读操作），结合客户端**双源并发竞速 + 官方 `SHA256SUMS.txt` 哈希与 Authenticode 零信任双验真**，可在不信任任何镜像节点的前提下显著加速国内安装包下载：
+
+1. **创建 R2 存储桶**：
+   ```powershell
+   npx wrangler r2 bucket create tools3000-releases
+   ```
+2. **绑定官方公开自定义域名 `dl.tools3000.org`**：
+   - 进入 Cloudflare Dashboard -> `R2 Object Storage` -> `tools3000-releases` -> `Settings` -> `Custom Domains`；
+   - 点击 `Connect Domain`，填写 `dl.tools3000.org`（自动完成 DNS 解析与全链路 HTTPS 证书签发）。
+3. **在网关启用镜像下发**：
+   - 在 `infra/update-worker/wrangler.toml` 中取消注释：
+     ```toml
+     [vars]
+     R2_PUBLIC_ORIGIN = "https://dl.tools3000.org"
+     ```
+   - 重新执行 `npx wrangler deploy`。网关仅放行白名单官方域 `https://dl.tools3000.org`，在保留 `browser_download_url` 永久指向官方 GitHub Releases 的同时，为每个受信任资产附加 `mirror_download_url: "https://dl.tools3000.org/releases/<tag>/<filename>"` 与顶层 `mirror_origin`。
+4. **配置发版自动同步凭据**：
+   - 在 Cloudflare Dashboard -> `R2` -> `Manage R2 API Tokens` 创建仅限 `tools3000-releases` 桶的 `Object Read & Write` Token；
+   - 在本地发布环境或 CI Secrets 中配置以下环境变量（未配置时 `scripts/release.ps1` 自动 `[INFO]` 优雅跳过，绝不阻断 GitHub Release 正常发版）：
+     - `T3K_R2_ACCOUNT_ID`：Cloudflare Account ID
+     - `T3K_R2_ACCESS_KEY_ID`：R2 S3 Access Key ID
+     - `T3K_R2_SECRET_ACCESS_KEY`：R2 S3 Secret Access Key
+     - `T3K_R2_BUCKET`：目标存储桶名称（可选，默认 `tools3000-releases`）
+   - 若本地已登录 `wrangler` 且希望免 S3 密钥上传，也可单独设置 `T3K_R2_USE_WRANGLER=1`（脚本自动走 `wrangler r2 object put --remote` 双策略回退）。
+   - 手动补传示例：
+     ```powershell
+     node scripts/upload-r2-release.mjs --tag v1.8.0 --asset release_assets/Tools3000-v1.8.0-Setup.exe --asset release_assets/Tools3000-v1.8.0-win-x64-portable.zip --asset release_assets/SHA256SUMS.txt
+     ```
+
+## 应用内免登录反馈边缘直提网关（`POST /v1/feedback` & `GET /v1/feedback/asset/:id`）
+
+- **零 IP / 零设备指纹契约**：严格继承全站零隐私铁律——源码不读取 `CF-Connecting-IP` / `X-Forwarded-For` / `Cookie` / `User-Agent`，D1 迁移文件 [`migrations/0002_feedback_relay.sql`](./migrations/0002_feedback_relay.sql) 绝无任何 IP 列、设备 ID 列或用户代理列。
+- **反垃圾与防刷护栏（零 IP 方案）**：
+  - 客户端本地完成轻量 SHA-256 PoW（`X-Tools3000-Pow-Challenge: t3k-<unixSec>` 偏差 <= ±900 秒，`X-Tools3000-Pow-Nonce` 满足 4 位十六进制前导 `0`）；
+  - D1 `feedback_pow_nonces` 强制单次防重放并自动清理过期记录；
+  - D1 `feedback_rate_buckets` 实施全局小时/天总限流（默认每小时 30 条、每天 150 条），超限返回 `429 {"ok":false,"error":"rate_limited"}`，客户端自动无损降级为本地 `.zip` + 预填 GitHub Issue。
+- **$0/月无 R2 高清多图分片承载**：
+  - 支持最多 5 张 PNG/JPEG/WebP 截图（单张 <= 2.5 MB，总计 <= 6 MB），严格校验真实图片文件头魔术字节防止伪造载荷；
+  - 按 512 KiB Base64 分片存入 D1 `feedback_assets` + `feedback_asset_chunks`（90 天 TTL 惰性清理），避开 D1 单行 1 MB 上限；
+  - 通过 `GET /v1/feedback/asset/<32位hex>` 以只读二进制流内嵌渲染于 GitHub Issue，响应头强制 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'` 与 24 小时不可变缓存。
+- **最小权限凭证配置 (`FEEDBACK_GITHUB_TOKEN`)**：
+  1. 在 GitHub `Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens` 新建 Token；
+  2. `Repository access` 仅选择单个仓库 `yuan278501381/Tools3000`；
+  3. `Repository permissions` 仅开启 **`Issues: Read and write`**（其余权限全部保持 `No access`）；
+  4. 执行 `npx wrangler secret put FEEDBACK_GITHUB_TOKEN` 写入 Cloudflare 加密 Secret；未配置时接口安全返回 `503 {"ok":false,"error":"relay_not_configured"}`。
+
+## 接口清单
+
+- `GET /v1/health`：公开健康检查（返回 `zero_pii: true`）。
+- `GET /v1/latest`：更新检查缓存接口与活跃聚合计数（与 GitHub Release JSON 兼容，仅透传官方信任下载链接）。
+- `GET /v1/env`：每月 1 次静态环境粗桶聚合接口（当场拆散为独立单维计数，0 原报文留存）。
+- `GET /v1/mod`：满 72h 稳态内置模块启用态、子功能月活（`c=6`，59 项全量目录）与引擎粗桶聚合接口（当场拆散为独立单维计数）。
+- `GET /v1/pref`：满 72h 稳态 8 项核心默认偏好与 Windows Top-20 粗粒度区域聚合接口（当场拆散为独立单维计数，0 IP、0 原报文留存，100% 向下兼容旧版 6 参数请求）。
+- `POST /v1/feedback`：应用内免登录反馈一键直提接口（SHA-256 PoW + D1 防重放 + 全局零 IP 限流 + 多图魔术字节校验与 512 KiB D1 分片托管 + 兜底脱敏 + 自动建单并回传 `#IssueNumber`）。
+- `GET /v1/feedback/asset/:id`：脱敏反馈截图只读二进制分发接口（严格 32 位十六进制 ID、90 天 TTL、`nosniff` + `CSP: default-src 'none'`）。
+- `GET /v1/public-stats`：面向官网公开统计页（`https://tools3000.org/stats.html`）的免 Token 只读聚合 JSON 接口，输出近 30 天 DAU、近 12 周 ISO WAU（`weeklySeries`）、近 12 个月 MAU、前日/上上周基准与全套四槽分布，启用 CORS 与 5 分钟边缘缓存保护 D1 免费额度。
+- `GET /v1/stats`：需携带 `Authorization: Bearer <STATS_TOKEN>` 或 `?token=<STATS_TOKEN>`，返回实时无缓存 JSON 聚合统计。
+- `GET /stats`：需携带 `?token=<STATS_TOKEN>`，渲染零外部 CDN 深浅自适应私人统计看板。

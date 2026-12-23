@@ -1,0 +1,2268 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" id="metaThemeColor" content="#090d16" />
+  <title>Tools3000 — Native C++20 &amp; Rust 13-in-1 Productivity Suite for Windows</title>
+  <meta name="description" content="Replace scattered Windows utilities without all-in-one bloat — every module toggles independently (off = unloaded, zero background usage). ~15 MB native C++20/Rust binary: instant file/content/app/bookmark search (+ 350 KB MCP), persistent clipboard, offline OCR &amp; in-place/quick translate, Ctrl+G file dialog jump, cinema auto-zoom studio, double-Ctrl interactive zoom, pro-app auto-bypass &amp; E2E cloud sync." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Tools3000 — Modular Native C++20 &amp; Rust Windows Utility Suite" />
+  <meta property="og:description" content="Zero Electron, ~15 MB idle RAM, every tool independently toggleable (disabled = unloaded, zero background usage). Instant NTFS/content/app/bookmark search + 350 KB MCP, persistent clipboard, offline OCR &amp; translate, Ctrl+G dialog jump, cinema zoom &amp; E2E cloud sync." />
+  <meta property="og:url" content="https://tools3000.org/" />
+  <meta property="og:image" content="https://assets.tools3000.org/images/social-preview-1280x640.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://assets.tools3000.org/images/social-preview-1280x640.png" />
+  <link rel="icon" type="image/svg+xml" href="./logo.svg" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --font-sans: 'Inter Variable', 'Plus Jakarta Sans', 'Segoe UI Variable Text', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', sans-serif;
+      --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+      --bg: #090d16;
+      --bg-elevated: rgba(13, 19, 33, 0.84);
+      --bg-card: rgba(20, 29, 48, 0.72);
+      --bg-card-hover: rgba(28, 40, 66, 0.84);
+      --bg-well: rgba(9, 13, 22, 0.72);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(99, 102, 241, 0.48);
+      --text: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --primary: #6366f1;
+      --primary-hover: #4f46e5;
+      --primary-soft: rgba(99, 102, 241, 0.14);
+      --accent: #0ea5e9;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --danger: #ef4444;
+      --shadow-card: 0 12px 32px -16px rgba(0, 0, 0, 0.55);
+      --glow: radial-gradient(circle at 18% 0%, rgba(99, 102, 241, 0.22), transparent 46%),
+              radial-gradient(circle at 84% 6%, rgba(14, 165, 233, 0.18), transparent 42%);
+    }
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg: #f8fafc;
+      --bg-elevated: rgba(255, 255, 255, 0.90);
+      --bg-card: rgba(255, 255, 255, 0.96);
+      --bg-card-hover: #ffffff;
+      --bg-well: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(79, 70, 229, 0.36);
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #475569;
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --primary-soft: rgba(79, 70, 229, 0.10);
+      --accent: #0284c7;
+      --emerald: #059669;
+      --emerald-soft: rgba(5, 150, 105, 0.10);
+      --danger: #dc2626;
+      --shadow-card: 0 10px 26px -14px rgba(15, 23, 42, 0.14);
+      --glow: radial-gradient(circle at 18% 0%, rgba(99, 102, 241, 0.11), transparent 46%),
+              radial-gradient(circle at 84% 6%, rgba(14, 165, 233, 0.09), transparent 42%);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+      overflow-x: clip;
+    }
+    body {
+      font-family: var(--font-sans);
+      font-weight: 500;
+      line-height: 1.58;
+      background-color: var(--bg);
+      background-image: var(--glow);
+      background-attachment: fixed;
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: clip;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .num { font-variant-numeric: tabular-nums lining-nums; font-feature-settings: "tnum" 1; }
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; }
+    :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 24px;
+      container-type: inline-size;
+    }
+
+    /* ── Navbar ─────────────────────────────────────────────────────────────── */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border);
+      padding-top: env(safe-area-inset-top, 0px);
+    }
+    .nav-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 750;
+      font-size: 1.12rem;
+      letter-spacing: -0.02em;
+      flex-shrink: 0;
+    }
+    .brand img { width: 28px; height: 28px; display: block; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.9rem;
+      font-weight: 550;
+      color: var(--text-muted);
+    }
+    .nav-links a { transition: color 0.15s; white-space: nowrap; }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.16s, background 0.16s, transform 0.16s;
+    }
+    .pill-btn:hover { border-color: var(--border-strong); background: var(--bg-card-hover); transform: translateY(-1px); }
+    .pill-btn--icon { width: 36px; padding: 0; }
+    .menu-toggle { display: none; }
+
+    /* Mobile Drawer */
+    .mobile-drawer {
+      display: none;
+      border-top: 1px solid var(--border);
+      background: var(--bg-elevated);
+      padding: 12px 20px 18px;
+    }
+    .mobile-drawer.open { display: block; }
+    .mobile-drawer__links {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .mobile-drawer__link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .mobile-drawer__cta {
+      display: flex;
+      gap: 8px;
+    }
+    .mobile-drawer__cta a { flex: 1; justify-content: center; padding: 10px 12px; font-size: 0.88rem; }
+
+    /* ── Hero ───────────────────────────────────────────────────────────────── */
+    .hero { padding: 64px 0 36px; text-align: center; }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--primary-soft);
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 20px;
+      max-width: 100%;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); flex-shrink: 0; }
+    .hero h1 {
+      font-size: clamp(1.95rem, 4.6vw, 3.55rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      max-width: 920px;
+      margin: 0 auto 18px;
+    }
+    .grad {
+      background: linear-gradient(135deg, #818cf8 0%, #38bdf8 52%, #34d399 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-sub {
+      font-size: clamp(0.96rem, 1.45vw, 1.14rem);
+      color: var(--text-muted);
+      max-width: 820px;
+      margin: 0 auto 28px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 46px;
+      padding: 12px 24px;
+      border-radius: 12px;
+      background: var(--primary);
+      color: #ffffff;
+      font-weight: 650;
+      font-size: 0.95rem;
+      box-shadow: 0 10px 28px -8px rgba(99, 102, 241, 0.6);
+      transition: background 0.16s, transform 0.16s;
+    }
+    .btn-primary:hover { background: var(--primary-hover); transform: translateY(-1px); }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 46px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.94rem;
+      transition: border-color 0.16s, background 0.16s, transform 0.16s;
+    }
+    .btn-secondary:hover { border-color: var(--border-strong); background: var(--bg-card-hover); transform: translateY(-1px); }
+
+    /* Mobile-only Companion Banner */
+    .mobile-banner {
+      display: none;
+      max-width: 680px;
+      margin: 0 auto 20px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      background: var(--primary-soft);
+      text-align: left;
+      gap: 10px;
+      flex-direction: column;
+    }
+    .mobile-banner.visible { display: flex; }
+    .mobile-banner__top {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+    .mobile-banner__top svg { flex-shrink: 0; margin-top: 2px; color: var(--primary); }
+    .mobile-banner__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .mobile-banner__actions .pill-btn { flex: 1 1 130px; min-height: 38px; }
+
+    /* CLI Multi-Tab Box */
+    .cli-wrap {
+      max-width: 720px;
+      margin: 0 auto 38px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      overflow: hidden;
+      text-align: left;
+      box-shadow: var(--shadow-card);
+    }
+    .cli-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-well);
+    }
+    .cli-tab-group { display: flex; gap: 6px; }
+    .cli-tab {
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.83rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .cli-tab.active {
+      background: var(--bg-card);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .cli-body {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 14px;
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
+    }
+    .cli-body code {
+      min-width: 0;
+      flex: 1;
+      overflow-x: auto;
+      white-space: nowrap;
+      color: var(--text);
+      scrollbar-width: thin;
+      padding-bottom: 2px;
+    }
+
+    /* Stats */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 36px;
+    }
+    .stat-card {
+      padding: 18px 20px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      text-align: left;
+      box-shadow: var(--shadow-card);
+    }
+    .stat-val { font-size: clamp(1.4rem, 2.3vw, 1.8rem); font-weight: 800; letter-spacing: -0.02em; margin-bottom: 4px; }
+    .stat-lbl { font-size: 0.85rem; color: var(--text-muted); line-height: 1.4; }
+
+    /* ── Sections ───────────────────────────────────────────────────────────── */
+    section { padding: 40px 0; scroll-margin-top: 72px; }
+    .sec-head { text-align: center; margin-bottom: 28px; }
+    .sec-head h2 {
+      font-size: clamp(1.45rem, 2.8vw, 2.15rem);
+      font-weight: 750;
+      letter-spacing: -0.025em;
+      margin-bottom: 8px;
+      line-height: 1.22;
+    }
+    .sec-head p { color: var(--text-muted); font-size: 0.96rem; max-width: 700px; margin: 0 auto; }
+
+    /* ── Interactive Demo Theater ────────────────────────────────────────────── */
+    .theater {
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--bg-card);
+      padding: 18px;
+      box-shadow: var(--shadow-card);
+    }
+    .demo-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+      justify-content: center;
+    }
+    .demo-tab {
+      padding: 8px 14px;
+      min-height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+    .demo-tab.active, .demo-tab:hover {
+      color: #ffffff;
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+    .demo-stage {
+      position: relative;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #050811;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      touch-action: pan-y;
+    }
+    .demo-media-wrap {
+      position: relative;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #050811;
+      cursor: zoom-in;
+    }
+    .demo-stage img {
+      width: 100%;
+      max-height: 600px;
+      object-fit: contain;
+      display: block;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    .demo-zoom-pill {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(9, 13, 22, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #f8fafc;
+      font-size: 0.83rem;
+      font-weight: 600;
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+    }
+    .demo-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-elevated);
+    }
+    .demo-caption {
+      flex: 1;
+      min-width: 0;
+      font-size: 0.89rem;
+      color: var(--text-secondary);
+      text-align: left;
+      line-height: 1.48;
+    }
+    .demo-pager {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .demo-count {
+      font-family: var(--font-mono);
+      font-size: 0.83rem;
+      font-weight: 650;
+      color: var(--text-muted);
+      min-width: 42px;
+      text-align: center;
+    }
+
+    /* ── Flagship Benchmark Showcase (Dual-Tab Proof Frame) ─────────────────── */
+    .bench-theater {
+      border-color: color-mix(in srgb, var(--emerald) 30%, var(--border));
+      background: linear-gradient(180deg, color-mix(in srgb, var(--emerald) 5%, var(--bg-card)), var(--bg-card));
+    }
+    .bench-head-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .bench-tabs {
+      display: inline-flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .bench-pills {
+      display: inline-flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .bench-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.80rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+    }
+    .bench-pill--em {
+      color: var(--emerald);
+      border-color: color-mix(in srgb, var(--emerald) 38%, var(--border));
+      background: color-mix(in srgb, var(--emerald) 10%, var(--bg-elevated));
+    }
+    .bench-stage img {
+      max-height: 760px;
+      padding: 6px;
+      background: #090d16;
+    }
+    .bench-bar {
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .bench-cta {
+      padding: 9px 16px;
+      font-size: 0.87rem;
+      white-space: nowrap;
+    }
+
+    /* ── Bento 13 Tools with Category Filter ────────────────────────────────── */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 22px;
+    }
+    .filter-pill {
+      padding: 7px 14px;
+      min-height: 36px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .filter-pill.active, .filter-pill:hover {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      color: var(--text);
+    }
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .bento-card {
+      padding: 20px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      box-shadow: var(--shadow-card);
+      transition: border-color 0.16s, transform 0.16s, background 0.16s;
+    }
+    .bento-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-card-hover);
+      transform: translateY(-2px);
+    }
+    .bento-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .bento-title { font-size: 1rem; font-weight: 700; line-height: 1.35; }
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 0.83rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      background: var(--bg-well);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .bento-desc { font-size: 0.88rem; color: var(--text-muted); line-height: 1.5; }
+
+    /* ── Architecture Deep-Dive 2x2 Grid (Sync, Privacy, MCP, Footprint) ───── */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      align-items: stretch;
+    }
+    .panel {
+      padding: 24px;
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: var(--shadow-card);
+      min-width: 0;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .panel-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--primary-soft);
+      color: var(--primary);
+      flex-shrink: 0;
+    }
+    .panel-icon--emerald { background: var(--emerald-soft); color: var(--emerald); }
+    .panel h3 { font-size: 1.16rem; font-weight: 750; line-height: 1.3; }
+    .panel-desc { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.55; }
+    .feature-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .feature-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+      line-height: 1.48;
+    }
+    .feature-list li svg { flex-shrink: 0; margin-top: 3px; color: var(--emerald); }
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .bento-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 10px;
+    }
+    .bento-tag {
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--bg-well);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+    .bento-replaces {
+      margin-top: 9px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      font-size: 0.80rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .bento-replaces strong { color: var(--accent); font-weight: 700; }
+    .tag-chip {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-well);
+      font-family: var(--font-mono);
+      font-size: 0.83rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    pre {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #070b13;
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      font-family: var(--font-mono);
+      font-size: 0.83rem;
+      overflow-x: auto;
+      line-height: 1.5;
+      max-width: 100%;
+    }
+    .panel-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .bar-row { margin-top: 12px; }
+    .bar-meta { display: flex; justify-content: space-between; gap: 10px; font-size: 0.86rem; margin-bottom: 6px; font-weight: 600; }
+    .bar-track { height: 12px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); overflow: hidden; }
+    .bar-fill-good { height: 100%; width: 3%; min-width: 14px; background: var(--emerald); border-radius: 999px; }
+    .bar-fill-heavy { height: 100%; width: 96%; background: var(--danger); border-radius: 999px; }
+    .ram-foot { font-size: 0.85rem; color: var(--text-muted); line-height: 1.5; }
+
+    /* ── Lightbox Modal ─────────────────────────────────────────────────────── */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(5, 8, 17, 0.90);
+      backdrop-filter: blur(10px);
+    }
+    .lightbox.open { display: flex; }
+    .lightbox__inner {
+      position: relative;
+      max-width: 96vw;
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .lightbox__inner img {
+      max-width: 96vw;
+      max-height: 80vh;
+      object-fit: contain;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .lightbox__cap {
+      color: #e2e8f0;
+      font-size: 0.9rem;
+      text-align: center;
+      max-width: 720px;
+    }
+    .lightbox__close {
+      position: fixed;
+      top: calc(16px + env(safe-area-inset-top, 0px));
+      right: 16px;
+      width: 42px;
+      height: 42px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(15, 23, 42, 0.85);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    /* ── Mobile Sticky Bottom Bar ───────────────────────────────────────────── */
+    .mobile-dock {
+      display: none;
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      z-index: 55;
+      padding: 8px;
+      border-radius: 16px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.5);
+      align-items: center;
+      gap: 8px;
+      opacity: 0;
+      transform: translateY(18px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .mobile-dock.visible {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    .mobile-dock__btn {
+      flex: 1;
+      min-height: 40px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      font-weight: 650;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .mobile-dock__btn--primary { background: var(--primary); color: #ffffff; border: none; }
+    .mobile-dock__btn--ghost { background: var(--bg-card); color: var(--text); border: 1px solid var(--border); }
+    .mobile-dock__top {
+      width: 40px;
+      height: 40px;
+      flex: 0 0 40px;
+      padding: 0;
+    }
+
+    /* ── Community & QQ Group Modal ─────────────────────────────────────────── */
+    .community-card {
+      margin-top: 24px;
+      padding: 22px 24px;
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .community-meta {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      flex: 1 1 320px;
+      min-width: 0;
+    }
+    .community-meta h3 {
+      font-size: 1.06rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-bottom: 4px;
+    }
+    .community-meta p {
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      line-height: 1.55;
+    }
+    .community-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .qq-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border-strong);
+      background: var(--primary-soft);
+      color: var(--text);
+      font-size: 0.86rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .qq-badge code {
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--text);
+    }
+    .qq-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 110;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(5, 8, 17, 0.78);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .qq-modal.open { display: flex; }
+    .qq-modal__card {
+      position: relative;
+      width: min(376px, 94vw);
+      padding: 24px 22px 22px;
+      border-radius: 20px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 14px;
+    }
+    .qq-modal__close {
+      position: absolute;
+      top: 12px;
+      inset-inline-end: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .qq-modal__close:hover {
+      background: var(--bg-card-hover);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .qq-modal__title {
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--text);
+      padding-inline: 28px;
+    }
+    .qq-modal__sub {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+    .qq-modal__qr-wrap {
+      padding: 10px;
+      border-radius: 16px;
+      background: #ffffff;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 10px 28px -14px rgba(15, 23, 42, 0.35);
+    }
+    .qq-modal__qr-wrap img {
+      display: block;
+      width: min(244px, 66vw);
+      height: auto;
+      border-radius: 10px;
+    }
+    .qq-modal__foot {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-well);
+    }
+    .qq-modal__id {
+      font-family: var(--font-mono);
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    /* ── Footer ─────────────────────────────────────────────────────────────── */
+    footer {
+      margin-top: 48px;
+      padding: 32px 0 calc(32px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+    .foot-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .foot-links { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+    .foot-links a:hover, .foot-link-btn:hover { color: var(--text); }
+    .foot-link-btn {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: inherit;
+      font-size: inherit;
+      font-weight: 550;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: color 0.15s;
+    }
+
+    /* ── Container & Responsive Breakpoints (PC / Tablet / Mobile) ──────────── */
+    @container (max-width: 960px) {
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .arch-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @container (max-width: 620px) {
+      .bento-grid { grid-template-columns: minmax(0, 1fr); }
+      .demo-bar { flex-direction: column; align-items: stretch; }
+      .demo-pager { justify-content: space-between; }
+    }
+
+    @media (max-width: 860px) {
+      .nav-links { display: none; }
+      .nav-github-desktop { display: none; }
+      .menu-toggle { display: inline-flex; }
+    }
+
+    @media (max-width: 680px) {
+      body { background-attachment: scroll; }
+      .container { padding: 0 16px; }
+      .nav-inner { padding: 10px 16px; }
+      .hero { padding: 36px 0 24px; }
+      .hero-badge { font-size: 0.83rem; padding: 5px 12px; }
+      .cta-row { flex-direction: column; align-items: stretch; }
+      .cta-row a { width: 100%; }
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .stat-card { padding: 14px; }
+      .theater { padding: 12px; border-radius: 16px; }
+      .demo-tabs {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+        padding-bottom: 6px;
+        margin-bottom: 12px;
+        scrollbar-width: none;
+      }
+      .demo-tabs::-webkit-scrollbar { display: none; }
+      .demo-tab { scroll-snap-align: center; }
+      .filter-bar {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        padding-bottom: 6px;
+        scrollbar-width: none;
+      }
+      .filter-bar::-webkit-scrollbar { display: none; }
+      .panel { padding: 18px; }
+      .mobile-dock { display: flex; }
+      footer { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+    }
+    /* ── 16-Language On-Demand Selector & Arabic RTL Support ───────────────── */
+    .lang-menu-wrap { position: relative; display: inline-flex; align-items: center; }
+    .lang-popover {
+      display: none;
+      position: absolute;
+      top: calc(100% + 8px);
+      inset-inline-end: 0;
+      width: min(368px, calc(100vw - 24px));
+      max-height: min(440px, 72vh);
+      overflow-y: auto;
+      padding: 6px;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: var(--shadow-card);
+      z-index: 120;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .lang-popover.open { display: grid; }
+    .lang-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 9px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.83rem;
+      font-weight: 600;
+      text-align: start;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .lang-option:hover { background: var(--bg-card-hover); color: var(--text); }
+    .lang-option.active { background: var(--primary-soft); border-color: var(--border-strong); color: var(--text); }
+    .lang-option__badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 24px; height: 18px; padding: 0 4px; border-radius: 4px;
+      background: var(--bg-well); border: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .lang-option.active .lang-option__badge { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .lang-option__name { overflow: hidden; text-overflow: ellipsis; }
+    html[dir="rtl"], html:lang(ar) { --font-sans: 'Segoe UI', 'Tahoma', 'Segoe UI Variable Text', -apple-system, BlinkMacSystemFont, sans-serif; }
+    html[dir="rtl"] *, html:lang(ar) * { letter-spacing: 0 !important; }
+    html[dir="rtl"] code, html[dir="rtl"] pre, html[dir="rtl"] .kbd, html[dir="rtl"] .cli-code { direction: ltr; unicode-bidi: isolate; }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-inner">
+      <a href="#" class="brand">
+        <img src="./logo.svg" alt="Tools3000 logo" />
+        <span>Tools3000</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#demos" data-i18n="navDemos">Live Demos</a>
+        <a href="#benchmark" data-i18n="navCompare">Compare</a>
+        <a href="#modules" data-i18n="navModules">Modular Tools</a>
+        <a href="#architecture" data-i18n="navSync">Sync &amp; Privacy</a>
+        <a href="#mcp" data-i18n="navMcp">MCP &amp; Kernel</a>
+        <a href="./stats.html" data-i18n="navStats">Public Stats</a>
+        <a href="https://github.com/yuan278501381/Tools3000/releases" target="_blank" rel="noopener" data-i18n="navReleases">Releases</a>
+      </nav>
+      <div class="nav-actions">
+        <div class="lang-menu-wrap" id="langMenuWrap">
+          <button type="button" class="pill-btn" id="langBtn" aria-label="Switch language" aria-haspopup="listbox" aria-expanded="false">English</button>
+          <div class="lang-popover" id="langPopover" role="listbox" aria-label="Languages"></div>
+        </div>
+        <button type="button" class="pill-btn pill-btn--icon" id="themeBtn" aria-label="Toggle color theme" title="Toggle color theme">
+          <svg id="themeIconSun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg id="themeIconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+        <a class="pill-btn nav-github-desktop" href="https://github.com/yuan278501381/Tools3000" target="_blank" rel="noopener">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+          <span>GitHub</span>
+        </a>
+        <button type="button" class="pill-btn pill-btn--icon menu-toggle" id="menuToggleBtn" aria-label="Menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="mobile-drawer" id="mobileDrawer">
+      <div class="mobile-drawer__links">
+        <a class="mobile-drawer__link" href="#demos" data-i18n="navDemos">Live Demos</a>
+        <a class="mobile-drawer__link" href="#benchmark" data-i18n="navCompare">Compare</a>
+        <a class="mobile-drawer__link" href="#modules" data-i18n="navModules">Modular Tools</a>
+        <a class="mobile-drawer__link" href="#architecture" data-i18n="navSync">Sync &amp; Privacy</a>
+        <a class="mobile-drawer__link" href="./stats.html" data-i18n="navStats">Public Stats</a>
+      </div>
+      <div class="mobile-drawer__cta">
+        <a class="btn-secondary" href="https://github.com/yuan278501381/Tools3000/releases" target="_blank" rel="noopener" data-i18n="navReleases">Releases</a>
+        <a class="btn-primary" href="https://github.com/yuan278501381/Tools3000" target="_blank" rel="noopener" data-i18n="viewSource">Star on GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" id="top">
+      <div class="hero-badge">
+        <span class="dot"></span>
+        <span data-i18n="heroBadge">v1.7.17 Released · Native C++20 &amp; Rust · Zero Electron · GPL-3.0</span>
+      </div>
+      <h1 data-i18n-html="heroTitle">15 Modular Windows Power Tools.<br /><span class="grad">One ~15 MB Native Microkernel.</span></h1>
+      <p class="hero-sub" data-i18n="heroSub">Replace scattered utilities without all-in-one bloat — toggle every module independently (disabled tools unload completely with zero background usage). Pick only what you need: instant file, full-text, app, bookmark &amp; command search (+ 350 KB MCP), native Window Manager (SnapZones / Workspaces / Fluent Alt+Tab), Keyboard Remapper (with CapsLock layer), persistent clipboard, 8-language offline OCR with in-place &amp; quick translate, Ctrl+G file dialog jump, cinema auto-zoom studio, double-Ctrl interactive zoom, pro-app &amp; PPT auto-bypass, and E2E-encrypted cloud sync.</p>
+
+      <div class="cta-row">
+        <a class="btn-primary" href="https://github.com/yuan278501381/Tools3000/releases/latest/download/Tools3000-v1.7.17-Setup.exe">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span data-i18n="dlInstaller">Download Installer (v1.7.17)</span>
+        </a>
+        <a class="btn-secondary" href="https://github.com/yuan278501381/Tools3000/releases/latest/download/Tools3000-v1.7.17-win-x64-portable.zip">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span data-i18n="dlPortable">Portable ZIP (No Install)</span>
+        </a>
+        <a class="btn-secondary" href="https://github.com/yuan278501381/Tools3000" target="_blank" rel="noopener">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span data-i18n="viewSource">Star on GitHub</span>
+        </a>
+      </div>
+
+      <p role="note" style="max-width:740px;margin:14px auto 0;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface-soft, rgba(59,130,246,0.06));color:var(--text-secondary);font-size:0.85rem;font-weight:500;line-height:1.55;display:flex;align-items:flex-start;justify-content:center;gap:8px;text-align:left;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex-shrink:0;margin-top:3px;color:var(--accent);"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        <span data-i18n="upgradeBridgeTip">Upgrading Installer from v1.7.4 - v1.7.12? Please run the v1.7.13 installer once over your existing copy (all settings and data are preserved). Starting from v1.7.13, automatic in-app updates via official Ed25519 signatures work normally again. Portable ZIP and Scoop users are not affected.</span>
+      </p>
+
+      <div class="mobile-banner" id="mobileBanner" role="note">
+        <div class="mobile-banner__top">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span data-i18n="mobileTip">Browsing on a phone or tablet? Tools3000 runs natively on Windows 10/11 (x64 &amp; ARM64). Save this link to install on your PC later.</span>
+        </div>
+        <div class="mobile-banner__actions">
+          <button type="button" class="pill-btn" id="copyPageLinkBtn" data-i18n="copyPcLink">Copy Link for PC</button>
+          <a class="pill-btn" href="https://github.com/yuan278501381/Tools3000" target="_blank" rel="noopener" data-i18n="starForLater">Star on GitHub</a>
+        </div>
+      </div>
+
+      <div class="cli-wrap">
+        <div class="cli-tabs">
+          <div class="cli-tab-group" role="tablist" aria-label="Install method">
+            <button type="button" class="cli-tab active" data-cli="scoop" role="tab" aria-selected="true">Scoop</button>
+            <button type="button" class="cli-tab" data-cli="winget" role="tab" aria-selected="false">WinGet</button>
+          </div>
+          <button type="button" class="pill-btn" id="copyCliBtn" data-i18n="copyBtn" style="min-height:30px;padding:4px 10px;">Copy</button>
+        </div>
+        <div class="cli-body">
+          <code id="cliCmd">scoop bucket add tools3000 https://github.com/yuan278501381/Tools3000 &amp;&amp; scoop install tools3000</code>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-val num">~15 MB</div>
+          <div class="stat-lbl" data-i18n="stat1">Idle RAM (0 MB optional search sleep)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val num">&lt; 5 ms</div>
+          <div class="stat-lbl" data-i18n="stat2">Million-file NTFS MFT + USN query</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val num">350 KB</div>
+          <div class="stat-lbl" data-i18n="stat3">Zero-dependency Rust CLI &amp; MCP server</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val num" data-i18n="stat4Val">16 Langs</div>
+          <div class="stat-lbl" data-i18n="stat4">UI + 50-lang offline OCR &amp; in-place translation</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="demos">
+      <div class="sec-head">
+        <h2 data-i18n="demoTitle">See It in Action</h2>
+        <p data-i18n="demoSub">Real native recordings on Windows 11 — swipe or tap to zoom on mobile, zero mockups.</p>
+      </div>
+      <div class="theater">
+        <div class="demo-tabs" id="demoTabs" role="tablist"></div>
+        <div class="demo-stage" id="demoStage">
+          <div class="demo-media-wrap" id="demoMediaWrap">
+            <img id="demoImg" src="https://assets.tools3000.org/images/en-US/search_demo.webp" alt="Tools3000 feature demonstration" loading="eager" />
+            <span class="demo-zoom-pill">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              <span data-i18n="tapZoom">Zoom</span>
+            </span>
+          </div>
+          <div class="demo-bar">
+            <div class="demo-caption" id="demoCaption"></div>
+            <div class="demo-pager">
+              <button type="button" class="pill-btn pill-btn--icon" id="demoPrevBtn" aria-label="Previous demo">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <span class="demo-count num" id="demoCount">1 / 10</span>
+              <button type="button" class="pill-btn pill-btn--icon" id="demoNextBtn" aria-label="Next demo">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmark">
+      <div class="sec-head">
+        <h2 data-i18n="benchTitle">Real-World Benchmarks: 1 Native App vs 8 Separate Tools</h2>
+        <p data-i18n="benchSub">40 isolated Windows 11 hardware runs on 3.08M real NTFS files — transparent Private WS, Private Commit &amp; GPU VRAM disclosure.</p>
+      </div>
+      <div class="theater bench-theater">
+        <div class="bench-head-bar">
+          <div class="bench-tabs" id="benchTabs" role="tablist" aria-label="Benchmark charts">
+            <button type="button" class="demo-tab active" data-bench="showdown" role="tab" aria-selected="true" data-i18n="benchTab1">Stack Totals &amp; Live Timeline</button>
+            <button type="button" class="demo-tab" data-bench="workload" role="tab" aria-selected="false" data-i18n="benchTab2">8 Active Workloads: T0 -> Peak -> +30s</button>
+            <button type="button" class="demo-tab" data-bench="landscape" role="tab" aria-selected="false" data-i18n="benchTab3">28 Granular Tools Parity Map</button>
+          </div>
+          <div class="bench-pills">
+            <span class="bench-pill bench-pill--em" data-i18n="benchPill1">14.5 MB vs 1,181 MB (81.7x)</span>
+            <span class="bench-pill" data-i18n="benchPill2">0.0 MB VRAM</span>
+            <span class="bench-pill" data-i18n="benchPill3">96.9 MB vs 1,195 MB Disk</span>
+          </div>
+        </div>
+        <div class="demo-stage bench-stage">
+          <div class="demo-media-wrap" id="benchMediaWrap">
+            <img id="benchImg" src="https://assets.tools3000.org/images/compare/memory-showdown-en.svg" alt="Tools3000 vs 8 Separate Utilities: Real-Machine Isolated Memory Benchmark" loading="lazy" />
+            <span class="demo-zoom-pill">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              <span data-i18n="tapZoom">Zoom</span>
+            </span>
+          </div>
+          <div class="demo-bar bench-bar">
+            <div class="demo-caption" id="benchCaption" data-i18n="benchCapShowdown">Same 8 sequential tasks from launch to active use to +30s idle — PixPin retained floor ratchets to 255 MB while Tools3000 drops straight back to 5–20 MB.</div>
+            <a class="btn-primary bench-cta" id="benchCompareLink" href="./compare.html" data-i18n="openCompareBtn">Compare 11 Tools &amp; Calculate RAM -&gt;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="modules">
+      <div class="sec-head">
+        <h2 data-i18n="modTitle">Modular by Design — Pick 1 Tool or All 15</h2>
+        <p data-i18n="modSub">Love single-purpose tools without juggling 10 background processes? Toggle every module independently — disabled tools unload completely with zero background usage.</p>
+      </div>
+      <div class="filter-bar" id="moduleFilters" role="tablist" aria-label="Filter modules"></div>
+      <div class="bento-grid" id="bentoGrid"></div>
+    </section>
+
+    <section id="architecture">
+      <div class="sec-head">
+        <h2 data-i18n="archTitle">Built for Multi-PC Workflows, Privacy &amp; Pro Software</h2>
+        <p data-i18n="archSub">Local-first by default with zero PII or tracking, transparent opt-out update gateway, optional E2E-encrypted cloud sync, and automatic conflict avoidance in pro apps.</p>
+      </div>
+      <div class="arch-grid">
+        <div class="panel">
+          <div>
+            <div class="panel-head">
+              <span class="panel-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+              </span>
+              <h3 data-i18n="syncTitle">E2E-Encrypted Multi-PC Config Sync</h3>
+            </div>
+            <p class="panel-desc" data-i18n="syncDesc">Back up and restore your settings, hotkeys, scope rules &amp; custom Lua scripts across PCs without creating an account.</p>
+            <ul class="feature-list">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="syncBullet1">OneDrive / Google Drive sync folders, WebDAV &amp; S3-compatible storage (R2 / OSS / MinIO)</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="syncBullet2">Optional local AES-256-GCM passphrase encryption &amp; Windows DPAPI credential storage</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="syncBullet3">Silent auto-backup on exit with rolling snapshot history &amp; 1-click cloud restore</span>
+              </li>
+            </ul>
+          </div>
+          <div class="tag-row">
+            <span class="tag-chip">AES-256-GCM</span>
+            <span class="tag-chip">OneDrive / Drive</span>
+            <span class="tag-chip">WebDAV</span>
+            <span class="tag-chip">S3 / R2</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div>
+            <div class="panel-head">
+              <span class="panel-icon panel-icon--emerald">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </span>
+              <h3 data-i18n="bypassTitle">Zero-Conflict Pro-App Auto-Bypass</h3>
+            </div>
+            <p class="panel-desc" data-i18n="bypassDesc">Engineered to stay invisible whenever professional tools need native right-click drags or dedicated hotkeys.</p>
+            <ul class="feature-list">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="bypassBullet1">Zero-latency right-click gesture bypass in 30+ CAD, UG/NX, SolidWorks, EDA &amp; 3D apps</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="bypassBullet2">Per-hotkey foreground auto-yield (e.g. Alt+X yields cleanly to SSMS Execute SQL &amp; Emacs)</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="bypassBullet3">Automatic fullscreen game DND, password-manager privacy exclusion &amp; zero PII tracking</span>
+              </li>
+            </ul>
+          </div>
+          <div class="tag-row">
+            <span class="tag-chip">CAD / 3D 0ms</span>
+            <span class="tag-chip">SSMS / Emacs</span>
+            <span class="tag-chip">Zero-PII &amp; Auditable</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="mcp">
+      <div class="arch-grid">
+        <div class="panel">
+          <div>
+            <div class="panel-head">
+              <span class="panel-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              </span>
+              <h3 data-i18n="mcpTitle">AI-Ready 350 KB Local MCP Server</h3>
+            </div>
+            <p class="panel-desc" data-i18n="mcpDesc">Give Claude Desktop, Cursor, or Windsurf instant read-only NTFS &amp; document full-text search without Node.js or Python. Opt-in by default with hardcoded blocking of .ssh, .env, and private keys.</p>
+            <pre id="mcpJson">{
+  "mcpServers": {
+    "tools3000-search": {
+      "command": "C:\\Program Files\\Tools3000\\tools3000-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}</pre>
+          </div>
+          <div class="panel-foot">
+            <a href="https://glama.ai/mcp/servers/yuan278501381/Tools3000" target="_blank" rel="noopener">
+              <img src="https://glama.ai/mcp/servers/yuan278501381/Tools3000/badges/score.svg" alt="Tools3000 MCP server score on Glama" height="28" loading="lazy" />
+            </a>
+            <button type="button" class="pill-btn" id="copyMcpBtn" data-i18n="copyMcp">Copy MCP Config</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div>
+            <div class="panel-head">
+              <span class="panel-icon panel-icon--emerald">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3"/><path d="M15 1v3"/><path d="M9 20v3"/><path d="M15 20v3"/><path d="M20 9h3"/><path d="M20 14h3"/><path d="M1 9h3"/><path d="M1 14h3"/></svg>
+              </span>
+              <h3 data-i18n="kernelTitle">Native Microkernel &amp; Verifiable Zero-PII Privacy</h3>
+            </div>
+            <p class="panel-desc" data-i18n="kernelDesc">Engineered for decades of quiet daily use: zero Electron, cold-path physical RAM trimming, strict on-demand search service, and auditable open-source update infrastructure.</p>
+            <ul class="feature-list">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="kernelBullet1">Default resident footprint ~7.6 MB WS; search service stays strictly Stopped (DEMAND_START) until you summon it</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="kernelBullet2">Zero PII, zero IP logs, zero device IDs — default update checks query our open-source gateway (api.tools3000.org) with opt-out aggregate version/OS counters (full URL disclosed in PRIVACY.md)</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="kernelBullet3">Every release ships with SHA256SUMS.txt, SPDX SBOM &amp; GPL-3.0 source — native x64 &amp; ARM64 builds</span>
+              </li>
+            </ul>
+          </div>
+          <div class="panel-foot">
+            <a class="pill-btn" href="./stats.html" data-i18n="publicStatsBtn">Live Public Stats</a>
+            <a class="pill-btn" href="https://github.com/yuan278501381/Tools3000/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener" data-i18n="privacyAuditBtn">Privacy Policy &amp; Audit</a>
+            <a class="pill-btn" id="kernelCompareLink" href="./compare.html" style="border-color:var(--border-strong);background:var(--primary-soft);" data-i18n="kernelCompareBtn">Full 40-Run Comparison -&gt;</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="community-card" id="community">
+        <div class="community-meta">
+          <span class="panel-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </span>
+          <div>
+            <h3 data-i18n="communityTitle">Official User Community &amp; Feedback</h3>
+            <p data-i18n="communityDesc">Join the official QQ user group (Group 1) or GitHub Discussions to share workflows, mouse gestures, tips, and direct feedback.</p>
+          </div>
+        </div>
+        <div class="community-actions">
+          <span class="qq-badge">
+            <span data-i18n="communityQqLabel">QQ Group 1</span>
+            <code class="num">1057244703</code>
+          </span>
+          <button type="button" class="pill-btn" id="copyQqBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span data-i18n="communityCopyQq">Copy Group ID</span>
+          </button>
+          <button type="button" class="pill-btn" id="openQqModalBtn" style="border-color:var(--border-strong);background:var(--primary-soft);">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14h1v7h-7v-1"/><path d="M14 20h3"/></svg>
+            <span data-i18n="communityQrBtn">Scan QR Code</span>
+          </button>
+          <a class="pill-btn" href="https://github.com/yuan278501381/Tools3000/discussions" target="_blank" rel="noopener" data-i18n="communityDiscussions">GitHub Discussions</a>
+          <a class="pill-btn" href="https://ifdian.net/a/tools3000" target="_blank" rel="noopener">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+            <span data-i18n="communitySponsor">Sponsor (Afdian)</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Image preview">
+    <button type="button" class="lightbox__close" id="lightboxClose" aria-label="Close preview">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+    <div class="lightbox__inner">
+      <img id="lightboxImg" src="" alt="" />
+      <div class="lightbox__cap" id="lightboxCap"></div>
+    </div>
+  </div>
+
+  <div class="qq-modal" id="qqModal" role="dialog" aria-modal="true" aria-labelledby="qqModalTitle">
+    <div class="qq-modal__card">
+      <button type="button" class="qq-modal__close" id="qqModalCloseBtn" aria-label="Close QQ group modal">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+      <div class="qq-modal__title" id="qqModalTitle" data-i18n="communityQqName">Tools3000 交流群1</div>
+      <div class="qq-modal__sub" data-i18n="qqModalHint">Scan with QQ mobile app or copy the group number below to join directly.</div>
+      <div class="qq-modal__qr-wrap">
+        <img src="https://assets.tools3000.org/images/qq-group-1057244703.png" alt="Tools3000 交流群1 (1057244703) QR Code" loading="lazy" />
+      </div>
+      <div class="qq-modal__foot">
+        <span class="qq-modal__id num">1057244703</span>
+        <button type="button" class="pill-btn" id="qqModalCopyBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <span data-i18n="communityCopyQq">Copy Group ID</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="mobile-dock" id="mobileDock">
+    <button type="button" class="mobile-dock__btn mobile-dock__btn--primary" id="dockCopyLinkBtn" data-i18n="copyPcLink">Copy Link for PC</button>
+    <a class="mobile-dock__btn mobile-dock__btn--ghost" href="https://github.com/yuan278501381/Tools3000" target="_blank" rel="noopener">GitHub</a>
+    <button type="button" class="mobile-dock__btn mobile-dock__btn--ghost mobile-dock__top" id="dockTopBtn" aria-label="Back to top">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+    </button>
+  </div>
+
+  <footer>
+    <div class="container foot-inner">
+      <div>
+        <div>Copyright (c) 2026 Yy1 (<a href="https://github.com/yuan278501381" target="_blank" rel="noopener">@yuan278501381</a>) &amp; Tools3000 contributors · GPL-3.0 License</div>
+        <div style="margin-top:4px;font-size:0.83rem;color:var(--text-muted);">Free code signing provided by <a href="https://signpath.io/" target="_blank" rel="noopener">SignPath.io</a>, certificate by <a href="https://signpath.org/" target="_blank" rel="noopener">SignPath Foundation</a> · Official downloads via GitHub Releases, tools3000.org &amp; Scoop only</div>
+      </div>
+      <div class="foot-links">
+        <a href="https://github.com/yuan278501381/Tools3000">GitHub</a>
+        <a href="https://ifdian.net/a/tools3000" target="_blank" rel="noopener" data-i18n="footerSponsorLink">Sponsor (Afdian)</a>
+        <button type="button" class="foot-link-btn" id="footerQqBtn">
+          <span data-i18n="footerQqLink">QQ Group (1057244703)</span>
+        </button>
+        <a href="mailto:hi@tools3000.org">hi@tools3000.org</a>
+        <a href="./stats.html">Public Stats</a>
+        <a href="https://github.com/yuan278501381/Tools3000/blob/main/docs/PRIVACY.md">Privacy &amp; Network Transparency</a>
+        <a href="https://github.com/yuan278501381/Tools3000/blob/main/.github/SECURITY.md">Security &amp; SHA-256</a>
+        <a href="https://github.com/yuan278501381/Tools3000/blob/main/.github/CONTRIBUTING.md">Contributing</a>
+        <a href="https://glama.ai/mcp/servers/yuan278501381/Tools3000">Glama MCP</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const CLI_COMMANDS = {
+      scoop: 'scoop bucket add tools3000 https://github.com/yuan278501381/Tools3000 && scoop install tools3000',
+      winget: 'winget install Yy1.Tools3000'
+    };
+
+    const DEMOS = [
+      { id: 'search', file: 'search_demo.webp', en: 'Omni Search & QuickLook', zh: '文件/应用/书签秒搜', capEn: 'Alt + Space: 3M+ NTFS files, installed apps, 37 system commands & offline browser bookmarks with real Favicons + Spacebar QuickLook.', capZh: 'Alt + Space 毫秒聚合搜 308 万全盘文件、已装应用、37 条系统命令与离线书签原站图标，支持空格快速预览。' },
+      { id: 'content', file: 'content_search_demo.webp', en: 'Full-Text Doc Search', zh: '文档正文全文搜索', capEn: 'content: Rust SIMD scan across PDF, Office & code content with highlighted context lines and zero cloud-file hydration.', capZh: 'content: Rust SIMD 穿透检索 PDF / Word / Excel / PPT / OFD 与代码正文，高亮上下文一键复制且云占位零水合。' },
+      { id: 'capture', file: 'capture_markup_demo.webp', en: 'Capture & 15 Markups', zh: '精准截图与 15 类标注', capEn: 'F1 smart UI snapping, 15 vector markups, dashed magnifier, OpenCV erase, free Canvas/macOS beauty frames & pinned region presets.', capZh: 'F1 智能控件吸附、15 类矢量标注、虚线放大镜、智能消除、免费画布/macOS 美化外壳与固定选区工作台。' },
+      { id: 'scroll', file: 'scroll_capture_demo.webp', en: 'Scrolling Screenshot', zh: '智能滚动长截图', capEn: 'Auto + manual hybrid scrolling capture with sticky header stripping, live Minimap & lossless top/bottom trim.', capZh: '自动滚动与手动补截无缝拼接、自动剥离固定导航栏、大长图磁盘防 OOM、右侧预览与首尾无损裁切。' },
+      { id: 'pins', file: 'pin_groups_demo.webp', en: 'Pins & 32 Color Groups', zh: '贴图与 32 色贴图分组', capEn: 'F3 120Hz wheel zoom + 8-way edge resize, 32 color pin groups with instant group toggle, auto-tile & -94% 4K lossless RAM cap.', capZh: 'F3 120Hz 缩放与 8 向拖拽缩放、32 色贴图分组按组秒切显隐与一键磁吸平铺、4K 无损冷压省 94% 内存。' },
+      { id: 'ocr', file: 'ocr_live_text_demo.webp', en: '8-Lang Offline OCR', zh: '8 语种离线 OCR 识字', capEn: 'Built-in PP-OCRv6 across 8 languages offline with stamp removal, table rebuild, Live Text selection & in-place text editing.', capZh: '内置 8 语种高精度离线 PP-OCRv6，支持红章穿透、表格重建、贴图实景划选复制与演示脱敏原位文本编辑。' },
+      { id: 'translate', file: 'translate_demo.webp', en: '1:1 In-Place Translate', zh: '1:1 原位与划词翻译', capEn: 'Clean 1:1 screenshot overlay with code-token preservation, key-free dual channels + BYOK/Ollama, plus zero-WebView Alt+X quick translate.', capZh: '免费 1:1 截图原位翻译（代码标识符保护、0ms 原译瞬切、可选在线通道与自定义大模型/本地 Ollama）与纯原生 Alt+X 划词翻译。' },
+      { id: 'record', file: 'screen_recording_demo.webp', en: 'Auto-Zoom Studio', zh: '自动运镜录屏演播室', capEn: 'Critically-damped spring click-follow zoom, 3D tilt, 49 backdrops & audio waveform trim — watermark-free MP4, Discord/Slack GIF & WebP.', capZh: '点击弹簧自动跟焦推拉 + 3D 运镜 + 声波剪辑，免费无水印导出 MP4、微信直发 GIF 与动态 WebP，退场 0 显存残留。' },
+      { id: 'presenter', file: 'presenter_zoom_demo.webp', en: 'Live Zoom & Keycast', zh: '双击 Ctrl 演示放大', capEn: 'Double-press Ctrl for smooth 2.2x interactive zoom where clicking & typing keep working, plus spotlight & native Direct2D Keycast (PPT-safe).', capZh: '双击 Ctrl 电影级 2.2x 实时交互放大（放大态下仍可真实点击与打字）+ 聚光灯 + 原生 D2D 按键回显，PPT 放映自动护航。' },
+      { id: 'window_manager', file: 'window_manager_demo.webp', en: 'SnapZones & Workspaces', zh: '磁吸分屏与工作区快照', capEn: 'Opt-in Rust + Slint Fluent engine (0 VRAM, 0 RAM off): SnapZones magnetic tiling, folder/IDE Workspaces hub & Fluent Alt+Tab (1–9 jump).', capZh: '纯 Rust + Slint 独立引擎（0 显存、关闭 0 进程）：磁吸分屏、识别目录/IDE 的工作区快照与置顶面板、增强 Alt+Tab 与 Alt+`。' },
+      { id: 'gesture', file: 'mouse_gesture_demo.webp', en: 'Gestures & Lua Scripts', zh: '鼠标手势与 Lua 脚本', capEn: 'Multi-button gestures, pause-to-cancel, free Lua automation scripts, screen-edge wheel volume & 0ms right-click bypass in 33 CAD/3D apps.', capZh: '多键手势、停顿取消防误触、100% 免费 Lua 自动化脚本引擎、屏幕边缘滚轮调音亮，内置 33 款 CAD/3D 软件 0ms 右键避让。' },
+      { id: 'clipboard', file: 'clipboard_demo.webp', en: 'Clipboard History', zh: '重启不丢历史剪贴板', capEn: 'Alt + V / clean Win + V takeover: atomic Rust persistence, zero-focus-loss rename paste, drag-to-paste, ordered multi-merge & image OCR.', capZh: 'Alt + V / 原生接管 Win + V：纯 Rust 原子持久化、文件重命名零失焦粘贴、跨应用拖贴、多选有序合并与图片直连 OCR/译图。' },
+      { id: 'dialog', file: 'dialog_enhancer_demo.webp', en: 'Ctrl+G Dialog Jump', zh: 'Ctrl+G 对话框快跳', capEn: 'Press Ctrl + G inside Open/Save dialogs to jump straight to active folders, or Ctrl + Shift + G for inline directory search without overwriting filenames.', capZh: '打开/保存弹窗内按 Ctrl + G 一键直达活跃目录，按 Ctrl + Shift + G 内嵌全盘目录即搜，严守另存文件名不覆盖。' },
+      { id: 'viewer', file: 'picasa_viewer_demo.webp', en: '<2 MB Photo Viewer', zh: '独立 <2MB 图片查看器', capEn: 'Zero-dependency <2 MB Rust + Direct2D Picasa remake that runs standalone — silky damped zoom, 4K crispness & 41 formats (RAW/PSD/AVIF/SVG).', capZh: '不足 2 MB 纯 Rust 单文件零依赖可独立运行，复刻经典 Picasa 跟手动效，支持 4K 锐度与 RAW/PSD/WebP/AVIF/HEIC/SVG 等 41 格式。' },
+      { id: 'expander', file: 'text_expander_demo.webp', en: 'Text Expander', zh: '全局文本扩展器', capEn: 'Visual GUI (no YAML): type ;mail or ;date anywhere to expand snippets & 15 dynamic macros with auto password-manager exclusion.', capZh: '可视化 GUI 零 YAML：敲入 ;mail / ;date 秒展长文与 15 动态宏，独有中日韩全半角标点等价触发并自动避让密码管理器。' },
+      { id: 'caps_layer', file: 'caps_layer_demo.webp', en: 'Keyboard Remapper', zh: '键盘映射', capEn: 'Opt-in Keyboard Remapper with ergonomic CapsLock layer (0 hooks when off): Caps+IJKL home-row arrows, editing keys & automatic per-app shortcut profiles.', capZh: '按需启用的键盘映射（含 CapsLock 导航层，关闭零钩子）：Caps+IJKL 主键区方向与编辑导航，自动随前台应用切换键位方案。' },
+      { id: 'locksmith', file: 'file_locksmith_demo.webp', en: '0-RAM File Locksmith', zh: '文件占用解锁', capEn: 'Zero idle processes until triggered from right-click context menu or Search — inspects locking processes and unlocks stubborn files cleanly.', capZh: '平时 0 进程 0 内存常驻，右键删不掉的文件或搜索结果秒查全部占用进程并一键安全释放。' }
+    ];
+
+    const FILTER_CATS = [
+      { id: 'all', en: 'All 16 Modules (28 Tools)', zh: '全部 16 大模块（28 项能力）' },
+      { id: 'search', en: 'Search & Input', zh: '搜索、剪贴板与输入' },
+      { id: 'media', en: 'Capture, Pins, OCR & Studio', zh: '截图、贴图、翻译与录屏' },
+      { id: 'system', en: 'Windows, Viewer & System', zh: '窗口、看图与系统工具' }
+    ];
+
+    const MODULES = [
+      { cat: 'search', kbd: 'Alt + Space',
+        en: ['Omni File, App & Bookmark Search', 'Millisecond NTFS MFT search across 3M+ files, installed apps, 37 system commands & offline bookmarks with real Favicons, plus opt-in Spacebar QuickLook & 350 KB MCP.'],
+        zh: ['全盘文件 / 应用 / 书签秒搜 & 空格预览', '308 万 NTFS 文件毫秒秒搜（原生全拼），聚合已装应用、37 条系统命令与离线书签原站图标，附带按需空格预览与 350 KB MCP。'],
+        tagsEn: ['3M+ NTFS', 'Apps & Bookmarks', 'Space QuickLook', '350 KB MCP'],
+        tagsZh: ['文件毫秒搜', '应用与书签', '空格预览', '350KB MCP'],
+        repEn: 'Everything / Flow Launcher / QuickLook', repZh: 'Everything / Listary / QuickLook'
+      },
+      { cat: 'search', kbd: 'content:',
+        en: ['Full-Text Document Search', 'Rust SIMD full-text scan across PDF, Office, Markdown & source code with 4-tier relevance ranking and zero cloud-placeholder hydration.'],
+        zh: ['多格式文档正文全文搜索', 'Rust SIMD 穿透检索 PDF / Word / Excel / PPT / OFD 与代码正文，4 档相关度置顶且云文件零水合。'],
+        tagsEn: ['PDF/Office/Code', '4-Tier Rank', 'Zero Hydration'],
+        tagsZh: ['PDF/Office正文', '高亮一键复制', '云文件零水合'],
+        repEn: 'Agent Ransack / Everything 1.5', repZh: 'AnyTXT Searcher / Everything 1.5'
+      },
+      { cat: 'search', kbd: 'Ctrl+G / Shift+G',
+        en: ['File Dialog Ctrl+G Quick Jump & Search', 'Press Ctrl+G inside Open/Save dialogs to jump to active folders or Ctrl+Shift+G for inline directory search without overwriting Save-As filenames.'],
+        zh: ['文件对话框 Ctrl+G 快跳与即搜', '打开/保存弹窗按 Ctrl+G 秒跳活跃目录，Ctrl+Shift+G 全盘目录即搜，严守另存文件名不覆盖。'],
+        tagsEn: ['Ctrl+G Jump', 'Inline Dir Search', 'Save-As Safe'],
+        tagsZh: ['Ctrl+G 快跳', '弹窗目录即搜', '护文件名不覆'],
+        repEn: 'Listary Pro / QuickSwitch', repZh: 'Listary Pro / QuickSwitch'
+      },
+      { cat: 'search', kbd: 'Alt+V / Win+V',
+        en: ['Persistent Clipboard History', 'Crash-safe Rust storage surviving reboots, clean Win+V takeover, zero-focus-loss file rename paste, universal drag-paste, ordered multi-merge & image OCR.'],
+        zh: ['重启不丢的历史剪贴板', '纯 Rust 原子持久化、接管 Win+V 不弹开始菜单、重命名零失焦粘贴、跨应用拖贴、多选合并与图片识字译图。'],
+        tagsEn: ['Win+V Takeover', 'Zero-Focus Rename', 'Drag-Paste'],
+        tagsZh: ['接管 Win+V', '重命名零失焦', '多选有序合并'],
+        repEn: 'Ditto / CopyQ / Windows Win+V', repZh: 'Ditto / EcoPaste / Win+V'
+      },
+      { cat: 'search', kbd: ';trigger',
+        en: ['Visual Text Expander (Opt-In)', 'Modern GUI without YAML: 15 dynamic macros (date offsets, UUID, cursor), live sandbox & automatic password-manager exclusion. 0 hooks when off.'],
+        zh: ['全局文本扩展器（快捷短语）', '可视化 GUI 零 YAML、15 类动态宏、独有中日韩全半角标点等价触发与密码管理器自动避让，关闭零钩子。'],
+        tagsEn: ['Visual GUI', '15 Macros', '0 Hooks Off'],
+        tagsZh: ['可视化 GUI', '15 动态宏', '全半角等价'],
+        repEn: 'Espanso / Beeftext / TextExpander', repZh: 'Espanso / Beeftext / AHK 短语'
+      },
+      { cat: 'search', kbd: 'Caps + IJKL',
+        en: ['Keyboard Remapper (with CapsLock Layer)', 'Turn CapsLock into home-row IJKL arrows, editing keys & automatic per-app shortcut profiles visually — disabled by default with 0 hooks.'],
+        zh: ['键盘映射（含 CapsLock 导航层 · 按需启用）', '将 CapsLock 升级为主键区 IJKL 方向/编辑导航层与应用级键位预设，图形化配置免手写脚本，关闭零钩子。'],
+        tagsEn: ['Caps+IJKL', 'Per-App Profiles', '0 Hooks Off'],
+        tagsZh: ['IJKL 盲打', '分应用预设', '关闭零钩子'],
+        repEn: 'AutoHotkey / PowerToys Keyboard', repZh: 'CapsLock+ / AutoHotkey'
+      },
+      { cat: 'media', kbd: 'F1 / Shift+F1',
+        en: ['Precision Capture, 15 Markups & Beauty Frames', 'Smart UI snapping, 15 vector markups, OpenCV erase, in-place text edit, pinned region presets & free CleanShot-style Canvas/macOS frames.'],
+        zh: ['精准截图、15 类标注与美化外壳', '智能控件吸附、虚线放大镜、自愈序号、杂物消除、原位文本编辑、固定选区工作台及免费画布/macOS 美化外壳。'],
+        tagsEn: ['15 Markups', 'OpenCV Erase', 'Free Beauty Frames'],
+        tagsZh: ['15 类标注', '免费美化外壳', '固定选区'],
+        repEn: 'ShareX / Greenshot / Snipaste PRO / CleanShot', repZh: 'Snipaste PRO / PixPin Pro / 微信截图'
+      },
+      { cat: 'media', kbd: 'Scroll',
+        en: ['Scrolling Long Screenshot', 'Auto + manual hybrid scrolling capture with sticky header stripping, disk-spill OOM guard, live Minimap & lossless top/bottom trim.'],
+        zh: ['智能滚动长截图', '自动滚动与手动补截无缝拼接、自动剥离顶部固定栏、大长图防 OOM、右侧实时预览与首尾无损裁切。'],
+        tagsEn: ['Auto + Manual', 'Sticky-Bar Strip', 'Lossless Trim'],
+        tagsZh: ['自动剥离顶栏', '大长图防 OOM', '首尾无损裁切'],
+        repEn: 'ShareX / FastStone Capture / Snagit', repZh: 'PixPin / FastStone Capture'
+      },
+      { cat: 'media', kbd: 'F3 · 32 Groups',
+        en: ['120Hz Desktop Pins & 32 Color Pin Groups', 'GPU 120Hz zoom + 8-way edge resize, 32 color pin groups with instant group toggle & auto-tile, click-through ghost mode & -94% 4K cold RAM compression.'],
+        zh: ['桌面贴图与 32 色贴图分组', '120Hz 缩放与 8 向边缘拖拽缩放、32 色分组按组秒切显隐与一键磁吸平铺、半透明穿透及 4K 无损冷压缩。'],
+        tagsEn: ['32 Pin Groups', '8-Way Resize', '-94% 4K Cold RAM'],
+        tagsZh: ['32 色贴图分组', '8 向拖拽缩放', '一键磁吸平铺'],
+        repEn: 'Snipaste / PowerToys Crop & Lock', repZh: 'Snipaste / PixPin'
+      },
+      { cat: 'media', kbd: 'Ctrl+Shift+O / Alt+X',
+        en: ['8-Lang Offline OCR, 1:1 In-Place & Quick Translate', 'Built-in PP-OCRv6 across 8 languages offline with table rebuild, free 1:1 in-place screenshot translate (key-free + BYOK/Ollama) & zero-WebView Alt+X translate.'],
+        zh: ['8 语种离线 OCR · 原位翻译 & Alt+X 划词译', '内置 PP-OCRv6 8 语种离线识字与表格重建，免费 1:1 截图原位译图（免 Key + 大模型）及纯原生零 WebView 划词译。'],
+        tagsEn: ['8-Lang Offline OCR', '1:1 In-Place Overlay', 'Alt+X Translate'],
+        tagsZh: ['8 语离线 OCR', '1:1 原位译图', 'Alt+X 划词译'],
+        repEn: 'PowerToys OCR / DeepL / Capture2Text', repZh: '微信 OCR / PixPin Pro / Bob / Pot'
+      },
+      { cat: 'media', kbd: 'Ctrl+Shift+R',
+        en: ['Screen Recorder & Auto-Zoom Studio', 'Critically-damped spring auto-zoom, 3D tilt, 49 backdrops, audio waveform trim & offline SRT — watermark-free MP4, Discord/Slack GIF & WebP with 0 MB VRAM leak.'],
+        zh: ['高清录屏与自动运镜演播室', '弹簧自动跟焦 + 3D 运镜 + 49 背景 + 声波剪辑 + 离线字幕，免费无水印导出 MP4、微信 GIF 与 WebP，退场 0 显存。'],
+        tagsEn: ['Auto-Zoom 3D', 'Waveform Trim', '0 MB VRAM Exit'],
+        tagsZh: ['弹簧自动运镜', '微信直发 GIF', '0 显存残留'],
+        repEn: 'FocuSee ($199) / Screen Studio / ScreenToGif', repZh: 'FocuSee ($199) / PixPin / ScreenToGif'
+      },
+      { cat: 'media', kbd: 'Double Ctrl',
+        en: ['Live Presenter Zoom, Spotlight & D2D Keycast', 'Double-Ctrl smooth 2.2x interactive zoom where clicking & typing keep working, spotlight focus ring & ultra-light native Direct2D Keycast (PPT-safe).'],
+        zh: ['鼠标演示放大（双击 Ctrl）、聚光灯与按键回显', '双击 Ctrl 丝滑交互放大且支持真实点击打字，叠加聚光灯、点击波纹与原生 Direct2D 按键回显，PPT 放映自动护航。'],
+        tagsEn: ['Live Zoom (Click/Type)', 'Spotlight', 'D2D Keycast (PPT)'],
+        tagsZh: ['双击 Ctrl 实时放大', '聚光灯波纹', '原生 D2D 按键回显'],
+        repEn: 'Sysinternals ZoomIt / Find My Mouse / Keyviz', repZh: 'ZoomIt / Find My Mouse / Keyviz'
+      },
+      { cat: 'system', kbd: 'SnapZones / Alt+Tab',
+        en: ['Native Window Suite: SnapZones, Workspaces & Alt+Tab', 'Opt-in Rust + Slint Fluent engine (0 VRAM, 0 RAM off): dual-layer SnapZones tiling, project-aware Workspaces hub & Fluent Alt+Tab (1–9 jump) + Alt+`.'],
+        zh: ['原生窗口管理：磁吸分屏 · 工作区快照 & 增强 Alt+Tab', '纯 Rust + Slint 独立引擎（0 显存、关闭 0 进程）：磁吸分屏、识别目录/IDE 的工作区快照与置顶面板、增强 Alt+Tab 与 Alt+`。'],
+        tagsEn: ['SnapZones', 'Workspaces Hub', 'Fluent Alt+Tab'],
+        tagsZh: ['磁吸分屏', '工作区快照', '增强 Alt+Tab'],
+        repEn: 'PowerToys FancyZones & Workspaces / AltTab', repZh: 'PowerToys FancyZones / Workspaces / AltTab'
+      },
+      { cat: 'system', kbd: 'Right Drag · Lua',
+        en: ['Global Mouse Gestures, Lua Scripts & 33-App CAD Bypass', 'Multi-button gestures, pause-to-cancel, free Lua scripting engine, screen-edge wheel volume/brightness & built-in 0ms right-click bypass in 33 CAD/3D apps.'],
+        zh: ['全局鼠标手势、免费 Lua 脚本与专业软件避让', '多键手势、停顿取消、100% 免费 Lua 自动化脚本引擎、屏幕边缘滚轮调音亮，内置 33 款 CAD/3D 软件 0ms 右键直通。'],
+        tagsEn: ['Free Lua Scripts', 'Edge Wheel', '33 CAD/3D Bypass'],
+        tagsZh: ['免费 Lua 脚本', '边缘滚轮', '33 款 CAD 避让'],
+        repEn: 'WGestures 2 / StrokesPlus.net', repZh: 'WGestures 2 / StrokesPlus.net'
+      },
+      { cat: 'system', kbd: '<2 MB Standalone',
+        en: ['Standalone <2 MB Photo Viewer (Rust Picasa Remake)', 'Zero-dependency Rust + Direct2D viewer running independently with classic Picasa silky zoom/pan, 4K sharpness & 41 modern formats (RAW/PSD/WebP/AVIF/HEIC/SVG).'],
+        zh: ['独立 <2 MB 轻量图片查看器（Rust 复刻 Picasa）', '不足 2 MB 单文件零依赖可脱离主程序独立使用，复刻经典 Picasa 跟手动效，支持 4K 锐度与 41 种现代格式，零弹窗广告。'],
+        tagsEn: ['<2 MB Standalone', '41 Formats (RAW/PSD)', 'Zero Ads'],
+        tagsZh: ['单文件独立运行', '41 种格式', '零广告秒开'],
+        repEn: 'IrfanView / ImageGlass / FastStone / Picasa', repZh: 'Google Picasa / FastStone / Windows 照片'
+      },
+      { cat: 'system', kbd: '0-RAM / AES-256',
+        en: ['0-RAM File Locksmith, E2E Cloud Sync & Remote Guard', 'Context-menu File Locksmith (0 idle procs), account-free AES-256-GCM cloud config/Lua sync (OneDrive/WebDAV/S3) & 1-key remote stuck-modifier release.'],
+        zh: ['文件占用解锁、加密云同步与远控防卡键', '平时 0 常驻的右键文件占用解锁、免账号 AES-256-GCM 多端配置云备份（OneDrive/WebDAV/S3）与远控修饰键卡死一键释放。'],
+        tagsEn: ['0-RAM Locksmith', 'AES-256 Sync', 'Remote Key Guard'],
+        tagsZh: ['0 常驻解锁', 'AES-256 云备份', '远控防卡键'],
+        repEn: 'LockHunter / PowerToys File Locksmith', repZh: 'LockHunter / PowerToys File Locksmith'
+      }
+    ];
+
+    const I18N = {
+      en: {
+        navDemos: 'Live Demos', navModules: 'Modular Tools', navSync: 'Sync & Privacy', navMcp: 'MCP & Kernel', navCompare: 'Compare', navReleases: 'Releases',
+        heroBadge: 'v1.7.17 Released · Native C++20 & Rust · Zero Electron · GPL-3.0',
+        heroTitle: '28 Granular Windows Power Tools.<br /><span class="grad">One ~7.6 MB Native Microkernel.</span>',
+        heroSub: 'Replace scattered utilities without all-in-one bloat — toggle every module independently (disabled tools unload completely with zero background usage). Pick only what you need: instant file, full-text, app, bookmark & command search (+ 350 KB MCP), Ctrl+G dialog jump, Spacebar QuickLook, 15 markups, scrolling capture, 32-group desktop pins, 16-lang UI & 50-lang offline OCR + in-place/quick translate, auto-zoom studio, Double-Ctrl live zoom, Lua mouse gestures, SnapZones, Workspaces, persistent clipboard & <2 MB standalone photo viewer.',
+        dlInstaller: 'Download Installer (v1.7.17)', dlPortable: 'Portable ZIP (No Install)', viewSource: 'Star on GitHub', copyBtn: 'Copy',
+        upgradeBridgeTip: 'Upgrading Installer from v1.7.4 - v1.7.12? Please run the v1.7.13 installer once over your existing copy (all settings and data are preserved). Starting from v1.7.13, automatic in-app updates via official Ed25519 signatures work normally again. Portable ZIP and Scoop users are not affected.',
+        mobileTip: 'Browsing on a phone or tablet? Tools3000 runs natively on Windows 10/11 (x64 & ARM64). Copy the link to install on your PC later.',
+        copyPcLink: 'Copy Link for PC', starForLater: 'Star on GitHub',
+        stat1: 'Idle RAM (0 MB optional search sleep)', stat2: 'Million-file NTFS MFT + USN query', stat3: 'Zero-dependency Rust CLI & MCP server', stat4Val: '16 Langs', stat4: 'UI + 50-lang offline OCR & in-place translation', replacesPrefix: 'Replaces: ',
+        demoTitle: 'See It in Action', demoSub: 'Real native workflows on Windows 11 — swipe or tap to zoom on mobile.', tapZoom: 'Zoom',
+        benchTitle: 'Real-World Benchmarks: 1 Native App vs 8 Separate Tools',
+        benchSub: '40 isolated Windows 11 hardware runs on 3.08M real NTFS files — transparent Private WS, Private Commit & GPU VRAM disclosure.',
+        benchTab1: 'Stack Totals & Live Timeline',
+        benchTab2: '8 Active Workloads: T0 -> Peak -> +30s',
+        benchTab3: '28 Granular Tools Parity Map',
+        benchPill1: '14.5 MB vs 1,181 MB (81.7x)',
+        benchPill2: '0.0 MB VRAM',
+        benchPill3: '96.9 MB vs 1,195 MB Disk',
+        benchCapShowdown: 'Same 8 sequential tasks from launch to active use to +30s idle — native Qt capture/OCR baseline (PixPin) ratchets to 255 MB while Tools3000 drops straight back to 5–20 MB.',
+        benchCapWorkload: '8 real workload tracks from pre-task baseline (T0) -> active peak (T1) -> +30s reclaim (T3), with both wins and honest single-tool peak edges disclosed.',
+        benchCapLandscape: 'All 28 granular Windows power tools mapped to popular standalone utilities (ShareX, Everything, Listary, FocuSee, ZoomIt, Ditto, PowerToys, IrfanView) with transparent specialist boundaries.',
+        modTitle: '28 Granular Tools · 16 Independently Toggleable Modules', modSub: 'Inspect every specific capability and the standalone tools it replaces — disabled modules unload completely with 0 processes, 0 hooks & 0 RAM.',
+        archTitle: 'Built for Multi-PC Workflows, Privacy & Pro Software', archSub: 'Local-first by default with zero PII or tracking, auditable opt-out update gateway, optional E2E-encrypted cloud sync, and automatic conflict avoidance in pro apps.',
+        syncTitle: 'E2E-Encrypted Multi-PC Config Sync', syncDesc: 'Back up and restore your settings, hotkeys, scope rules & custom Lua scripts across PCs without creating an account.',
+        syncBullet1: 'OneDrive / Google Drive sync folders, WebDAV & S3-compatible storage (R2 / OSS / MinIO)',
+        syncBullet2: 'Optional local AES-256-GCM passphrase encryption & Windows DPAPI credential storage',
+        syncBullet3: 'Silent auto-backup on exit with rolling snapshot history & 1-click cloud restore',
+        bypassTitle: 'Zero-Conflict Pro-App Auto-Bypass', bypassDesc: 'Engineered to stay invisible whenever professional tools need native right-click drags or dedicated hotkeys.',
+        bypassBullet1: 'Zero-latency right-click gesture bypass in 30+ CAD, UG/NX, SolidWorks, EDA & 3D apps',
+        bypassBullet2: 'Per-hotkey foreground auto-yield (e.g. Alt+X yields cleanly to SSMS Execute SQL & Emacs)',
+        bypassBullet3: 'Smart Fullscreen DND (auto-pauses in games, preserves Keycast/Spotlight/Capture in PowerPoint slideshows)',
+        mcpTitle: 'AI-Ready 350 KB Local MCP Server', mcpDesc: 'Give Claude Desktop, Cursor, or Windsurf instant read-only NTFS & document full-text search without Node.js or Python. Opt-in by default with hardcoded blocking of .ssh, .env, and private keys.',
+        copyMcp: 'Copy MCP Config',
+        kernelTitle: 'Native Microkernel & Verifiable Zero-PII Privacy',
+        kernelDesc: 'Engineered for decades of quiet daily use: zero Electron, cold-path physical RAM trimming, strict on-demand search service, and auditable open-source update infrastructure.',
+        kernelBullet1: 'Default resident footprint ~7.6 MB WS; search service stays strictly Stopped (DEMAND_START) until you summon it',
+        kernelBullet2: 'Zero PII, zero IP logs, zero device IDs — 3 physically decoupled opt-out slots (api.tools3000.org) with live in-app URL preview and an open public stats page',
+        kernelBullet3: 'Every release ships with SHA256SUMS.txt, SPDX SBOM & GPL-3.0 source — native x64 & ARM64 builds',
+        publicStatsBtn: 'Live Public Stats',
+        privacyAuditBtn: 'Privacy Policy & Audit',
+        navStats: 'Public Stats',
+        kernelCompareBtn: 'Full 40-Run Comparison ->',
+        openCompareBtn: '28-Feature Parity & RAM Calculator ->',
+        communityTitle: 'Official User Community & Feedback',
+        communityDesc: 'Join Tools3000 QQ Group 1 (CN) or GitHub Discussions to share workflows, mouse gestures, usage tips, and direct feedback.',
+        communityQqName: 'Tools3000 QQ Group 1 (交流群1)',
+        communityQqLabel: 'QQ Group 1',
+        communityCopyQq: 'Copy Group ID',
+        communityQrBtn: 'Scan QR Code',
+        communityDiscussions: 'GitHub Discussions',
+        communitySponsor: 'Sponsor (Afdian)',
+        footerQqLink: 'QQ Group (1057244703)',
+        footerSponsorLink: 'Sponsor (Afdian)',
+        qqModalHint: 'Scan with the QQ mobile app or copy the group number below to join directly.'
+      },
+      zh: {
+        navDemos: '实机演示', navModules: '模块化工具', navSync: '云同步与避让', navMcp: 'MCP 与微内核', navCompare: '同类对比', navStats: '公开统计', navReleases: '版本下载',
+        heroBadge: 'v1.7.17 正式发布 · 原生 C++20 & Rust · 零 Electron · GPL-3.0 开源',
+        heroTitle: '28 项高频 Windows 效率能力<br /><span class="grad">按需独立开关 · 仅 ~7.6 MB 原生内核</span>',
+        heroSub: '告别十几个后台软件抢热键、吃内存：一站覆盖文件/正文/应用/书签秒搜、Ctrl+G 对话框快跳、空格预览、截图/标注/长图/32 色贴图分组、16 语种界面与 50 语离线 OCR 及原位/划词翻译、自动运镜录屏、双击 Ctrl 鼠标演示放大、鼠标手势与免费 Lua 脚本、磁吸分屏、工作区快照、历史剪贴板、独立 <2MB 图片查看器与加密云同步。每项均可独立关闭，零后台占用。',
+        dlInstaller: '下载标准安装包 (v1.7.17)', dlPortable: '下载绿色便携包 (免安装)', viewSource: '前往 GitHub 点 Star', copyBtn: '复制命令',
+        upgradeBridgeTip: '旧安装版 (v1.7.4 ~ v1.7.12) 升级提示：本次请直接下载 v1.7.13 标准安装包覆盖安装一次（全部配置与数据 100% 保留），升至 v1.7.13 后即切换官方 Ed25519 验签，后续版本永久恢复应用内一键升级。便携版与 Scoop 用户不受影响。',
+        mobileTip: '当前正在手机/平板上浏览：Tools3000 为 Windows 10/11 原生桌面软件（支持 x64 & ARM64），可先复制链接发到电脑，或在 GitHub 点 Star 收藏。',
+        copyPcLink: '复制电脑访问链接', starForLater: 'GitHub 收藏',
+        stat1: '日常待机内存（搜索支持闲置 0 MB 休眠）', stat2: '百万级文件 NTFS MFT 秒搜响应', stat3: '零依赖纯 Rust 命令行与 MCP 服务', stat4Val: '16 语种', stat4: '界面 16 语种 + 50 语离线识字与原位翻译', replacesPrefix: '常见替代：',
+        demoTitle: '全功能实机动态演示', demoSub: '100% 原生工作流动态演示 — 手机端支持左右滑动切换与点击放大查看细节。', tapZoom: '放大查看',
+        benchTitle: '同类软件实机对比：1 款 vs 8 款全家桶',
+        benchSub: '40 组单软件物理隔离实测（308.5 万真实文件 · Private WS 物理内存、Private Commit 虚拟总账与 GPU 显存零隐藏全披露）。',
+        benchTab1: '总账与同轴实时时间线',
+        benchTab2: '8 赛道干活峰值与回落',
+        benchTab3: '28 项具体功能平替全景图',
+        benchPill1: '14.5 MB vs 1,181 MB (81.7x)',
+        benchPill2: '0.0 MB 显存残留',
+        benchPill3: '体积 96.9M vs 1,195M',
+        benchCapShowdown: '同一套 8 步连续任务（打开 -> 连续干活 -> +30s 待机）：PixPin 红色待机底盘步步垫高至 255 MB，Tools3000 每次干完穿底秒回 5~20 MB。',
+        benchCapWorkload: '8 大高频真实干活赛道全周期对比（任务前基线 T0 -> 干活瞬时峰值 T1 -> 结束后 +30s 回落），6 项双维度领先、2 项单品峰值优势坦诚标出。',
+        benchCapLandscape: '6 大场景 · 28 项具体原子能力逐条对标 Everything、Snipaste、PixPin、FocuSee、Listary、WGestures、StrokesPlus、ZoomIt、PowerToys 与 Picasa，并诚实标注专精边界。',
+        modTitle: '28 项具体能力 · 16 大独立模块随心开关', modSub: '每一项具体功能与对应的独立替代软件清清楚楚列出——不用的模块关掉即 0 进程、0 钩子、0 内存，绝不捆绑。',
+        archTitle: '为多台电脑、数据隐私与专业软件而生', archSub: '核心功能本地运行、无任何个人数据/设备 ID/IP 追踪（检查更新经开源缓存网关并支持一键关闭计数），可选端到端加密云同步，并在专业软件与 PPT 中智能零冲突。',
+        syncTitle: '端到端加密多端配置云同步', syncDesc: '无需注册账号，即可将全部设置、快捷键、应用规则与自定义 Lua 脚本在多台电脑间安全备份与一键恢复。',
+        syncBullet1: '支持 OneDrive / Google Drive 同步文件夹、WebDAV 网盘与 S3 兼容存储（R2 / OSS / MinIO）',
+        syncBullet2: '可选本地 AES-256-GCM 口令加密（云端零明文），凭据经 Windows DPAPI 本机安全保存',
+        syncBullet3: '支持退出时静默自动备份、历史快照滚动保留与云端一键回滚还原',
+        bypassTitle: '专业软件零冲突智能避让', bypassDesc: '从底层钩子与热键引擎出发，切入专业生产力与游戏环境瞬间自动交还控制权，PPT 演示时则全程护航。',
+        bypassBullet1: '内置 30+ 款 CAD / UG / SolidWorks / EDA / 3D 软件右键手势零延迟自动直通',
+        bypassBullet2: '支持单条热键按前台应用自动让位（如 Alt+X 切入 SSMS 执行 SQL / Emacs 时自动放行）',
+        bypassBullet3: '全屏免打扰智能分场景（游戏全屏自动退让；PowerPoint / WPS 演示自动保留按键回显、聚光灯、截图与录屏）',
+        mcpTitle: '内置 350 KB 零依赖本地 MCP 搜索服务', mcpDesc: '无需安装 Node.js 或 Python，一行配置让 Claude Desktop、Cursor、Windsurf 秒搜本地文件与 Office/PDF/代码正文；默认安全关闭，内置拦截 .ssh / .env / 私钥目录。',
+        copyMcp: '复制 MCP 配置',
+        kernelTitle: '原生微内核与可审计的零隐私架构',
+        kernelDesc: '零 Electron、冷路径物理内存主动回收、搜索服务严格按需启停，所有更新网关源码与校验清单完全公开可审计。',
+        kernelBullet1: '出厂默认待机仅 ~7.6 MB 物理内存；索引服务严守按需启动（DEMAND_START），未呼出搜索前保持停止',
+        kernelBullet2: '零个人数据/IP/设备 ID；默认通过 3 个物理脱钩槽位（api.tools3000.org）做纯整数聚合统计，设置页可实时预览明文或一键关闭，全部结果在官网公开展示',
+        kernelBullet3: '每个正式版本均随附 SHA256SUMS.txt、SPDX SBOM 与 GPL-3.0 完整源码，原生支持 x64 与 ARM64',
+        publicStatsBtn: '官网公开统计看板',
+        privacyAuditBtn: '隐私原则与源码审计',
+        kernelCompareBtn: '查看 40 组完整实测 ->',
+        openCompareBtn: '查看 28 项平替清单与自由内存测算 ->',
+        communityTitle: '加入官方用户交流社区',
+        communityDesc: '欢迎加入 Tools3000 官方 QQ 交流群 1 群或 GitHub Discussions，交流高效玩法、动作流/手势规则并反馈建议。',
+        communityQqName: 'Tools3000 交流群1',
+        communityQqLabel: '官方 QQ 群 1',
+        communityCopyQq: '复制群号',
+        communityQrBtn: '扫码入群',
+        communityDiscussions: 'GitHub 讨论区',
+        communitySponsor: '赞助支持 (爱发电)',
+        footerQqLink: 'QQ 交流群 (1057244703)',
+        footerSponsorLink: '赞助支持 (爱发电)',
+        qqModalHint: '打开手机 QQ 扫码入群，或点击下方按钮一键复制群号搜索加入。'
+      }
+    };
+
+    const SITE_LANGUAGES = [
+      { code: 'en', htmlLang: 'en-US', dir: 'ltr', badge: 'EN', name: 'English', imgDir: 'en-US' },
+      { code: 'zh', htmlLang: 'zh-CN', dir: 'ltr', badge: 'ZH', name: '简体中文', imgDir: 'zh-CN' },
+      { code: 'zh-tw', htmlLang: 'zh-TW', dir: 'ltr', badge: 'TW', name: '繁體中文', imgDir: 'zh-TW' },
+      { code: 'ja', htmlLang: 'ja-JP', dir: 'ltr', badge: 'JA', name: '日本語', imgDir: 'ja-JP' },
+      { code: 'ko', htmlLang: 'ko-KR', dir: 'ltr', badge: 'KO', name: '한국어', imgDir: 'ko-KR' },
+      { code: 'ru', htmlLang: 'ru-RU', dir: 'ltr', badge: 'RU', name: 'Русский', imgDir: 'ru-RU' },
+      { code: 'pt-br', htmlLang: 'pt-BR', dir: 'ltr', badge: 'PT', name: 'Português (BR)', imgDir: 'pt-BR' },
+      { code: 'es', htmlLang: 'es-ES', dir: 'ltr', badge: 'ES', name: 'Español', imgDir: 'es-ES' },
+      { code: 'de', htmlLang: 'de-DE', dir: 'ltr', badge: 'DE', name: 'Deutsch', imgDir: 'en-US' },
+      { code: 'fr', htmlLang: 'fr-FR', dir: 'ltr', badge: 'FR', name: 'Français', imgDir: 'en-US' },
+      { code: 'pl', htmlLang: 'pl-PL', dir: 'ltr', badge: 'PL', name: 'Polski', imgDir: 'en-US' },
+      { code: 'tr', htmlLang: 'tr-TR', dir: 'ltr', badge: 'TR', name: 'Türkçe', imgDir: 'en-US' },
+      { code: 'vi', htmlLang: 'vi-VN', dir: 'ltr', badge: 'VI', name: 'Tiếng Việt', imgDir: 'en-US' },
+      { code: 'it', htmlLang: 'it-IT', dir: 'ltr', badge: 'IT', name: 'Italiano', imgDir: 'en-US' },
+      { code: 'id', htmlLang: 'id-ID', dir: 'ltr', badge: 'ID', name: 'Bahasa Indonesia', imgDir: 'en-US' },
+      { code: 'ar', htmlLang: 'ar-SA', dir: 'rtl', badge: 'AR', name: 'العربية', imgDir: 'en-US' }
+    ];
+    const lazyPackCache = new Map();
+
+    function normalizeSiteLang(raw) {
+      const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
+      if (!s) return null;
+      if (s.startsWith('zh')) return (s.includes('tw') || s.includes('hk') || s.includes('mo') || s.includes('hant')) ? 'zh-tw' : 'zh';
+      if (s.startsWith('ja')) return 'ja';
+      if (s.startsWith('ko')) return 'ko';
+      if (s.startsWith('ru')) return 'ru';
+      if (s.startsWith('pt')) return 'pt-br';
+      if (s.startsWith('es')) return 'es';
+      if (s.startsWith('de')) return 'de';
+      if (s.startsWith('fr')) return 'fr';
+      if (s.startsWith('pl')) return 'pl';
+      if (s.startsWith('tr')) return 'tr';
+      if (s.startsWith('vi')) return 'vi';
+      if (s.startsWith('it')) return 'it';
+      if (s.startsWith('id') || s === 'in' || s.startsWith('in-')) return 'id';
+      if (s.startsWith('ar')) return 'ar';
+      if (s.startsWith('en')) return 'en';
+      return null;
+    }
+
+    function getSiteLangMeta(code) {
+      return SITE_LANGUAGES.find(x => x.code === code) || SITE_LANGUAGES[0];
+    }
+
+    function detectInitialLang() {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = normalizeSiteLang(params.get('lang'));
+      if (fromUrl) return fromUrl;
+      try {
+        const stored = normalizeSiteLang(localStorage.getItem('tools3000_site_lang'));
+        if (stored) return stored;
+      } catch (e) {}
+      return normalizeSiteLang(navigator.language) || 'en';
+    }
+
+    async function ensureLazyLocalePack(targetLang) {
+      if (targetLang === 'en' || targetLang === 'zh') return null;
+      if (lazyPackCache.has(targetLang)) return lazyPackCache.get(targetLang);
+      try {
+        const resp = await fetch(`./locales/index/${targetLang}.json`, { headers: { Accept: 'application/json' } });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const pack = await resp.json();
+        lazyPackCache.set(targetLang, pack);
+        return pack;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function getActiveUiDict() {
+      if (lang === 'zh') return I18N.zh;
+      if (lang === 'en') return I18N.en;
+      const pack = lazyPackCache.get(lang);
+      return pack && pack.ui ? { ...I18N.en, ...pack.ui } : I18N.en;
+    }
+
+    function detectInitialTheme() {
+      const params = new URLSearchParams(window.location.search);
+      const urlTheme = (params.get('theme') || '').trim().toLowerCase();
+      if (urlTheme === 'light' || urlTheme === 'dark') return urlTheme;
+      try {
+        const stored = localStorage.getItem('tools3000_site_theme');
+        if (stored === 'dark' || stored === 'light') return stored;
+      } catch (e) {}
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) return 'light';
+      return 'dark';
+    }
+
+    let lang = detectInitialLang();
+    let theme = detectInitialTheme();
+    let activeDemo = 0;
+    let activeBench = 'showdown';
+    let activeCli = 'scoop';
+    let activeFilter = 'all';
+
+    function applyTheme(nextTheme, persist = false) {
+      theme = nextTheme;
+      document.documentElement.setAttribute('data-theme', theme);
+      const sun = document.getElementById('themeIconSun');
+      const moon = document.getElementById('themeIconMoon');
+      if (sun && moon) {
+        sun.style.display = theme === 'dark' ? 'block' : 'none';
+        moon.style.display = theme === 'light' ? 'block' : 'none';
+      }
+      const meta = document.getElementById('metaThemeColor');
+      if (meta) meta.setAttribute('content', theme === 'dark' ? '#090d16' : '#f8fafc');
+      if (persist) {
+        try { localStorage.setItem('tools3000_site_theme', theme); } catch (e) {}
+      }
+    }
+
+    let langLoadSeq = 0;
+
+    async function applyLanguage(persist = false) {
+      const seq = ++langLoadSeq;
+      if (persist) {
+        try { localStorage.setItem('tools3000_site_lang', lang); } catch (e) {}
+      }
+      render();
+      if (lang !== 'en' && lang !== 'zh' && !lazyPackCache.has(lang)) {
+        await ensureLazyLocalePack(lang);
+        if (seq === langLoadSeq) render();
+      }
+    }
+
+    function renderLangPopover() {
+      const pop = document.getElementById('langPopover');
+      if (!pop) return;
+      pop.innerHTML = '';
+      SITE_LANGUAGES.forEach(item => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.role = 'option';
+        btn.className = 'lang-option' + (item.code === lang ? ' active' : '');
+        btn.setAttribute('aria-selected', String(item.code === lang));
+        btn.innerHTML = `<span class="lang-option__badge">${item.badge}</span><span class="lang-option__name">${item.name}</span>`;
+        btn.onclick = () => {
+          lang = item.code;
+          pop.classList.remove('open');
+          document.getElementById('langBtn').setAttribute('aria-expanded', 'false');
+          void applyLanguage(true);
+        };
+        pop.appendChild(btn);
+      });
+    }
+
+    function copyTextWithFeedback(text, btn) {
+      const done = () => {
+        const old = btn.textContent;
+        btn.textContent = '[OK]';
+        setTimeout(() => { btn.textContent = old; }, 1400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); } catch (e) {}
+          ta.remove();
+          done();
+        });
+      } else {
+        done();
+      }
+    }
+
+    function renderFilters() {
+      const bar = document.getElementById('moduleFilters');
+      bar.innerHTML = '';
+      const pack = lazyPackCache.get(lang);
+      FILTER_CATS.forEach(c => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.role = 'tab';
+        b.setAttribute('aria-selected', String(activeFilter === c.id));
+        b.className = 'filter-pill' + (activeFilter === c.id ? ' active' : '');
+        b.textContent = (pack && pack.filterCats && pack.filterCats[c.id]) || (lang === 'zh' ? c.zh : c.en);
+        b.onclick = () => {
+          activeFilter = c.id;
+          renderFilters();
+          renderBento();
+        };
+        bar.appendChild(b);
+      });
+    }
+
+    function renderBento() {
+      const grid = document.getElementById('bentoGrid');
+      grid.innerHTML = '';
+      const pack = lazyPackCache.get(lang);
+      const dict = getActiveUiDict();
+      MODULES.forEach((m, idx) => {
+        if (activeFilter !== 'all' && m.cat !== activeFilter) return;
+        const locMod = pack && Array.isArray(pack.modules) ? pack.modules[idx] : null;
+        const [title, desc] = locMod ? [locMod.title, locMod.desc] : (lang === 'zh' ? m.zh : m.en);
+        const tags = (locMod && Array.isArray(locMod.tags) ? locMod.tags : (lang === 'zh' ? m.tagsZh : m.tagsEn)) || [];
+        const rep = lang === 'zh' ? m.repZh : m.repEn;
+        const tagsHtml = tags.length
+          ? `<div class="bento-tags">${tags.map(tg => `<span class="bento-tag">${tg}</span>`).join('')}</div>`
+          : '';
+        const repHtml = rep
+          ? `<div class="bento-replaces">${dict.replacesPrefix || (lang === 'zh' ? '常见替代：' : 'Replaces: ')}<strong>${rep}</strong></div>`
+          : '';
+        const card = document.createElement('div');
+        card.className = 'bento-card';
+        card.innerHTML = `<div class="bento-top"><span class="bento-title">${title}</span><span class="kbd">${m.kbd}</span></div><div class="bento-desc">${desc}</div>${tagsHtml}${repHtml}`;
+        grid.appendChild(card);
+      });
+    }
+
+    function renderTabsActive(scrollActive) {
+      document.querySelectorAll('#demoTabs .demo-tab').forEach((el, idx) => {
+        const isCur = idx === activeDemo;
+        el.classList.toggle('active', isCur);
+        el.setAttribute('aria-selected', String(isCur));
+        if (isCur && scrollActive && el.scrollIntoView) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        }
+      });
+    }
+
+    function updateDemoStage() {
+      const d = DEMOS[activeDemo];
+      const meta = getSiteLangMeta(lang);
+      const pack = lazyPackCache.get(lang);
+      const locDemo = pack && pack.demos && pack.demos[d.id];
+      const src = `https://assets.tools3000.org/images/${meta.imgDir}/${d.file}`;
+      const cap = (locDemo && locDemo.cap) || (lang === 'zh' ? d.capZh : d.capEn);
+      document.getElementById('demoImg').src = src;
+      document.getElementById('demoImg').alt = (locDemo && locDemo.title) || (lang === 'zh' ? d.zh : d.en);
+      document.getElementById('demoCaption').textContent = cap;
+      document.getElementById('demoCount').textContent = `${activeDemo + 1} / ${DEMOS.length}`;
+    }
+
+    function stepDemo(delta) {
+      activeDemo = (activeDemo + delta + DEMOS.length) % DEMOS.length;
+      updateDemoStage();
+      renderTabsActive(true);
+    }
+
+    function updateBenchStage() {
+      const dict = getActiveUiDict();
+      const suffix = (lang === 'zh' || lang === 'zh-tw') ? 'zh' : 'en';
+      const img = document.getElementById('benchImg');
+      const map = {
+        showdown:  { src: `https://assets.tools3000.org/images/compare/memory-showdown-${suffix}.svg`, alt: dict.benchTab1, cap: dict.benchCapShowdown },
+        workload:  { src: `https://assets.tools3000.org/images/compare/memory-workload-3state-${suffix}.svg`, alt: dict.benchTab2, cap: dict.benchCapWorkload },
+        landscape: { src: `https://assets.tools3000.org/images/compare/feature-landscape-${suffix}.svg`, alt: dict.benchTab3, cap: dict.benchCapLandscape }
+      };
+      const cur = map[activeBench] || map.showdown;
+      if (img) {
+        img.src = cur.src;
+        img.alt = cur.alt;
+      }
+      const cap = document.getElementById('benchCaption');
+      if (cap) cap.textContent = cur.cap;
+      document.querySelectorAll('#benchTabs [data-bench]').forEach(btn => {
+        const on = btn.getAttribute('data-bench') === activeBench;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-selected', String(on));
+      });
+      const cmpHref = `./compare.html?lang=${suffix}`;
+      const bLink = document.getElementById('benchCompareLink');
+      const kLink = document.getElementById('kernelCompareLink');
+      if (bLink) bLink.href = cmpHref;
+      if (kLink) kLink.href = cmpHref;
+    }
+
+    function render() {
+      const meta = getSiteLangMeta(lang);
+      const dict = getActiveUiDict();
+      const pack = lazyPackCache.get(lang);
+      document.documentElement.lang = meta.htmlLang;
+      document.documentElement.dir = meta.dir;
+      document.getElementById('langBtn').textContent = meta.name;
+      renderLangPopover();
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const k = el.getAttribute('data-i18n');
+        if (dict[k]) el.textContent = dict[k];
+      });
+      document.querySelectorAll('[data-i18n-html]').forEach(el => {
+        const k = el.getAttribute('data-i18n-html');
+        if (dict[k]) el.innerHTML = dict[k];
+      });
+
+      const tabs = document.getElementById('demoTabs');
+      tabs.innerHTML = '';
+      DEMOS.forEach((d, idx) => {
+        const locDemo = pack && pack.demos && pack.demos[d.id];
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.role = 'tab';
+        b.setAttribute('aria-selected', String(idx === activeDemo));
+        b.className = 'demo-tab' + (idx === activeDemo ? ' active' : '');
+        b.textContent = (locDemo && locDemo.title) || (lang === 'zh' ? d.zh : d.en);
+        b.onclick = () => { activeDemo = idx; updateDemoStage(); renderTabsActive(true); };
+        tabs.appendChild(b);
+      });
+      updateDemoStage();
+      updateBenchStage();
+      renderFilters();
+      renderBento();
+    }
+
+    // Mobile device hint banner detection
+    function updateMobileBanner() {
+      const isTouchMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+        (window.matchMedia && window.matchMedia('(max-width: 680px)').matches);
+      document.getElementById('mobileBanner').classList.toggle('visible', isTouchMobile);
+    }
+
+    // Events
+    const langBtnEl = document.getElementById('langBtn');
+    const langPopoverEl = document.getElementById('langPopover');
+    langBtnEl.onclick = (e) => {
+      e.stopPropagation();
+      const open = langPopoverEl.classList.toggle('open');
+      langBtnEl.setAttribute('aria-expanded', String(open));
+    };
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest || !e.target.closest('#langMenuWrap')) {
+        langPopoverEl.classList.remove('open');
+        langBtnEl.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.getElementById('themeBtn').onclick = () => applyTheme(theme === 'dark' ? 'light' : 'dark', true);
+
+    // Mobile drawer toggle
+    const menuToggleBtn = document.getElementById('menuToggleBtn');
+    const mobileDrawer = document.getElementById('mobileDrawer');
+    menuToggleBtn.onclick = () => {
+      const open = mobileDrawer.classList.toggle('open');
+      menuToggleBtn.setAttribute('aria-expanded', String(open));
+    };
+    mobileDrawer.querySelectorAll('a').forEach(a => {
+      a.addEventListener('click', () => {
+        mobileDrawer.classList.remove('open');
+        menuToggleBtn.setAttribute('aria-expanded', 'false');
+      });
+    });
+
+    // CLI tabs
+    document.querySelectorAll('.cli-tab').forEach(tab => {
+      tab.onclick = () => {
+        activeCli = tab.getAttribute('data-cli') || 'scoop';
+        document.querySelectorAll('.cli-tab').forEach(t => {
+          const isCur = t === tab;
+          t.classList.toggle('active', isCur);
+          t.setAttribute('aria-selected', String(isCur));
+        });
+        document.getElementById('cliCmd').textContent = CLI_COMMANDS[activeCli];
+      };
+    });
+
+    document.getElementById('copyCliBtn').onclick = (e) => copyTextWithFeedback(CLI_COMMANDS[activeCli], e.currentTarget);
+    document.getElementById('copyMcpBtn').onclick = (e) => copyTextWithFeedback(document.getElementById('mcpJson').textContent, e.currentTarget);
+    document.getElementById('copyPageLinkBtn').onclick = (e) => copyTextWithFeedback('https://tools3000.org/', e.currentTarget);
+    document.getElementById('dockCopyLinkBtn').onclick = (e) => copyTextWithFeedback('https://tools3000.org/', e.currentTarget);
+    document.getElementById('dockTopBtn').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    document.getElementById('demoPrevBtn').onclick = () => stepDemo(-1);
+    document.getElementById('demoNextBtn').onclick = () => stepDemo(1);
+
+    // Touch swipe for Demo Theater
+    let touchStartX = 0;
+    let touchStartY = 0;
+    const demoStage = document.getElementById('demoStage');
+    demoStage.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+    demoStage.addEventListener('touchend', (e) => {
+      if (!e.changedTouches || e.changedTouches.length !== 1) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        stepDemo(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+
+    document.querySelectorAll('#benchTabs [data-bench]').forEach(btn => {
+      btn.onclick = () => {
+        activeBench = btn.getAttribute('data-bench') || 'showdown';
+        updateBenchStage();
+      };
+    });
+
+    const QQ_GROUP_ID = '1057244703';
+    const qqModal = document.getElementById('qqModal');
+    function openQqModal() { qqModal.classList.add('open'); }
+    function closeQqModal() { qqModal.classList.remove('open'); }
+    document.getElementById('copyQqBtn').onclick = (e) => {
+      const labelEl = e.currentTarget.querySelector('span') || e.currentTarget;
+      copyTextWithFeedback(QQ_GROUP_ID, labelEl);
+    };
+    document.getElementById('qqModalCopyBtn').onclick = (e) => {
+      const labelEl = e.currentTarget.querySelector('span') || e.currentTarget;
+      copyTextWithFeedback(QQ_GROUP_ID, labelEl);
+    };
+    document.getElementById('openQqModalBtn').onclick = openQqModal;
+    document.getElementById('footerQqBtn').onclick = openQqModal;
+    document.getElementById('qqModalCloseBtn').onclick = closeQqModal;
+    qqModal.onclick = (e) => { if (e.target === qqModal) closeQqModal(); };
+
+    // Lightbox zoom preview
+    const lightbox = document.getElementById('lightbox');
+    const lightboxImg = document.getElementById('lightboxImg');
+    const lightboxCap = document.getElementById('lightboxCap');
+    function closeLightbox() { lightbox.classList.remove('open'); }
+    document.getElementById('demoMediaWrap').onclick = () => {
+      const curImg = document.getElementById('demoImg');
+      lightboxImg.src = curImg.src;
+      lightboxImg.alt = curImg.alt;
+      lightboxCap.textContent = document.getElementById('demoCaption').textContent;
+      lightbox.classList.add('open');
+    };
+    document.getElementById('benchMediaWrap').onclick = () => {
+      const curImg = document.getElementById('benchImg');
+      lightboxImg.src = curImg.src;
+      lightboxImg.alt = curImg.alt;
+      lightboxCap.textContent = document.getElementById('benchCaption').textContent;
+      lightbox.classList.add('open');
+    };
+    document.getElementById('lightboxClose').onclick = closeLightbox;
+    lightbox.onclick = (e) => { if (e.target === lightbox) closeLightbox(); };
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeLightbox();
+        closeQqModal();
+        langPopoverEl.classList.remove('open');
+        langBtnEl.setAttribute('aria-expanded', 'false');
+        mobileDrawer.classList.remove('open');
+        menuToggleBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    // Show mobile sticky dock after scrolling past hero
+    const mobileDock = document.getElementById('mobileDock');
+    window.addEventListener('scroll', () => {
+      mobileDock.classList.toggle('visible', window.scrollY > 420);
+    }, { passive: true });
+    window.addEventListener('resize', updateMobileBanner, { passive: true });
+
+    applyTheme(theme, false);
+    updateMobileBanner();
+    applyLanguage(false);
+  </script>
+</body>
+</html>
