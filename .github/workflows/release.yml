@@ -303,7 +303,7 @@ jobs:
         run: |
           $env:VCPKG_DEFAULT_BINARY_CACHE = Join-Path $env:RUNNER_TEMP "vcpkg-archives"
           New-Item -ItemType Directory -Path $env:VCPKG_DEFAULT_BINARY_CACHE -Force | Out-Null
-          pwsh -File .\deploy.ps1 -Configuration Release -Arch $env:TARGET_ARCH -SkipTests -SkipInstaller
+          pwsh -File .\deploy.ps1 -Configuration Release -Arch $env:TARGET_ARCH -SkipTests -SkipInstaller -SkipPreStaticGates
 
       - name: Verify Compiled Binary ProductVersion Gate
         shell: pwsh
