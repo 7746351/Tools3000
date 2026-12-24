@@ -246,6 +246,7 @@ set(CAPTURE_OBJECT_SOURCES
     src/capture/PinContextMenuModel.cpp
     src/capture/PinContextMenu.cpp
     src/capture/PinFloatingBarWindow.cpp
+    src/capture/PinFoldPeekWindow.cpp
     src/capture/PinNotePopup.cpp
     src/capture/PinNoteCaptionWindow.cpp
     src/capture/PinBorderChromeWindow.cpp
@@ -467,12 +468,13 @@ target_link_libraries(ui_objects PUBLIC "${RUST_CLIPBOARD_LIB}" "${RUST_KBD_REMA
     shlwapi shell32 user32 gdi32 ole32 oleaut32 advapi32 comctl32 shcore d2d1 dwrite wtsapi32 dwmapi windowscodecs version ${TOOLS3000_RUST_STD_WIN_LIBS}
 )
 
-# 7. ocr_objects (12 个源文件 — 供 Plugin_Capture 与 Capture/OCR 单测零重复编译共享)
+# 7. ocr_objects (13 个源文件 — 供 Plugin_Capture 与 Capture/OCR 单测零重复编译共享)
 set(OCR_OBJECT_SOURCES
     src/ocr/OcrEngine.cpp
     src/ocr/OcrEngineLocalBackends.cpp
     src/ocr/OcrParagraphMergePolicy.cpp
     src/ocr/DeepOcrEngine.cpp
+    src/ocr/DeepOcrEngineCanary.cpp
     src/ocr/DeepOcrEngineModel.cpp
     src/ocr/DeepOcrEngineOffline.cpp
     src/ocr/DeepOcrEnginePostprocess.cpp
@@ -542,9 +544,11 @@ set(CAPTURE_OTHER_SOURCES
     src/capture/CaptureCollageInput.cpp
     src/capture/CaptureDelayLoadHook.cpp
     src/capture/CaptureOverlay.cpp
+    src/capture/CaptureOverlayMultiMonitor.cpp
     src/capture/CaptureWorkerEntry.cpp
     src/capture/MediaProbeWorker.cpp
     src/capture/CaptureRenderer.cpp
+    src/capture/CaptureRendererMultiMonitor.cpp
     src/capture/CaptureRendererHud.cpp
     src/capture/CaptureCollageRenderer.cpp
     src/capture/CollageEditorWindow.cpp
@@ -892,7 +896,7 @@ if(BUILD_TESTING)
             ole32 oleaut32 wbemuuid shcore advapi32 shlwapi d2d1 dwrite winmm winhttp
             windowsapp dbghelp version propsys uiautomationcore ${TOOLS3000_RUST_STD_WIN_LIBS}
         OWNED_DIRS src/core src/common src/clipboard src/keyboard_remapper src/text_expander
-        TEST_SOURCES tests/unit/test_core.inc tests/unit/test_backup_v2.inc tests/unit/test_industry_preview.inc
+        TEST_SOURCES tests/unit/test_core.inc tests/unit/test_backup_v2.inc tests/unit/test_config_domain_sync.inc tests/unit/test_industry_preview.inc tests/unit/test_shell_integration_manager.inc tests/unit/test_quicklook_file_dialog.inc tests/unit/test_data_dir_migration.inc tests/unit/test_process_shutdown.inc
         FALLBACK_DIRS src/core src/common src/ui src/clipboard src/keyboard_remapper src/gesture src/service
     )
 
@@ -1002,7 +1006,7 @@ if(BUILD_TESTING)
             ${AVCODEC_LIBRARY} ${AVFORMAT_LIBRARY} ${AVUTIL_LIBRARY}
             ${SWSCALE_LIBRARY} ${SWRESAMPLE_LIBRARY} ${WEBP_LIBRARY} ${WEBPMUX_LIBRARY} ${OpenCV_LIBS} ZXing::ZXing
         OWNED_DIRS src/capture
-        TEST_SOURCES tests/unit/test_capture.inc tests/unit/test_studio_recorder.inc tests/unit/test_capture_feedback_sound.inc tests/unit/test_hud_avoidance_h1.inc tests/unit/test_scroll_capture_v2.inc tests/unit/test_beauty_shell_443.inc
+        TEST_SOURCES tests/unit/test_capture.inc tests/unit/test_studio_recorder.inc tests/unit/test_capture_feedback_sound.inc tests/unit/test_hud_avoidance_h1.inc tests/unit/test_scroll_capture_v2.inc tests/unit/test_beauty_shell_443.inc tests/unit/test_pin_fold_drag.inc tests/unit/test_capture_multi_monitor.inc tests/unit/test_capture_window_frame_snap.inc tests/unit/test_pin_auto_fit.inc
         FALLBACK_DIRS src/capture src/ocr
     )
 
@@ -1026,7 +1030,7 @@ if(BUILD_TESTING)
             ${AVCODEC_LIBRARY} ${AVFORMAT_LIBRARY} ${AVUTIL_LIBRARY}
             ${SWSCALE_LIBRARY} ${SWRESAMPLE_LIBRARY} ${WEBP_LIBRARY} ${WEBPMUX_LIBRARY} ${OpenCV_LIBS} ZXing::ZXing
         OWNED_DIRS src/ocr
-        TEST_SOURCES tests/unit/test_live_ocr.inc
+        TEST_SOURCES tests/unit/test_live_ocr.inc tests/unit/test_ocr_homoglyph.inc
         FALLBACK_DIRS src/ocr src/capture
         FIXTURE_DIRS tests/fixtures/ocr
     )
@@ -1099,6 +1103,7 @@ if(BUILD_TESTING)
         src/ocr/SnowShotOcrEngine.cpp
         src/ocr/LwPpocrEngine.cpp
         src/ocr/DeepOcrEngine.cpp
+        src/ocr/DeepOcrEngineCanary.cpp
         src/ocr/DeepOcrEngineModel.cpp
         src/ocr/DeepOcrEngineOffline.cpp
         src/ocr/DeepOcrEnginePostprocess.cpp

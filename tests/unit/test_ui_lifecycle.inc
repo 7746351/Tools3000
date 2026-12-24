@@ -3,6 +3,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 #include <dxgi.h>
+#include "ui/CinemaZoomInputPolicy.h"
+#include "ui/SelectionTranslatePolicy.h"
 
 TEST(KeyboardPipelineTest, FiltersSystemMenuAndHelpMessages) {
     using tools3000::ui::KeyboardPipeline;
@@ -2020,6 +2022,368 @@ TEST(CinemaZoomEngineContractTest, Issue164VisibleViewportAndZoomLaserQuickDrawP
     EXPECT_LT(w2x, w1x);
     EXPECT_LT(w4x, w2x);
     EXPECT_GE(w4x, 1.6f);
+}
+
+TEST(CinemaZoomEngineContractTest, Issue494InputTransformRectsAcrossZoomAndNegativeMonitors) {
+    using tools3000::ui::CinemaZoomInputPolicy;
+
+    // 1. 1.25x / 2.0x / 4.0x 标准主屏变换矩形校验
+    const auto r125 = CinemaZoomInputPolicy::computeInputTransformRects(192, 108, 1.25f, 1920, 1080);
+    ASSERT_TRUE(r125.valid);
+    EXPECT_EQ(r125.srcRect.left, 192);
+    EXPECT_EQ(r125.srcRect.top, 108);
+    EXPECT_EQ(r125.srcRect.right - r125.srcRect.left, 1536);
+    EXPECT_EQ(r125.srcRect.bottom - r125.srcRect.top, 864);
+    EXPECT_EQ(r125.destRect.left, 0);
+    EXPECT_EQ(r125.destRect.top, 0);
+    EXPECT_EQ(r125.destRect.right, 1920);
+    EXPECT_EQ(r125.destRect.bottom, 1080);
+
+    const auto r200 = CinemaZoomInputPolicy::computeInputTransformRects(480, 270, 2.0f, 1920, 1080);
+    ASSERT_TRUE(r200.valid);
+    EXPECT_EQ(r200.srcRect.right - r200.srcRect.left, 960);
+    EXPECT_EQ(r200.srcRect.bottom - r200.srcRect.top, 540);
+
+    const auto r400 = CinemaZoomInputPolicy::computeInputTransformRects(720, 405, 4.0f, 1920, 1080);
+    ASSERT_TRUE(r400.valid);
+    EXPECT_EQ(r400.srcRect.right - r400.srcRect.left, 480);
+    EXPECT_EQ(r400.srcRect.bottom - r400.srcRect.top, 270);
+
+    // 2. 负坐标左侧/上方副屏支持：保持非空有效矩形且严格反向还原点击坐标
+    const auto rNeg = CinemaZoomInputPolicy::computeInputTransformRects(-1920, -240, 2.0f, 1920, 1080);
+    ASSERT_TRUE(rNeg.valid);
+    EXPECT_EQ(rNeg.srcRect.left, -1920);
+    EXPECT_EQ(rNeg.srcRect.top, -240);
+    EXPECT_EQ(rNeg.srcRect.right, -960);
+    EXPECT_EQ(rNeg.srcRect.bottom, 300);
+
+    // 逆变换数学验算：物理屏中点 (960, 540) 映射回源桌面应恰好等于 (-1440, 30)
+    const double mappedX = static_cast<double>(rNeg.srcRect.left) +
+        960.0 * static_cast<double>(rNeg.srcRect.right - rNeg.srcRect.left) /
+        static_cast<double>(rNeg.destRect.right - rNeg.destRect.left);
+    const double mappedY = static_cast<double>(rNeg.srcRect.top) +
+        540.0 * static_cast<double>(rNeg.srcRect.bottom - rNeg.srcRect.top) /
+        static_cast<double>(rNeg.destRect.bottom - rNeg.destRect.top);
+    EXPECT_NEAR(mappedX, -1440.0, 0.01);
+    EXPECT_NEAR(mappedY, 30.0, 0.01);
+
+    // 3. 无效参数与 1.0x 态安全拒绝
+    EXPECT_FALSE(CinemaZoomInputPolicy::computeInputTransformRects(0, 0, 1.0f, 1920, 1080).valid);
+    EXPECT_FALSE(CinemaZoomInputPolicy::computeInputTransformRects(0, 0, 1.005f, 1920, 1080).valid);
+    EXPECT_FALSE(CinemaZoomInputPolicy::computeInputTransformRects(0, 0, 2.0f, 0, 1080).valid);
+    EXPECT_FALSE(CinemaZoomInputPolicy::computeInputTransformRects(0, 0, std::numeric_limits<float>::quiet_NaN(), 1920, 1080).valid);
+}
+
+TEST(CinemaZoomEngineContractTest, Issue494VirtualCursorDrawRectExactAlignmentAnd1To1PhysicalSize) {
+    using tools3000::ui::CinemaZoomInputPolicy;
+
+    struct Case {
+        POINT cursorPos;
+        POINT boundsOrigin;
+        int magOriginX;
+        int magOriginY;
+        float hotX;
+        float hotY;
+        float iconW;
+        float iconH;
+        float zoom;
+    };
+
+    const std::vector<Case> cases = {
+        {POINT{960, 540},   POINT{800, 400},   480, 270,  0.0f,  0.0f, 48.0f, 48.0f, 2.0f},
+        {POINT{1123, 617},  POINT{1000, 500},  600, 300, 10.0f,  0.0f, 48.0f, 48.0f, 2.5f},
+        {POINT{-1200, 420}, POINT{-1344, 320}, -1920, 0, 23.0f, 23.0f, 48.0f, 48.0f, 4.0f},
+        {POINT{320, 180},   POINT{192, 64},    100,  50, 16.0f, 28.0f, 32.0f, 32.0f, 1.25f},
+    };
+
+    for (const auto& c : cases) {
+        const auto rect = CinemaZoomInputPolicy::computeVirtualCursorDrawRect(
+            c.cursorPos, c.boundsOrigin, c.hotX, c.hotY, c.iconW, c.iconH, c.zoom);
+
+        // 1. 局部绘制矩形中热点位置 = left + hotX / zoom，还原桌面坐标后经 DWM ((x - ox) * Z) 与点击点 0.0px 对齐！
+        const double drawnHotDesktopX = static_cast<double>(c.boundsOrigin.x) +
+                                        static_cast<double>(rect.left) +
+                                        static_cast<double>(c.hotX) / static_cast<double>(c.zoom);
+        const double drawnHotDesktopY = static_cast<double>(c.boundsOrigin.y) +
+                                        static_cast<double>(rect.top) +
+                                        static_cast<double>(c.hotY) / static_cast<double>(c.zoom);
+
+        const double magnifiedCursorScreenX = (drawnHotDesktopX - static_cast<double>(c.magOriginX)) * c.zoom;
+        const double magnifiedCursorScreenY = (drawnHotDesktopY - static_cast<double>(c.magOriginY)) * c.zoom;
+        const double magnifiedClickScreenX = (static_cast<double>(c.cursorPos.x - c.magOriginX)) * c.zoom;
+        const double magnifiedClickScreenY = (static_cast<double>(c.cursorPos.y - c.magOriginY)) * c.zoom;
+
+        EXPECT_NEAR(magnifiedCursorScreenX, magnifiedClickScreenX, 1e-3);
+        EXPECT_NEAR(magnifiedCursorScreenY, magnifiedClickScreenY, 1e-3);
+
+        // 2. DWM 放大后物理屏幕光标尺寸精确 1:1 等于原始 iconW x iconH（绝不膨胀成 4x 巨型马赛克）
+        EXPECT_NEAR(static_cast<double>(rect.width()) * c.zoom, static_cast<double>(c.iconW), 1e-3);
+        EXPECT_NEAR(static_cast<double>(rect.height()) * c.zoom, static_cast<double>(c.iconH), 1e-3);
+    }
+
+    // 3. 伴随光环倍率反向缩放防膨胀
+    const float s1 = CinemaZoomInputPolicy::computeZoomCompensatedRingScale(1.0f);
+    const float s2 = CinemaZoomInputPolicy::computeZoomCompensatedRingScale(2.0f);
+    const float s4 = CinemaZoomInputPolicy::computeZoomCompensatedRingScale(4.0f);
+    EXPECT_FLOAT_EQ(s1, 1.0f);
+    EXPECT_LT(s2, s1);
+    EXPECT_LT(s4, s2);
+    EXPECT_GE(s4, 0.25f);
+    EXPECT_LE(s4 * 4.0f, 1.5f);  // 4x 放大下物理环径严格收敛 <= 1.5x 而非 4x 巨粗圈
+}
+
+TEST(CinemaZoomEngineContractTest, Issue494DualTrackFallbackPolicyAndMonochromeXorAlphaExtraction) {
+    using tools3000::ui::CinemaZoomInputPolicy;
+    using tools3000::ui::CinemaZoomInputTrack;
+
+    // 1. 双轨切换策略全矩阵验证
+    const auto dIdle = CinemaZoomInputPolicy::resolveInputTrackPolicy(false, true, false, false, true);
+    EXPECT_EQ(dIdle.track, CinemaZoomInputTrack::None);
+    EXPECT_FALSE(dIdle.shouldHideSystemCursor);
+
+    const auto dTrack1Ok = CinemaZoomInputPolicy::resolveInputTrackPolicy(true, true, false, true, true);
+    EXPECT_EQ(dTrack1Ok.track, CinemaZoomInputTrack::NativeInputTransform);
+    EXPECT_TRUE(dTrack1Ok.shouldTryNativeInputTransform);
+    EXPECT_FALSE(dTrack1Ok.shouldHideSystemCursor);  // Track 1 原生生效时严禁隐藏系统硬件光标
+
+    const auto dTrack2Denied = CinemaZoomInputPolicy::resolveInputTrackPolicy(true, true, true, false, true);
+    EXPECT_EQ(dTrack2Denied.track, CinemaZoomInputTrack::VirtualCursorOverlay);
+    EXPECT_FALSE(dTrack2Denied.shouldTryNativeInputTransform);
+    EXPECT_TRUE(dTrack2Denied.shouldHideSystemCursor);
+
+    const auto dTrack2Fallback = CinemaZoomInputPolicy::resolveInputTrackPolicy(true, true, false, false, true);
+    EXPECT_EQ(dTrack2Fallback.track, CinemaZoomInputTrack::VirtualCursorOverlay);
+    EXPECT_TRUE(dTrack2Fallback.shouldHideSystemCursor);
+
+    const auto dNoApis = CinemaZoomInputPolicy::resolveInputTrackPolicy(true, false, false, false, false);
+    EXPECT_EQ(dNoApis.track, CinemaZoomInputTrack::None);
+    EXPECT_FALSE(dNoApis.shouldHideSystemCursor);
+
+    // 2. 黑白双底 2-Pass 光标像素提取（涵盖透明、不透明黑白、半透明阴影及 I-Beam XOR 反色像素）
+    constexpr int kW = 5;
+    constexpr int kH = 5;
+    std::vector<uint8_t> onBlack(kW * kH * 4, 0u);
+    std::vector<uint8_t> onWhite(kW * kH * 4, 255u);
+    auto setPx = [&](std::vector<uint8_t>& buf, int x, int y, uint8_t b, uint8_t g, uint8_t r) {
+        const size_t off = (static_cast<size_t>(y) * kW + static_cast<size_t>(x)) * 4u;
+        buf[off + 0] = b;
+        buf[off + 1] = g;
+        buf[off + 2] = r;
+        buf[off + 3] = 0u;  // 故意置 0 模拟 GDI DrawIconEx 不写 alpha 的历史行为
+    };
+
+    // (0,0): 纯透明背景 -> 保持 onBlack=(0,0,0), onWhite=(255,255,255)
+    // (1,0): 不透明纯白箭头内部 -> 黑底白、白底白
+    setPx(onBlack, 1, 0, 255, 255, 255);
+    setPx(onWhite, 1, 0, 255, 255, 255);
+    // (2,0): 不透明纯黑描边 -> 黑底黑、白底黑
+    setPx(onBlack, 2, 0, 0, 0, 0);
+    setPx(onWhite, 2, 0, 0, 0, 0);
+    // (3,0): 50% 半透明黑色柔和投影 -> 黑底(0,0,0), 白底(128,128,128)
+    setPx(onBlack, 3, 0, 0, 0, 0);
+    setPx(onWhite, 3, 0, 128, 128, 128);
+    // (2,2): I-Beam XOR 反色像素 -> 黑底反色成白(255,255,255), 白底反色成黑(0,0,0)!
+    setPx(onBlack, 2, 2, 255, 255, 255);
+    setPx(onWhite, 2, 2, 0, 0, 0);
+
+    std::vector<uint8_t> outBgra;
+    const auto res = CinemaZoomInputPolicy::extractPremultipliedCursorPixelsFromBlackWhite(
+        onBlack.data(), onWhite.data(), kW, kH, outBgra);
+
+    ASSERT_TRUE(res.hasVisiblePixels);
+    EXPECT_EQ(res.xorPixelCount, 1u);
+    ASSERT_EQ(outBgra.size(), static_cast<size_t>(kW * kH * 4));
+
+    auto pxAt = [&](int x, int y) -> const uint8_t* {
+        return outBgra.data() + (static_cast<size_t>(y) * kW + static_cast<size_t>(x)) * 4u;
+    };
+
+    // (0,0) 透明
+    EXPECT_EQ(pxAt(0, 0)[3], 0u);
+    // (1,0) 纯白不透明
+    EXPECT_EQ(pxAt(1, 0)[0], 255u);
+    EXPECT_EQ(pxAt(1, 0)[1], 255u);
+    EXPECT_EQ(pxAt(1, 0)[2], 255u);
+    EXPECT_EQ(pxAt(1, 0)[3], 255u);
+    // (2,0) 纯黑不透明
+    EXPECT_EQ(pxAt(2, 0)[0], 0u);
+    EXPECT_EQ(pxAt(2, 0)[3], 255u);
+    // (3,0) 50% 半透明黑色阴影 (alpha ≈ 127, premul RGB = 0)
+    EXPECT_NEAR(static_cast<int>(pxAt(3, 0)[3]), 127, 2);
+    EXPECT_EQ(pxAt(3, 0)[0], 0u);
+    // (2,2) I-Beam XOR 像素必须转为可见高对比不透明像素（绝不隐形 alpha=0！）
+    EXPECT_EQ(pxAt(2, 2)[3], 255u);
+    EXPECT_LE(pxAt(2, 2)[2], 32u);
+    // 紧邻 XOR 像素的透明邻域 (2,3) 应自动生成高对比白色描边，确保黑底终端清晰可见
+    EXPECT_GE(pxAt(2, 3)[3], 200u);
+    EXPECT_EQ(pxAt(2, 3)[0], pxAt(2, 3)[3]);
+    EXPECT_EQ(pxAt(2, 3)[1], pxAt(2, 3)[3]);
+    EXPECT_EQ(pxAt(2, 3)[2], pxAt(2, 3)[3]);
+}
+
+TEST(SpotlightOverlayTest, Issue494VirtualCursorRenderingZeroGdiLeakAndLiveCinemaZoomSync) {
+    using namespace tools3000::ui;
+
+    auto& spotlight = SpotlightOverlay::instance();
+    auto& zoom = CinemaZoomEngine::instance();
+
+    // 1. 直接压测虚拟光标缓存与多种系统光标 (Arrow / IBeam / Hand / Cross / Fallback) 零 GDI 句柄泄漏
+    const bool alreadyInited = (spotlight.hwnd() != nullptr);
+    const bool inited = alreadyInited || spotlight.initialize(GetModuleHandleW(nullptr));
+    struct OverlayInitGuard {
+        bool shouldShutdown = false;
+        ~OverlayInitGuard() {
+            if (shouldShutdown) {
+                SpotlightOverlay::instance().shutdown();
+            }
+        }
+    } overlayInitGuard{!alreadyInited && inited};
+    if (inited) {
+        const HCURSOR cursors[5] = {
+            LoadCursorW(nullptr, IDC_ARROW),
+            LoadCursorW(nullptr, IDC_IBEAM),
+            LoadCursorW(nullptr, IDC_HAND),
+            LoadCursorW(nullptr, IDC_CROSS),
+            nullptr  // 触发高对比矢量箭头兜底路径
+        };
+
+        auto renderCursorCycle = [&]() {
+            for (HCURSOR hCur : cursors) {
+                SpotlightOverlay::RenderSnapshot snap{};
+                snap.animState = SpotlightOverlay::AnimState::Holding;
+                snap.currentAlpha = 1.0f;
+                snap.targetPos = POINT{320, 240};
+                snap.bounds = SpotlightOverlay::ViewportBounds{200, 120, 256, 256, false};
+                snap.ringOnlyMode = true;
+                snap.renderVirtualCursor = true;
+                snap.cinemaZoomLevel = 2.0f;
+                snap.virtualCursorHandle = hCur;
+                snap.settings = spotlight.getSettings();
+                spotlight.renderSnapshot(snap);
+            }
+        };
+
+        // 预热一次消除首建设备资源基线抖动
+        renderCursorCycle();
+        const DWORD gdiBefore = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+        for (int round = 0; round < 6; ++round) {
+            renderCursorCycle();
+        }
+        const DWORD gdiAfter = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+        EXPECT_LE(gdiAfter, gdiBefore + 2u)
+            << "Virtual cursor rasterization leaked GDI handles: before=" << gdiBefore << ", after=" << gdiAfter;
+
+        spotlight.hideNow();
+    }
+
+    // 2. 真实 Windows 11 Magnification 活体双轨协商、SpotlightOverlay 联动与严格归零复位验证
+    POINT curPt{400, 300};
+    (void)GetCursorPos(&curPt);
+
+    struct ZoomCleanupGuard {
+        ~ZoomCleanupGuard() {
+            CinemaZoomEngine::instance().dismiss(true);
+            CinemaZoomEngine::instance().shutdown();
+            SpotlightOverlay::instance().hideNow();
+            SpotlightOverlay::instance().resetDefaults();
+        }
+    } guard;
+
+    // 2.1 cinema_zoom 模式端到端：trigger() -> Track 2 虚拟光标接管 -> 局部非全屏包围盒 -> 退出归零
+    {
+        auto s = spotlight.getSettings();
+        s.enabled = true;
+        s.autoBypassFullscreen = false;
+        s.doubleCtrlMode = "cinema_zoom";
+        s.zoomLevel = 2.0f;
+        s.zoomFollowCursor = false;
+        s.zoomWheelAdjust = true;
+        spotlight.updateSettings(s);
+
+        spotlight.trigger(curPt, false, /*allowCinemaZoom=*/true);
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(600);
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (zoom.currentVisibleZoom() > 1.05f &&
+                (zoom.isVirtualCursorSyncActive() || zoom.isNativeInputTransformActive())) {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+
+        if (zoom.isActive() && zoom.currentVisibleZoom() > 1.05f) {
+            const bool track1 = zoom.isNativeInputTransformActive();
+            const bool track2 = zoom.isVirtualCursorSyncActive();
+            // 双轨必须严格二选一（绝不可双光标重影，也绝不可两条轨道全部失效）
+            EXPECT_NE(track1, track2)
+                << "Exactly one alignment track must engage when zoom > 1.05x (track1="
+                << track1 << ", track2=" << track2 << ")";
+            // cinema_zoom 纯虚拟光标模式不伪装成经典聚光灯展示态
+            EXPECT_FALSE(spotlight.isSpotlightShowing());
+
+            if (track2) {
+                spotlight.tickAnimation();
+                const auto bounds = spotlight.calculateViewportBoundsLocked();
+                EXPECT_FALSE(bounds.isFullscreen);
+                EXPECT_GT(bounds.w, 0);
+                EXPECT_GT(bounds.h, 0);
+                POINT livePt{};
+                if (GetCursorPos(&livePt)) {
+                    EXPECT_LE(bounds.x, livePt.x);
+                    EXPECT_GE(bounds.x + bounds.w, livePt.x);
+                    EXPECT_LE(bounds.y, livePt.y);
+                    EXPECT_GE(bounds.y + bounds.h, livePt.y);
+                }
+            }
+        }
+
+        zoom.dismiss(true);
+        zoom.shutdown();
+        spotlight.onCinemaZoomEnded();
+        spotlight.tickAnimation();
+        EXPECT_FALSE(zoom.isActive());
+        EXPECT_FALSE(zoom.isVirtualCursorSyncActive());
+        EXPECT_FALSE(zoom.isNativeInputTransformActive());
+        EXPECT_FLOAT_EQ(zoom.currentVisibleZoom(), 1.0f);
+    }
+
+    // 2.2 cinema_zoom_ring 模式端到端：伴随光环 + 同步虚拟光标同享局部非全屏包围盒
+    {
+        auto s = spotlight.getSettings();
+        s.enabled = true;
+        s.autoBypassFullscreen = false;
+        s.doubleCtrlMode = "cinema_zoom_ring";
+        s.zoomLevel = 2.0f;
+        s.zoomFollowCursor = false;
+        spotlight.updateSettings(s);
+
+        spotlight.trigger(curPt, false, /*allowCinemaZoom=*/true);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(600);
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (zoom.currentVisibleZoom() > 1.05f &&
+                (zoom.isVirtualCursorSyncActive() || zoom.isNativeInputTransformActive())) {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+
+        if (zoom.isActive() && zoom.currentVisibleZoom() > 1.05f) {
+            EXPECT_TRUE(spotlight.isSpotlightShowing());
+            spotlight.tickAnimation();
+            const auto bounds = spotlight.calculateViewportBoundsLocked();
+            EXPECT_FALSE(bounds.isFullscreen);
+            EXPECT_GT(bounds.w, 0);
+            EXPECT_GT(bounds.h, 0);
+        }
+
+        zoom.dismiss(true);
+        zoom.shutdown();
+        spotlight.onCinemaZoomEnded();
+        spotlight.hideNow();
+        EXPECT_FALSE(zoom.isActive());
+        EXPECT_FALSE(zoom.isVirtualCursorSyncActive());
+        EXPECT_FLOAT_EQ(zoom.currentVisibleZoom(), 1.0f);
+    }
 }
 
 TEST(KeyboardRemapperTest, DefaultOffAndKeyComboParsing) {
@@ -4714,7 +5078,7 @@ TEST(QuickLookIssue333DirectoryOpusTest, FastPathGuardsTextInputsAndRespectsAdap
     EXPECT_FALSE(reg.getAdapterSettings().directoryOpus);
     EXPECT_TRUE(reg.getAdapterSettings().desktop360);
 
-    reg.setAdapterSettings(QuickLookAdapterSettings{true, true, true, true, true, true});
+    reg.setAdapterSettings(QuickLookAdapterSettings{});
     EXPECT_EQ(reg.adapterMask(), QuickLookAdapterMask::kDefaultAll);
 }
 
@@ -4954,4 +5318,396 @@ TEST(QuickLookIssue333Desktop360Test, WhitelistFastPathListViewReaderAndCandidat
     ASSERT_TRUE(getResp.contains("adapters"));
     EXPECT_TRUE(getResp["adapters"].value("directoryOpus", false));
     EXPECT_FALSE(getResp["adapters"].value("desktop360", true));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Issue #487: 划词翻译浮标四层零剪贴板污染真实文本选区门控单测 (SelectionTranslatePolicyTest)
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(SelectionTranslatePolicyTest, RejectsNonClientAreasAndTitleBarInteractions) {
+    using tools3000::ui::SelectionGateInput;
+    using tools3000::ui::SelectionGateRejectReason;
+    using tools3000::ui::SelectionTranslatePolicy;
+    using tools3000::ui::SelectionTriggerKind;
+    using tools3000::ui::TextSelectionProbeState;
+
+    const int32_t nonClientCodes[] = {
+        SelectionTranslatePolicy::kHtError,
+        SelectionTranslatePolicy::kHtNowhere,
+        SelectionTranslatePolicy::kHtCaption,
+        SelectionTranslatePolicy::kHtSysMenu,
+        SelectionTranslatePolicy::kHtGrowBox,
+        SelectionTranslatePolicy::kHtMenu,
+        SelectionTranslatePolicy::kHtHScroll,
+        SelectionTranslatePolicy::kHtVScroll,
+        SelectionTranslatePolicy::kHtMinButton,
+        SelectionTranslatePolicy::kHtMaxButton,
+        SelectionTranslatePolicy::kHtLeft,
+        SelectionTranslatePolicy::kHtRight,
+        SelectionTranslatePolicy::kHtTop,
+        SelectionTranslatePolicy::kHtTopLeft,
+        SelectionTranslatePolicy::kHtTopRight,
+        SelectionTranslatePolicy::kHtBottom,
+        SelectionTranslatePolicy::kHtBottomLeft,
+        SelectionTranslatePolicy::kHtBottomRight,
+        SelectionTranslatePolicy::kHtBorder,
+        SelectionTranslatePolicy::kHtClose,
+        SelectionTranslatePolicy::kHtHelp,
+    };
+
+    for (const int32_t code : nonClientCodes) {
+        EXPECT_TRUE(SelectionTranslatePolicy::isNonClientHitTest(code)) << "code=" << code;
+
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::DoubleClick;
+        in.hasNcHitTest = true;
+        in.ncHitTestCode = code;
+        in.isIBeamCursor = true;
+        // 即使旧焦点仍残留 TextPattern 选区，标题栏/边框/滚动条等非客户区也必须无条件拦截
+        in.textProbeState = TextSelectionProbeState::SupportedWithNonEmptySelection;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow) << "code=" << code;
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::NonClientArea) << "code=" << code;
+    }
+
+    EXPECT_FALSE(SelectionTranslatePolicy::isNonClientHitTest(SelectionTranslatePolicy::kHtClient));
+    EXPECT_FALSE(SelectionTranslatePolicy::isNonClientHitTest(SelectionTranslatePolicy::kHtTransparent));
+}
+
+TEST(SelectionTranslatePolicyTest, BlocksFileManagerFolderDoubleClickAndListSelectionButAllowsEditRename) {
+    using tools3000::ui::SelectionGateInput;
+    using tools3000::ui::SelectionGateRejectReason;
+    using tools3000::ui::SelectionTranslatePolicy;
+    using tools3000::ui::SelectionTriggerKind;
+    using tools3000::ui::TextSelectionProbeState;
+
+    // 1. 资源管理器 (CabinetWClass + DirectUIHWND) 双击打开文件夹 -> 硬拦截
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::DoubleClick;
+        in.hasNcHitTest = true;
+        in.ncHitTestCode = SelectionTranslatePolicy::kHtClient;
+        in.rootWindowClass = L"CabinetWClass";
+        in.pointWindowClass = L"DirectUIHWND";
+        in.focusControlClass = L"DirectUIHWND";
+        in.isIBeamCursor = true;  // 即使光标异常报告为 I-Beam 也不允许放行
+        in.textProbeState = TextSelectionProbeState::Unavailable;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::FileManagerNonEditSurface);
+    }
+
+    // 2. 文件对话框 (#32770) 与经典列表/树控件 (SysListView32 / SysTreeView32 / ItemsView / ShellTabWindowClass)
+    const std::wstring_view fileListClasses[] = {
+        L"SysListView32",
+        L"SysTreeView32",
+        L"ItemsView",
+        L"ShellTabWindowClass",
+    };
+    for (size_t i = 0; i < std::size(fileListClasses); ++i) {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::Drag;
+        in.dragDx = 90;
+        in.dragDy = 12;
+        in.rootWindowClass = L"#32770";
+        in.pointWindowClass = fileListClasses[i];
+        in.focusControlClass = fileListClasses[i];
+        in.textProbeState = TextSelectionProbeState::Unavailable;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow) << "fileListIndex=" << i;
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::FileManagerNonEditSurface)
+            << "fileListIndex=" << i;
+    }
+
+    // 3. 普通业务软件中内嵌的 SysTreeView32 侧边树双击 -> 拦截
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::DoubleClick;
+        in.rootWindowClass = L"CustomAppMainWindow";
+        in.pointWindowClass = L"SysTreeView32";
+        in.focusControlClass = L"SysTreeView32";
+        in.isIBeamCursor = true;
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::FileManagerNonEditSurface);
+    }
+
+    // 4. 资源管理器重命名 Edit 框内真实选词 (EM_GETSEL 有选区) -> 精准放行
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::DoubleClick;
+        in.hasNcHitTest = true;
+        in.ncHitTestCode = SelectionTranslatePolicy::kHtClient;
+        in.rootWindowClass = L"CabinetWClass";
+        in.pointWindowClass = L"DirectUIHWND";  // 拖选/双击松手时即便略微越出 Edit 边框仍以真实焦点 Edit 为准
+        in.focusControlClass = L"Edit";
+        in.isNativeEditControl = true;
+        in.nativeEditProbeSucceeded = true;
+        in.nativeEditHasSelection = true;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_TRUE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::Allowed);
+    }
+
+    // 5. Win11 资源管理器 XAML 地址栏/重命名框 (UIA Edit + TextPattern 非空选区) -> 精准放行
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::Drag;
+        in.dragDx = 80;
+        in.dragDy = 2;
+        in.rootWindowClass = L"CabinetWClass";
+        in.pointWindowClass = L"Windows.UI.Input.InputSite.WindowClass";
+        in.uiaControlTypeId = SelectionTranslatePolicy::kUiaEditControlTypeId;
+        in.textProbeState = TextSelectionProbeState::SupportedWithNonEmptySelection;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_TRUE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::Allowed);
+    }
+
+    // 6. 资源管理器重命名 Edit 框内但无选区 (EM_GETSEL start == end) -> 拦截
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::DoubleClick;
+        in.rootWindowClass = L"CabinetWClass";
+        in.pointWindowClass = L"Edit";
+        in.focusControlClass = L"Edit";
+        in.isNativeEditControl = true;
+        in.nativeEditProbeSucceeded = true;
+        in.nativeEditHasSelection = false;
+        in.textProbeState = TextSelectionProbeState::SupportedButEmpty;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::FileManagerNonEditSurface);
+    }
+}
+
+TEST(SelectionTranslatePolicyTest, EnforcesTextPatternAndNativeEditSelectionGroundTruth) {
+    using tools3000::ui::SelectionGateInput;
+    using tools3000::ui::SelectionGateRejectReason;
+    using tools3000::ui::SelectionTranslatePolicy;
+    using tools3000::ui::SelectionTriggerKind;
+    using tools3000::ui::TextSelectionProbeState;
+
+    // 1. 扫描版 PDF / 网页空白处双击：TextPattern 支持但选区为空 -> 100% 硬拦截（即使带 I-Beam）
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::DoubleClick;
+        in.rootWindowClass = L"Chrome_WidgetWin_1";
+        in.pointWindowClass = L"Chrome_RenderWidgetHostHWND";
+        in.textProbeState = TextSelectionProbeState::SupportedButEmpty;
+        in.isIBeamCursor = true;
+        in.uiaControlTypeId = SelectionTranslatePolicy::kUiaDocumentControlTypeId;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::TextPatternEmptySelection);
+    }
+
+    // 2. 文字版 PDF / 浏览器 / Word / VS Code 真实非空 TextPattern 拖选 -> 放行
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::Drag;
+        in.dragDx = 140;
+        in.dragDy = 4;
+        in.rootWindowClass = L"Chrome_WidgetWin_1";
+        in.pointWindowClass = L"Chrome_RenderWidgetHostHWND";
+        in.textProbeState = TextSelectionProbeState::SupportedWithNonEmptySelection;
+        in.isIBeamCursor = false;  // 松手瞬间光标已离开文本区仍应放行
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_TRUE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::Allowed);
+    }
+
+    // 3. 普通应用原生 Edit 框：EM_GETSEL 无选区硬拦截，有选区放行
+    {
+        SelectionGateInput emptyEdit{};
+        emptyEdit.triggerKind = SelectionTriggerKind::DoubleClick;
+        emptyEdit.rootWindowClass = L"Notepad";
+        emptyEdit.focusControlClass = L"Edit";
+        emptyEdit.isNativeEditControl = true;
+        emptyEdit.nativeEditProbeSucceeded = true;
+        emptyEdit.nativeEditHasSelection = false;
+        emptyEdit.isIBeamCursor = true;
+
+        const auto decEmpty = SelectionTranslatePolicy::evaluate(emptyEdit);
+        EXPECT_FALSE(decEmpty.allow);
+        EXPECT_EQ(decEmpty.reason, SelectionGateRejectReason::NativeEditEmptySelection);
+
+        SelectionGateInput selectedEdit = emptyEdit;
+        selectedEdit.nativeEditHasSelection = true;
+        const auto decSelected = SelectionTranslatePolicy::evaluate(selectedEdit);
+        EXPECT_TRUE(decSelected.allow);
+        EXPECT_EQ(decSelected.reason, SelectionGateRejectReason::Allowed);
+    }
+
+    // 4. 选区有效文本净化：过滤纯空白、零宽字符与嵌入图片对象占位符 (U+FFFC)
+    EXPECT_FALSE(SelectionTranslatePolicy::hasMeaningfulSelectionText(L""));
+    EXPECT_FALSE(SelectionTranslatePolicy::hasMeaningfulSelectionText(L"   \t\r\n\u00A0\u3000"));
+    EXPECT_FALSE(SelectionTranslatePolicy::hasMeaningfulSelectionText(L"\u200B\u200D\uFEFF"));
+    EXPECT_FALSE(SelectionTranslatePolicy::hasMeaningfulSelectionText(L"\uFFFC"));
+    EXPECT_TRUE(SelectionTranslatePolicy::hasMeaningfulSelectionText(L"  hello  "));
+    EXPECT_TRUE(SelectionTranslatePolicy::hasMeaningfulSelectionText(L"\uFFFC测试"));
+}
+
+TEST(SelectionTranslatePolicyTest, AppliesConservativeCursorAndDragHeuristicsWhenTextPatternUnavailable) {
+    using tools3000::ui::SelectionGateInput;
+    using tools3000::ui::SelectionGateRejectReason;
+    using tools3000::ui::SelectionTranslatePolicy;
+    using tools3000::ui::SelectionTriggerKind;
+    using tools3000::ui::TextSelectionProbeState;
+
+    // 1. 无 TextPattern + 箭头/手形光标双击（如扫描版 PDF、自绘空白区）-> 拦截
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::DoubleClick;
+        in.rootWindowClass = L"SUMATRA_PDF_FRAME";
+        in.textProbeState = TextSelectionProbeState::Unavailable;
+        in.isIBeamCursor = false;
+        in.isArrowOrHandCursor = true;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::DoubleClickWithoutIBeam);
+    }
+
+    // 2. 无 TextPattern + 正常 I-Beam 工字光标双击（如 SumatraPDF 文字层、自绘编辑器）-> 放行
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::DoubleClick;
+        in.rootWindowClass = L"SUMATRA_PDF_FRAME";
+        in.textProbeState = TextSelectionProbeState::Unavailable;
+        in.isIBeamCursor = true;
+        in.uiaHitNonTextInteractiveControl = false;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_TRUE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::Allowed);
+    }
+
+    // 3. 无 TextPattern + 命中图片/按钮等非文本交互控件 -> 拦截
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::DoubleClick;
+        in.rootWindowClass = L"CustomViewer";
+        in.textProbeState = TextSelectionProbeState::Unavailable;
+        in.isIBeamCursor = true;
+        in.uiaControlTypeId = SelectionTranslatePolicy::kUiaImageControlTypeId;
+        in.uiaHitNonTextInteractiveControl = true;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::DoubleClickWithoutIBeam);
+    }
+
+    // 4. 无 TextPattern + 近垂直滚动条/列表拖拽 (|dx| < 6 && |dy| > 40) -> 拦截
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::Drag;
+        in.dragDx = 2;
+        in.dragDy = 120;
+        in.textProbeState = TextSelectionProbeState::Unavailable;
+        in.isIBeamCursor = true;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::DragVerticalScrollbarOrList);
+    }
+
+    // 5. 无 TextPattern + 跨大半屏窗口/画布拖拽 -> 拦截
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::Drag;
+        in.dragDx = 1400;
+        in.dragDy = 24;
+        in.monitorWidthPx = 1920;
+        in.monitorHeightPx = 1080;
+        in.textProbeState = TextSelectionProbeState::Unavailable;
+        in.isIBeamCursor = true;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::DragExcessiveSpan);
+    }
+
+    // 6. 无 TextPattern + 无 I-Beam 且无文本语义控件的画布拖拽 -> 拦截
+    {
+        SelectionGateInput in{};
+        in.triggerKind = SelectionTriggerKind::Drag;
+        in.dragDx = 180;
+        in.dragDy = 18;
+        in.textProbeState = TextSelectionProbeState::Unavailable;
+        in.isIBeamCursor = false;
+        in.uiaControlTypeId = 0;
+
+        const auto dec = SelectionTranslatePolicy::evaluate(in);
+        EXPECT_FALSE(dec.allow);
+        EXPECT_EQ(dec.reason, SelectionGateRejectReason::DragWithoutTextCue);
+    }
+
+    // 7. 无 TextPattern + 正常水平划词拖拽（带 I-Beam 或文本语义 ControlType）-> 放行
+    {
+        SelectionGateInput byCursor{};
+        byCursor.triggerKind = SelectionTriggerKind::Drag;
+        byCursor.dragDx = 110;
+        byCursor.dragDy = 6;
+        byCursor.textProbeState = TextSelectionProbeState::Unavailable;
+        byCursor.isIBeamCursor = true;
+        EXPECT_TRUE(SelectionTranslatePolicy::evaluate(byCursor).allow);
+
+        SelectionGateInput byControlType{};
+        byControlType.triggerKind = SelectionTriggerKind::Drag;
+        byControlType.dragDx = 110;
+        byControlType.dragDy = 6;
+        byControlType.textProbeState = TextSelectionProbeState::Unavailable;
+        byControlType.isIBeamCursor = false;
+        byControlType.uiaControlTypeId = SelectionTranslatePolicy::kUiaTextControlTypeId;
+        EXPECT_TRUE(SelectionTranslatePolicy::evaluate(byControlType).allow);
+    }
+}
+
+TEST(SelectionTranslatePolicyTest, DetectsForegroundAndTitleDriftDuringConfirmDelay) {
+    using tools3000::ui::SelectionContextSnapshot;
+    using tools3000::ui::SelectionTranslatePolicy;
+
+    const SelectionContextSnapshot before{
+        0x1001u,
+        SelectionTranslatePolicy::hashTitle(L"Documents - File Explorer"),
+        0x2001u,
+    };
+
+    // 1. 窗口与标题未变 -> 未漂移（同窗子焦点小幅变动不误判）
+    const SelectionContextSnapshot stable{
+        0x1001u,
+        SelectionTranslatePolicy::hashTitle(L"Documents - File Explorer"),
+        0x2002u,
+    };
+    EXPECT_FALSE(SelectionTranslatePolicy::hasContextDrifted(before, stable));
+
+    // 2. 双击打开文件夹进入子目录（同窗口但标题变化）-> 立刻识别漂移并取消弹标
+    const SelectionContextSnapshot titleChanged{
+        0x1001u,
+        SelectionTranslatePolicy::hashTitle(L"SubFolder - File Explorer"),
+        0x2001u,
+    };
+    EXPECT_TRUE(SelectionTranslatePolicy::hasContextDrifted(before, titleChanged));
+
+    // 3. 双击弹出新窗口或切前台 -> 立刻识别漂移并取消弹标
+    const SelectionContextSnapshot fgChanged{
+        0x9999u,
+        SelectionTranslatePolicy::hashTitle(L"Documents - File Explorer"),
+        0x2001u,
+    };
+    EXPECT_TRUE(SelectionTranslatePolicy::hasContextDrifted(before, fgChanged));
+
+    // 4. 任一快照句柄为空（窗口已销毁或无前台窗）-> 判定漂移取消
+    const SelectionContextSnapshot emptySnap{};
+    EXPECT_TRUE(SelectionTranslatePolicy::hasContextDrifted(before, emptySnap));
+    EXPECT_TRUE(SelectionTranslatePolicy::hasContextDrifted(emptySnap, before));
 }

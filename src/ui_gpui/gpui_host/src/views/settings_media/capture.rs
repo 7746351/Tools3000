@@ -4,7 +4,7 @@
 
 use super::*;
 
-/// 截图自动保存默认文件名模板与 6 枚支持占位符（1:1 对齐 C++ 后端命名模板引擎）
+/// 截图自动保存默认文件名模板与 8 枚支持占位符（1:1 对齐 C++ CaptureFilenameTemplate.h 命名模板引擎）
 pub(super) const DEFAULT_CAPTURE_FILENAME_TEMPLATE: &str = "Tools3000_{datetime}";
 
 pub(super) const CAPTURE_FILENAME_TOKENS: &[(&str, &str, &str)] = &[
@@ -13,6 +13,8 @@ pub(super) const CAPTURE_FILENAME_TOKENS: &[(&str, &str, &str)] = &[
     ("{time}", "时间", "Time"),
     ("{app}", "来源应用", "Source App"),
     ("{window}", "窗口标题", "Window Title"),
+    ("{w}", "宽度", "Width"),
+    ("{h}", "高度", "Height"),
     ("{seq}", "序号", "Sequence"),
 ];
 
@@ -86,7 +88,7 @@ pub(super) fn sanitize_capture_filename_stem(raw: &str) -> String {
     stem
 }
 
-/// 实时渲染截图自动保存文件名模板预览（模拟 20261216_193045 / Code / main.cpp / 001 并按 Windows 规则清洗非法字符）
+/// 实时渲染截图自动保存文件名模板预览（模拟 20261216_193045 / Code / main.cpp / 1920x1080 / 001 并按 Windows 规则清洗非法字符）
 pub(super) fn preview_capture_filename_template(tmpl: &str, ext: &str) -> String {
     let source = if tmpl.trim().is_empty() {
         DEFAULT_CAPTURE_FILENAME_TEMPLATE
@@ -107,7 +109,9 @@ pub(super) fn preview_capture_filename_template(tmpl: &str, ext: &str) -> String
                         "date" => Some("20261216"),
                         "time" => Some("193045"),
                         "app" => Some("Code"),
-                        "window" => Some("main.cpp"),
+                        "window" | "title" => Some("main.cpp"),
+                        "w" | "width" => Some("1920"),
+                        "h" | "height" => Some("1080"),
                         "seq" => Some("001"),
                         _ => None,
                     };
@@ -146,6 +150,39 @@ pub(super) fn preview_capture_filename_template(tmpl: &str, ext: &str) -> String
     }
 }
 
+/// 解析「另存为默认文件名模板」实时预览结果及是否处于继承自动保存规则态
+///
+/// 语义 1:1 对齐 C++ `CaptureFilenameTemplate.h::formatSaveAsCaptureFilename`：
+/// - `saveas_tmpl` 去空白后为空时，返回 `(preview, true)`，沿用 `auto_save_tmpl`（若亦为空则回退 `DEFAULT_CAPTURE_FILENAME_TEMPLATE`）；
+/// - `saveas_tmpl` 非空时，返回 `(preview, false)`，独立按 `saveas_tmpl` 渲染预览。
+pub(super) fn resolve_capture_saveas_filename_preview(
+    saveas_tmpl: &str,
+    auto_save_tmpl: &str,
+    ext: &str,
+) -> (String, bool) {
+    let trimmed_saveas = saveas_tmpl.trim();
+    if trimmed_saveas.is_empty() {
+        let effective = if auto_save_tmpl.trim().is_empty() {
+            DEFAULT_CAPTURE_FILENAME_TEMPLATE
+        } else {
+            auto_save_tmpl.trim()
+        };
+        (preview_capture_filename_template(effective, ext), true)
+    } else {
+        (preview_capture_filename_template(trimmed_saveas, ext), false)
+    }
+}
+
+/// 实时渲染「另存为默认文件名模板」预览文件名（空串自动继承 `auto_save_tmpl` 或默认模板）
+#[cfg(test)]
+pub(super) fn preview_capture_saveas_filename_template(
+    saveas_tmpl: &str,
+    auto_save_tmpl: &str,
+    ext: &str,
+) -> String {
+    resolve_capture_saveas_filename_preview(saveas_tmpl, auto_save_tmpl, ext).0
+}
+
 
 /// 固定选区 4 档快速居中尺寸预设
 pub(super) const REGION_QUICK_PRESETS: &[(&str, i64, i64)] = &[
@@ -170,7 +207,6 @@ pub(super) const PIN_GROUP_PRESET_COLORS: &[(&str, &str, u32)] = &[
     ("#14B8A6", "青瓷绿", 0x14B8A6),
     ("#D946EF", "品红紫", 0xD946EF),
 ];
-
 
 impl SettingsAppView {
     // ═══════════════════════════════════════════════════════════════════════════
@@ -506,7 +542,35 @@ impl SettingsAppView {
             )
     }
 
-    /// 截图自动保存文件名模板专属高定编辑器（输入框实时双向同步 + 6 枚微晶占位符芯片 + 实时等宽预览 + 一键重置默认）
+    /// 判断设置项是否接入同源截图文件名模板高定编辑器
+    pub(in crate::views::settings_view) fn is_capture_filename_template_setting(id: &str) -> bool {
+        matches!(id, "cap-filename-tmpl" | "cap-saveas-tmpl")
+    }
+
+    /// 递增并返回指定截图文件名模板项的独立防抖序列号（互不干扰，避免快速切换编辑相互吞掉保存）
+    pub(in crate::views::settings_view) fn bump_capture_template_debounce_seq(
+        &mut self,
+        id: &str,
+    ) -> u64 {
+        if id == "cap-saveas-tmpl" {
+            self.cap_saveas_tmpl_debounce_seq = self.cap_saveas_tmpl_debounce_seq.wrapping_add(1);
+            self.cap_saveas_tmpl_debounce_seq
+        } else {
+            self.cap_tmpl_debounce_seq = self.cap_tmpl_debounce_seq.wrapping_add(1);
+            self.cap_tmpl_debounce_seq
+        }
+    }
+
+    /// 读取指定截图文件名模板项的当前独立防抖序列号
+    pub(in crate::views::settings_view) fn capture_template_debounce_seq(&self, id: &str) -> u64 {
+        if id == "cap-saveas-tmpl" {
+            self.cap_saveas_tmpl_debounce_seq
+        } else {
+            self.cap_tmpl_debounce_seq
+        }
+    }
+
+    /// 截图自动保存 / 另存为文件名模板同源高定编辑器（输入框实时防抖自动保存 + 8 枚微晶占位符芯片 + 继承态实时联动预览 + 一键重置/跟随）
     pub(in crate::views::settings_view) fn render_capture_filename_template_editor(
         &mut self,
         def: &'static SettingDef,
@@ -515,6 +579,7 @@ impl SettingsAppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let is_saveas = def.id == "cap-saveas-tmpl";
         let inp_entity = self.ensure_setting_input(def, cur_str, window, cx);
         let live_tmpl = inp_entity.read(cx).value().to_string();
         let cur_fmt = self
@@ -524,16 +589,150 @@ impl SettingsAppView {
             .and_then(Value::as_str)
             .unwrap_or("png")
             .to_string();
-        let preview_file = preview_capture_filename_template(&live_tmpl, &cur_fmt);
-        let is_default = live_tmpl.trim() == DEFAULT_CAPTURE_FILENAME_TEMPLATE;
+
+        // 另存为模板留空时 0ms 实时联动读取自动保存模板（含用户在上一行尚未防抖落盘的实时草稿）
+        let (preview_file, is_inheriting) = if is_saveas {
+            let domain_auto_tmpl = self
+                .domains
+                .get("capture")
+                .and_then(|c| c.get("filenameTemplate"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let live_auto_tmpl = self
+                .text_inputs
+                .get("cap-filename-tmpl")
+                .map(|inp| {
+                    let ui_val = inp.read(cx).value().to_string();
+                    let last_synced = self
+                        .text_input_last_backend
+                        .get("cap-filename-tmpl")
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    if ui_val != last_synced {
+                        ui_val
+                    } else {
+                        domain_auto_tmpl.to_string()
+                    }
+                })
+                .unwrap_or_else(|| domain_auto_tmpl.to_string());
+            resolve_capture_saveas_filename_preview(&live_tmpl, &live_auto_tmpl, &cur_fmt)
+        } else {
+            (preview_capture_filename_template(&live_tmpl, &cur_fmt), false)
+        };
+
+        let is_reset_disabled = if is_saveas {
+            is_inheriting
+        } else {
+            live_tmpl.trim() == DEFAULT_CAPTURE_FILENAME_TEMPLATE
+        };
+        let reset_label = if is_saveas {
+            i18n::t_or(
+                "capture.saveAsFollowAutoSave",
+                "跟随自动保存",
+                "Follow Auto-Save",
+            )
+        } else {
+            i18n::t_or("", "重置默认", "Reset Default")
+        };
+        let reset_tip = if is_saveas {
+            i18n::t_or(
+                "capture.saveAsFollowAutoSaveTip",
+                "清空独立模板，重新沿用自动保存文件名规则",
+                "Clear custom template and inherit the auto-save filename rule",
+            )
+        } else {
+            i18n::t_or(
+                "capture.filenameTemplateResetTip",
+                "恢复默认模板 Tools3000_{datetime}",
+                "Restore default template Tools3000_{datetime}",
+            )
+        };
+        let reset_icon_name = if is_saveas { "link-2" } else { "rotate-ccw" };
         let mono_font = cached_mono_font_family();
         let inp_for_reset = inp_entity.clone();
+
+        // 「另存为文件名模板」留空沿用自动保存规则时默认收拢为一行摘要，点击「单独自定义」再展开第二套 8 标签模板编辑器
+        let saveas_custom_open = self
+            .ui_flags
+            .get("cap_saveas_custom_open")
+            .copied()
+            .unwrap_or(false);
+        if is_saveas && is_inheriting && !saveas_custom_open {
+            let preview_tip = SharedString::from(preview_file.clone());
+            return v_flex()
+                .w_full()
+                .min_w_0()
+                .child(
+                    h_dir()
+                        .w_full()
+                        .min_w_0()
+                        .px(px(10.0))
+                        .py(px(7.0))
+                        .rounded(px(R_CONTROL))
+                        .bg(pal.surface_elevated)
+                        .border_1()
+                        .border_color(pal.border_hairline)
+                        .items_center()
+                        .justify_between()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .child(
+                            h_dir()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(px(6.5))
+                                .items_center()
+                                .child(lucide_svg("link-2", 13.0).flex_shrink_0().text_color(pal.accent_text))
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(pal.text_secondary)
+                                        .child(i18n::t_or(
+                                            "",
+                                            "另存为命名：跟随自动保存模板",
+                                            "Save-As Naming: Follow Auto-Save Template",
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .id("cap-saveas-collapsed-preview")
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .truncate()
+                                        .font_family(mono_font)
+                                        .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .tabular_nums()
+                                        .text_color(pal.text_muted)
+                                        .tooltip(move |w, cx| Tooltip::new(preview_tip.clone()).build(w, cx))
+                                        .child(ltr_isolate(&preview_file)),
+                                ),
+                        )
+                        .child(
+                            std_button(
+                                "cap-saveas-expand-btn",
+                                i18n::t_or("", "单独自定义", "Customize"),
+                                BTN_H_COMPACT,
+                            )
+                            .outline()
+                            .flex_shrink_0()
+                            .icon(t3k_btn_icon("pencil"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.ui_flags.insert("cap_saveas_custom_open".into(), true);
+                                cx.notify();
+                            })),
+                        ),
+                );
+        }
 
         v_flex()
             .w_full()
             .min_w_0()
             .gap(px(8.0))
-            // 1. 模板输入框 + 一键重置默认
+            // 1. 模板输入框 + 一键重置默认 / 跟随自动保存
             .child(
                 h_dir()
                     .w_full()
@@ -551,26 +750,34 @@ impl SettingsAppView {
                     )
                     .child(
                         std_button(
-                            "cap-tmpl-reset-default",
-                            i18n::t_or("", "重置默认", "Reset Default"),
+                            SharedString::from(format!("cap-tmpl-reset-{}", def.id)),
+                            reset_label,
                             BTN_H_STANDARD,
                         )
                         .outline()
                         .flex_shrink_0()
-                        .disabled(is_default)
-                        .icon(t3k_btn_icon("rotate-ccw"))
+                        .disabled(is_reset_disabled)
+                        .icon(t3k_btn_icon(reset_icon_name))
+                        .tooltip(reset_tip)
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            let dft = DEFAULT_CAPTURE_FILENAME_TEMPLATE.to_string();
-                            this.cap_tmpl_debounce_seq =
-                                this.cap_tmpl_debounce_seq.wrapping_add(1);
+                            let target = if is_saveas {
+                                String::new()
+                            } else {
+                                DEFAULT_CAPTURE_FILENAME_TEMPLATE.to_string()
+                            };
+                            this.bump_capture_template_debounce_seq(def.id);
                             this.text_input_last_backend
-                                .insert(def.id.to_string(), dft.clone());
-                            inp_for_reset.update(cx, |st, cx| st.set_value(dft.clone(), window, cx));
-                            this.commit_setting(def, json!(dft), cx);
+                                .insert(def.id.to_string(), target.clone());
+                            inp_for_reset
+                                .update(cx, |st, cx| st.set_value(target.clone(), window, cx));
+                            if is_saveas {
+                                this.ui_flags.insert("cap_saveas_custom_open".into(), false);
+                            }
+                            this.commit_setting(def, json!(target), cx);
                         })),
                     ),
             )
-            // 2. 6 枚可点击微晶占位符芯片（点击即追加并立即保存）
+            // 2. 8 枚可点击微晶占位符芯片（点击即追加并立即保存，ID 按 def.id 严格隔离防碰撞）
             .child(
                 h_dir()
                     .w_full()
@@ -589,7 +796,7 @@ impl SettingsAppView {
                                 &[("token", tok), ("desc", chip_desc.as_ref())],
                             );
                             h_dir()
-                                .id(SharedString::from(format!("cap-tmpl-tok-{ti}")))
+                                .id(SharedString::from(format!("cap-tmpl-tok-{}-{ti}", def.id)))
                                 .h(crate::typography::spx(BTN_H_COMPACT))
                                 .px(crate::typography::spx(8.0))
                                 .rounded(px(R_CHIP))
@@ -605,8 +812,7 @@ impl SettingsAppView {
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let cur = inp_chip.read(cx).value().to_string();
                                     let next = append_capture_filename_token(&cur, tok);
-                                    this.cap_tmpl_debounce_seq =
-                                        this.cap_tmpl_debounce_seq.wrapping_add(1);
+                                    this.bump_capture_template_debounce_seq(def.id);
                                     this.text_input_last_backend
                                         .insert(def.id.to_string(), next.clone());
                                     inp_chip.update(cx, |st, cx| {
@@ -632,7 +838,7 @@ impl SettingsAppView {
                         },
                     )),
             )
-            // 3. 实时等宽预览微晶条
+            // 3. 实时等宽预览微晶条（另存为模式清晰区分「沿用自动保存规则」与「独立规则」状态）
             .child(
                 h_dir()
                     .w_full()
@@ -652,7 +858,36 @@ impl SettingsAppView {
                             .min_w_0()
                             .gap(px(6.0))
                             .items_center()
-                            .child(lucide_svg("file-text", 13.0).text_color(pal.text_muted))
+                            .child(
+                                lucide_svg(
+                                    if is_inheriting { "link-2" } else { "file-text" },
+                                    13.0,
+                                )
+                                .text_color(if is_inheriting {
+                                    pal.accent_text
+                                } else {
+                                    pal.text_muted
+                                }),
+                            )
+                            .when(is_saveas, |row| {
+                                row.child(micro_tag(
+                                    if is_inheriting {
+                                        i18n::t_or_str(
+                                            "capture.saveAsInheritsBadge",
+                                            "沿用自动保存规则",
+                                            "Inherits Auto-Save Rule",
+                                        )
+                                    } else {
+                                        i18n::t_or_str(
+                                            "capture.saveAsCustomBadge",
+                                            "独立规则",
+                                            "Custom Rule",
+                                        )
+                                    },
+                                    is_inheriting,
+                                    pal,
+                                ))
+                            })
                             .child(
                                 div()
                                     .flex_shrink_0()
@@ -664,7 +899,10 @@ impl SettingsAppView {
                             .child({
                                 let preview_tip = SharedString::from(preview_file.clone());
                                 div()
-                                    .id("cap-tmpl-live-preview")
+                                    .id(SharedString::from(format!(
+                                        "cap-tmpl-live-preview-{}",
+                                        def.id
+                                    )))
                                     .flex_1()
                                     .min_w_0()
                                     .overflow_hidden()
@@ -845,60 +1083,62 @@ impl SettingsAppView {
             .unwrap_or("R")
             .to_string();
 
-        v_flex()
-            .gap(px(14.0))
-            // ── 卡片 1：固定选区与历史选区工作台 (CaptureRegionManagerCard 全真复刻) ──
-            .child(
-                elevated_card(pal)
-                    .p(px(16.0))
-                    .gap(px(12.0))
-                    .child(
-                        h_dir()
-                            .w_full()
-                            .min_w_0()
-                            .items_center()
-                            .justify_between()
-                            .flex_wrap()
-                            .gap(px(10.0))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap(px(2.0))
-                                    .child(
-                                        h_dir()
-                                            .gap(px(8.0))
-                                            .items_center()
-                                            .child(
-                                                lucide_svg("scissors", 15.0)
-                                                    .text_color(pal.accent_text),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(crate::typography::fpx(crate::typography::TYPE_SUBHEAD))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child(i18n::tr_zh_str("固定选区与历史选区工作台")),
-                                            ),
+        let regions_open = reg_editor_open
+            || self.ui_flags.get("cap_regions_open").copied().unwrap_or(false);
+        let pin_groups_open = editing_gid.is_some()
+            || self.ui_flags.get("cap_pin_groups_open").copied().unwrap_or(false);
+        let regions_badge = fmt_bilingual(
+            "{{total}} 个选区 · {{pinned}} 置顶",
+            "{{total}} regions · {{pinned}} pinned",
+            &[
+                ("total", &total_regions.to_string()),
+                ("pinned", &pinned_regions.to_string()),
+            ],
+        );
+        let pin_groups_badge = fmt_bilingual(
+            "{{count}}/{{max}} 组 · {{pins}} 张贴图",
+            "{{count}}/{{max}} groups · {{pins}} pins",
+            &[
+                ("count", &catalog_entries.len().to_string()),
+                ("max", &max_group_id.to_string()),
+                ("pins", &total_pins.to_string()),
+            ],
+        );
+
+        let regions_body = regions_open.then(|| {
+            v_flex()
+                .w_full()
+                .min_w_0()
+                .p(px(16.0))
+                .gap(px(12.0))
+                .child(
+                    h_dir()
+                        .w_full()
+                        .min_w_0()
+                        .items_center()
+                        .justify_between()
+                        .flex_wrap()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal.text_muted)
+                                .child(i18n::tr_zh_fmt_str("共 {{total_regions}} 个选区 · 已置顶 {{pinned_regions}} 个 · 截图时按 {{region_history_key}} 键可一键轮换复用", &[("total_regions", &format!("{}", total_regions)), ("pinned_regions", &format!("{}", pinned_regions)), ("region_history_key", &format!("{}", region_history_key))])),
+                        )
+                        .child(
+                            h_dir()
+                                .gap(px(6.0))
+                                .flex_wrap()
+                                .child(
+                                    std_button(
+                                        "reg-add-fixed-btn",
+                                        i18n::tr_zh_str("新增固定选区"),
+                                        BTN_H_COMPACT,
                                     )
-                                    .child(
-                                        div()
-                                            .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(pal.text_muted)
-                                            .child(i18n::tr_zh_fmt_str("共 {{total_regions}} 个选区 · 已置顶 {{pinned_regions}} 个 · 截图时按 {{region_history_key}} 键可一键轮换复用", &[("total_regions", &format!("{}", total_regions)), ("pinned_regions", &format!("{}", pinned_regions)), ("region_history_key", &format!("{}", region_history_key))])),
-                                    ),
-                            )
-                            .child(
-                                h_dir()
-                                    .gap(px(6.0))
-                                    .flex_wrap()
-                                    .child(
-                                        std_button(
-                                            "reg-add-fixed-btn",
-                                            i18n::tr_zh_str("新增固定选区"),
-                                            BTN_H_COMPACT,
-                                        )
-                                        .primary()
+                                    .primary()
                                         .icon(t3k_btn_icon("plus"))
                                         .on_click({
                                             let n_inp = reg_name_inp.clone();
@@ -1493,64 +1733,48 @@ impl SettingsAppView {
                                     )
                             }))
                             .into_any_element()
-                    }),
-            )
-            // ── 卡片 2：贴图 32 组分组与调色盘工作台 (PinGroupSettingsCard 全真复刻) ──
-            .child(
-                elevated_card(pal)
-                    .p(px(16.0))
-                    .gap(px(12.0))
-                    .child(
-                        h_dir()
-                            .items_center()
-                            .justify_between()
-                            .flex_wrap()
-                            .gap(px(10.0))
-                            .child(
-                                v_flex()
-                                    .gap(px(3.0))
-                                    .child(
-                                        h_dir()
-                                            .gap(px(7.0))
-                                            .items_center()
-                                            .child(
-                                                lucide_svg("layers", 15.0)
-                                                    .text_color(pal.accent_text),
+                    })
+                    .into_any_element()
+        });
+
+        let pin_groups_body = pin_groups_open.then(|| {
+            v_flex()
+                .w_full()
+                .min_w_0()
+                .p(px(16.0))
+                .gap(px(12.0))
+                .child(
+                    h_dir()
+                        .items_center()
+                        .justify_between()
+                        .flex_wrap()
+                        .gap(px(10.0))
+                        .child(
+                            h_dir()
+                                .gap(px(5.0))
+                                .flex_wrap()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
+                                        .text_color(pal.text_muted)
+                                        .child(i18n::tr_zh_fmt_str("当前屏幕贴图 {{total_pins}} 张（未分组 {{ungrouped}}）·", &[("total_pins", &format!("{}", total_pins)), ("ungrouped", &format!("{}", ungrouped))])),
                                             )
-                                            .child(
-                                                div()
-                                                    .text_size(crate::typography::fpx(crate::typography::TYPE_SUBHEAD))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child(i18n::tr_zh_fmt_str("贴图分组与调色盘工作台 ({{count}}/{{max_group_id}})", &[("count", &format!("{}", catalog_entries.len())), ("max_group_id", &format!("{}", max_group_id))])),
-                                            ),
-                                    )
-                                    .child(
-                                        h_dir()
-                                            .gap(px(5.0))
-                                            .flex_wrap()
-                                            .items_center()
-                                            .child(
-                                                div()
-                                                    .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
-                                                    .text_color(pal.text_muted)
-                                                    .child(i18n::tr_zh_fmt_str("当前屏幕贴图 {{total_pins}} 张（未分组 {{ungrouped}}）·", &[("total_pins", &format!("{}", total_pins)), ("ungrouped", &format!("{}", ungrouped))])),
-                                            )
-                                            .child(kbd_cap("Ctrl+1~9", pal))
+                                            .child(kbd_combo("Ctrl+1~9", pal))
                                             .child(
                                                 div()
                                                     .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
                                                     .text_color(pal.text_muted)
                                                     .child(i18n::tr_zh_str("分配分组 ·")),
                                             )
-                                            .child(kbd_cap("Alt+1~9", pal))
+                                            .child(kbd_combo("Alt+1~9", pal))
                                             .child(
                                                 div()
                                                     .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
                                                     .text_color(pal.text_muted)
                                                     .child(i18n::tr_zh_str("筛选分组")),
                                             ),
-                                    ),
-                            )
+                                )
                             .child(
                                 h_dir()
                                     .gap(px(6.0))
@@ -1940,7 +2164,7 @@ impl SettingsAppView {
                                                     }),
                                             )
                                             .when(gid <= 9, |r| {
-                                                r.child(kbd_cap(format!("Ctrl+{gid}"), pal))
+                                                r.child(kbd_combo(&format!("Ctrl+{gid}"), pal))
                                             })
                                             .child(inline_code_pill(color_hex_str.clone(), pal)),
                                     )
@@ -2093,8 +2317,58 @@ impl SettingsAppView {
                                             }),
                                     )
                             })),
-                    ),
-            )
-    }
+                    )
+                    .into_any_element()
+        });
 
+        v_flex()
+            .gap(px(12.0))
+            // 贴图缩放与折叠收起基点偏好（单一事实源 /capture/pinZoomAnchorMode，3 档单行分段器即时生效）
+            .child(self.render_pin_zoom_anchor_card(pal, is_narrow, cx))
+            // 低频高级管理工作台默认折叠为紧凑摘要条，释放首屏直显下方「贴图全局快捷键」与「贴图核心行为」
+            .child(collapsible_section_card(
+                "cap-regions-toggle",
+                "scissors",
+                i18n::tr_zh_str("固定选区与历史选区工作台"),
+                Some(SharedString::from(fmt_bilingual(
+                    "管理常用固定尺寸选区与近期历史选区，截图时按 {{key}} 键一键轮换复用",
+                    "Manage pinned & recent capture regions; press {{key}} during capture to cycle",
+                    &[("key", region_history_key.as_str())],
+                ))),
+                Some(SharedString::from(regions_badge)),
+                regions_open,
+                pal,
+                cx.listener(|this, _, _, cx| {
+                    let cur = this.ui_flags.get("cap_regions_open").copied().unwrap_or(false);
+                    this.ui_flags.insert("cap_regions_open".into(), !cur);
+                    if cur {
+                        this.ui_flags.insert("cap_reg_editor_open".into(), false);
+                    }
+                    cx.notify();
+                }),
+                regions_body,
+            ))
+            .child(collapsible_section_card(
+                "cap-pin-groups-toggle",
+                "layers",
+                i18n::t_or("", "贴图分组与调色盘工作台", "Pin Groups & Color Palette"),
+                Some(i18n::t_or(
+                    "",
+                    "自定义最多 32 组贴图名称与高亮边框配色（Ctrl+1~9 分配 · Alt+1~9 筛选）",
+                    "Customize up to 32 pin groups & border colors (Ctrl+1-9 assign · Alt+1-9 filter)",
+                )),
+                Some(SharedString::from(pin_groups_badge)),
+                pin_groups_open,
+                pal,
+                cx.listener(|this, _, _, cx| {
+                    let cur = this.ui_flags.get("cap_pin_groups_open").copied().unwrap_or(false);
+                    this.ui_flags.insert("cap_pin_groups_open".into(), !cur);
+                    if cur {
+                        this.editing_pin_group_id = None;
+                    }
+                    cx.notify();
+                }),
+                pin_groups_body,
+            ))
+    }
 }

@@ -30,6 +30,47 @@ fn hotkey_domain_key(id: HotkeyDomainId) -> &'static str {
     }
 }
 
+/// 常态常显的应用避让盾牌触发器（彻底修复“幽灵避让按钮”未悬停不可见暗坑）：
+/// - 未配置避让（空态）：常态常显淡雅轮廓盾牌按钮 + 清晰 Tooltip，整行悬停时柔和提亮；
+/// - 已配置避让（count > 0）：直接复用 `ui_primitives::hotkey_exclusion_trigger` 高亮强调色带数字微胶囊。
+fn render_visible_hotkey_exclusion_trigger(
+    id: impl Into<ElementId>,
+    row_group: SharedString,
+    excluded_apps: &[String],
+    pal: GpuiPalette,
+) -> Stateful<Div> {
+    if !excluded_apps.is_empty() {
+        return hotkey_exclusion_trigger(id, row_group, excluded_apps, pal);
+    }
+    let tip = format_hotkey_exclusion_tooltip(excluded_apps);
+    div()
+        .id(id)
+        .size(crate::typography::spx(26.0))
+        .flex_shrink_0()
+        .rounded(crate::typography::spx(R_CONTROL))
+        .bg(pal.surface_elevated)
+        .border_1()
+        .border_color(pal.border_hairline)
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .opacity(0.76)
+        .text_color(pal.text_muted)
+        .group_hover(row_group, move |s| s.opacity(1.0).border_color(pal.border_subtle))
+        .hover(move |s| {
+            s.opacity(1.0)
+                .bg(pal.wash)
+                .border_color(pal.border_strong)
+                .text_color(pal.text_primary)
+        })
+        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        .child(
+            lucide_svg("shield", crate::typography::scale_dim(13.5))
+                .text_color(pal.text_muted),
+        )
+}
+
 
 impl SettingsAppView {
     // ═══════════════════════════════════════════════════════════════════════════
@@ -349,6 +390,26 @@ impl SettingsAppView {
                                 } else {
                                     None
                                 };
+                                let app_advisory = if !row.shortcut.is_empty()
+                                    && !is_recording
+                                    && !row.conflict
+                                {
+                                    tools3000_settings_model::detect_mainstream_app_conflict(
+                                        &row.shortcut,
+                                        row.session_only,
+                                    )
+                                } else {
+                                    None
+                                };
+                                let app_recommended = app_advisory.and_then(|_| {
+                                    let occupied = self.collect_occupied_hotkey_strings(&raw_name);
+                                    tools3000_settings_model::recommend_safe_hotkey_for_conflict(
+                                        &raw_name,
+                                        &row.shortcut,
+                                        &occupied,
+                                    )
+                                });
+                                let adv_name = raw_name.clone();
                                 let excl_apps: Vec<String> = self
                                     .per_hotkey_exclusions
                                     .get(&raw_name)
@@ -398,6 +459,13 @@ impl SettingsAppView {
                                                     .when(row.session_only, |r| {
                                                         r.child(status_pill(pal.warning, i18n::tr_zh_str("仅会话生效"), pal))
                                                     })
+                                                    .when(app_advisory.is_some(), |r| {
+                                                        r.child(status_pill(
+                                                            pal.warning,
+                                                            i18n::t_str("hotkeys.appConflictBadge"),
+                                                            pal,
+                                                        ))
+                                                    })
                                                     .when(row.conflict, |r| {
                                                         r.child(status_pill(
                                                             pal.danger,
@@ -436,7 +504,13 @@ impl SettingsAppView {
                                                         ),
                                                 )
                                             })
-                                            .when_some(sided_suggestion, |c, (target_combo, lbl_zh, lbl_en)| {
+                                            .when_some(
+                                                if matches!(self.view_mode, SettingsViewMode::Advanced) {
+                                                    sided_suggestion
+                                                } else {
+                                                    None
+                                                },
+                                                |c, (target_combo, lbl_zh, lbl_en)| {
                                                 c.child(
                                                     h_dir()
                                                         .gap(px(6.0))
@@ -464,6 +538,48 @@ impl SettingsAppView {
                                                                 this.apply_hotkey_binding(&side_name, target_combo, cx);
                                                             })),
                                                         ),
+                                                )
+                                            })
+                                            .when_some(app_advisory, |c, adv| {
+                                                let detail = i18n::t_str(adv.detail_key);
+                                                let rec_opt = app_recommended.clone();
+                                                let target_hk = adv_name.clone();
+                                                c.child(
+                                                    h_dir()
+                                                        .gap(px(6.0))
+                                                        .items_center()
+                                                        .flex_wrap()
+                                                        .child(
+                                                            lucide_svg("triangle-alert", 12.0)
+                                                                .flex_shrink_0()
+                                                                .text_color(pal.warning),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .min_w_0()
+                                                                .whitespace_normal()
+                                                                .text_start_dir()
+                                                                .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
+                                                                .font_weight(FontWeight::MEDIUM)
+                                                                .text_color(pal.warning)
+                                                                .child(detail),
+                                                        )
+                                                        .when_some(rec_opt, |row_el, rec_combo| {
+                                                            let chip_lbl = i18n::t_str("hotkeys.switchToRecommended")
+                                                                .replace("{{combo}}", &rec_combo);
+                                                            let apply_combo = rec_combo.clone();
+                                                            row_el.child(
+                                                                selectable_chip(
+                                                                    SharedString::from(format!("hk-sys-adv-{raw_name}")),
+                                                                    chip_lbl,
+                                                                    false,
+                                                                    pal,
+                                                                )
+                                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                                    this.apply_hotkey_binding(&target_hk, &apply_combo, cx);
+                                                                })),
+                                                            )
+                                                        }),
                                                 )
                                             })
                                             .when(row.conflict && !row.conflict_with.is_empty(), |c| {
@@ -500,11 +616,11 @@ impl SettingsAppView {
                                                         .tooltip(|w, cx| {
                                                             Tooltip::new(i18n::tr_zh_str("点击录制或修改全局快捷键")).build(w, cx)
                                                         })
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                        .on_click(cx.listener(move |this, _, window, cx| {
                                                             if is_recording {
                                                                 this.cancel_hotkey_recording(cx);
                                                             } else {
-                                                                this.begin_hotkey_recording(rec_name.clone(), cx);
+                                                                this.begin_hotkey_recording(rec_name.clone(), window, cx);
                                                             }
                                                         }))
                                                         .child(if is_recording {
@@ -518,7 +634,7 @@ impl SettingsAppView {
                                                         }),
                                                     ),
                                             )
-                                            // 右对齐固定宽度「避让应用」操作轨（方案 B：空态仅整行悬停浮现，已配置常驻柔和微胶囊）
+                                            // 右对齐固定宽度「避让应用」操作轨（常态常显淡雅轮廓，已配置高亮带数字）
                                             .child(
                                                 h_dir()
                                                     .w(px(HOTKEY_EXCLUSION_RAIL_WIDTH_PX))
@@ -527,7 +643,7 @@ impl SettingsAppView {
                                                     .justify_center()
                                                     .when(supports_excl, |slot| {
                                                         slot.child(
-                                                            hotkey_exclusion_trigger(
+                                                            render_visible_hotkey_exclusion_trigger(
                                                                 SharedString::from(format!("hk-excl-{raw_name}")),
                                                                 row_group.clone(),
                                                                 &excl_apps,
@@ -816,11 +932,11 @@ impl SettingsAppView {
                                             ))
                                             .build(w, cx)
                                         })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                        .on_click(cx.listener(move |this, _, window, cx| {
                                             if is_rec {
                                                 this.cancel_hotkey_recording(cx);
                                             } else {
-                                                this.begin_inline_hotkey_recording(target_key.clone(), true, cx);
+                                                this.begin_inline_hotkey_recording(target_key.clone(), true, window, cx);
                                             }
                                         }))
                                         .child(if is_rec {
@@ -1008,11 +1124,11 @@ impl SettingsAppView {
                                         .tooltip(|w, cx| {
                                             Tooltip::new(i18n::tr_zh_str("点击录制快速预览快捷键")).build(w, cx)
                                         })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                        .on_click(cx.listener(move |this, _, window, cx| {
                                             if srch_recording {
                                                 this.cancel_hotkey_recording(cx);
                                             } else {
-                                                this.begin_inline_hotkey_recording(srch_target.clone(), true, cx);
+                                                this.begin_inline_hotkey_recording(srch_target.clone(), true, window, cx);
                                             }
                                         }))
                                         .child(if srch_recording {
@@ -1092,6 +1208,65 @@ impl SettingsAppView {
     }
 
 
+    /// 汇总除 `exclude_name` 外当前所有已绑定的全局热键串，供主流冲突一键推荐避让内部重复
+    pub(in crate::views::settings_view) fn collect_occupied_hotkey_strings(
+        &self,
+        exclude_name: &str,
+    ) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.hotkeys_list.is_empty() {
+            for item in &self.hotkeys_list {
+                let Some(name) = item.get("name").and_then(Value::as_str) else {
+                    continue;
+                };
+                if name.eq_ignore_ascii_case(exclude_name) {
+                    continue;
+                }
+                if let Some(sc) = item.get("shortcut").and_then(Value::as_str) {
+                    let trimmed = sc.trim();
+                    if !trimmed.is_empty() {
+                        out.push(trimmed.to_string());
+                    }
+                }
+            }
+        } else if let Some(obj) = self.domains.get("hotkeys").and_then(Value::as_object) {
+            for (name, val) in obj {
+                if name.eq_ignore_ascii_case(exclude_name) {
+                    continue;
+                }
+                if let Some(sc) = val.as_str() {
+                    let trimmed = sc.trim();
+                    if !trimmed.is_empty() {
+                        out.push(trimmed.to_string());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// 判定指定热键是否属于「仅会话生效」（如录屏中才武装的暂停/抓拍/静音热键）
+    pub(in crate::views::settings_view) fn is_hotkey_session_only(&self, hotkey_name: &str) -> bool {
+        if let Some(item) = self
+            .hotkeys_list
+            .iter()
+            .find(|it| it.get("name").and_then(Value::as_str) == Some(hotkey_name))
+        {
+            let armed = item.get("armed").and_then(Value::as_bool).unwrap_or(true);
+            let session_flag = item
+                .get("sessionOnly")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !armed || session_flag {
+                return true;
+            }
+        }
+        matches!(
+            hotkey_name,
+            "Record Pause" | "Record Snapshot" | "Mute System Audio" | "Mute Microphone"
+        )
+    }
+
     /// 读取指定热键是否由用户显式开启「全屏游戏内强制生效」
     pub(in crate::views::settings_view) fn is_hotkey_user_fullscreen_exempt(&self, hotkey_name: &str) -> bool {
         if let Some(flag) = self
@@ -1159,11 +1334,26 @@ impl SettingsAppView {
             } else {
                 None
             };
+            let is_session_only = self.is_hotkey_session_only(hk_name);
+            let app_advisory = if !raw.is_empty() && !is_rec && conflict.is_none() {
+                tools3000_settings_model::detect_mainstream_app_conflict(raw, is_session_only)
+            } else {
+                None
+            };
+            let app_recommended = app_advisory.and_then(|_| {
+                let occupied = self.collect_occupied_hotkey_strings(hk_name);
+                tools3000_settings_model::recommend_safe_hotkey_for_conflict(
+                    hk_name,
+                    raw,
+                    &occupied,
+                )
+            });
             let setting_row_group = SharedString::from(format!("setting-row-{}", def.id));
             let hk_start = hk_name.to_string();
             let hk_clear = hk_name.to_string();
             let hk_excl_name = hk_name.to_string();
             let hk_side_name = hk_name.to_string();
+            let hk_adv_name = hk_name.to_string();
             let hk_slot_tip = i18n::t_or_str(
                 "",
                 "点击录制新的全局快捷键 (Esc 取消)",
@@ -1188,7 +1378,7 @@ impl SettingsAppView {
                         })
                         .when(supports_excl, |row| {
                             row.child(
-                                hotkey_exclusion_trigger(
+                                render_visible_hotkey_exclusion_trigger(
                                     SharedString::from(format!("hk-excl-{}", def.id)),
                                     setting_row_group.clone(),
                                     &excl_apps,
@@ -1212,11 +1402,11 @@ impl SettingsAppView {
                                         pal,
                                     )
                                     .tooltip(move |w, cx| Tooltip::new(hk_slot_tip.clone()).build(w, cx))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         if is_rec {
                                             this.cancel_hotkey_recording(cx);
                                         } else {
-                                            this.begin_hotkey_recording(hk_start.clone(), cx);
+                                            this.begin_hotkey_recording(hk_start.clone(), window, cx);
                                         }
                                     }))
                                     .child(if is_rec {
@@ -1261,9 +1451,10 @@ impl SettingsAppView {
                 .when(show_bare_single_hint, |col| {
                     col.child(
                         h_dir()
-                            .max_w(px(360.0))
-                            .gap(px(4.5))
+                            .max_w(px(480.0))
+                            .gap(px(5.0))
                             .items_center()
+                            .justify_end()
                             .child(
                                 lucide_svg("info", 12.0)
                                     .flex_shrink_0()
@@ -1275,6 +1466,7 @@ impl SettingsAppView {
                                     .whitespace_normal()
                                     .text_end_dir()
                                     .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
+                                    .line_height(crate::typography::lh_caption_px())
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(pal.text_muted)
                                     .child(i18n::t_or(
@@ -1285,11 +1477,17 @@ impl SettingsAppView {
                             ),
                     )
                 })
-                .when_some(sided_suggestion, |col, (target_combo, lbl_zh, lbl_en)| {
+                .when_some(
+                    if matches!(self.view_mode, SettingsViewMode::Advanced) {
+                        sided_suggestion
+                    } else {
+                        None
+                    },
+                    |col, (target_combo, lbl_zh, lbl_en)| {
                     let hk_target = hk_side_name.clone();
                     col.child(
                         h_dir()
-                            .max_w(px(380.0))
+                            .max_w(px(480.0))
                             .gap(px(6.0))
                             .items_center()
                             .flex_wrap()
@@ -1316,6 +1514,54 @@ impl SettingsAppView {
                                     this.apply_hotkey_binding(&hk_target, target_combo, cx);
                                 })),
                             ),
+                    )
+                })
+                .when_some(app_advisory, |col, adv| {
+                    let detail = i18n::t_str(adv.detail_key);
+                    let rec_opt = app_recommended.clone();
+                    let hk_target = hk_adv_name.clone();
+                    col.child(
+                        h_dir()
+                            .max_w(px(560.0))
+                            .gap(px(6.0))
+                            .items_center()
+                            .flex_wrap()
+                            .justify_end()
+                            .child(
+                                h_dir()
+                                    .gap(px(4.5))
+                                    .items_center()
+                                    .child(
+                                        lucide_svg("triangle-alert", 12.0)
+                                            .flex_shrink_0()
+                                            .text_color(pal.warning),
+                                    )
+                                    .child(
+                                        div()
+                                            .whitespace_nowrap()
+                                            .text_size(crate::typography::fpx(crate::typography::TYPE_CAPTION))
+                                            .line_height(crate::typography::lh_caption_px())
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(pal.warning)
+                                            .child(detail),
+                                    ),
+                            )
+                            .when_some(rec_opt, |row_el, rec_combo| {
+                                let chip_lbl = i18n::t_str("hotkeys.switchToRecommended")
+                                    .replace("{{combo}}", &rec_combo);
+                                let apply_combo = rec_combo.clone();
+                                row_el.child(
+                                    selectable_chip(
+                                        SharedString::from(format!("hk-adv-{}", def.id)),
+                                        chip_lbl,
+                                        false,
+                                        pal,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.apply_hotkey_binding(&hk_target, &apply_combo, cx);
+                                    })),
+                                )
+                            }),
                     )
                 })
                 .when_some(conflict, |col, msg| {

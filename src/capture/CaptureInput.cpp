@@ -428,6 +428,12 @@ void CaptureInput::updateHoverCursor(POINT point) {
                     point.y >= smRect.top && point.y <= smRect.bottom) {
                     cur = LoadCursor(nullptr, IDC_ARROW);
                 }
+            } else if (m_state->aspectRatioPopup.visible &&
+                       m_state->aspectRatioPopup.panelRect.right > m_state->aspectRatioPopup.panelRect.left &&
+                       point.x >= m_state->aspectRatioPopup.panelRect.left && point.x <= m_state->aspectRatioPopup.panelRect.right &&
+                       point.y >= m_state->aspectRatioPopup.panelRect.top && point.y <= m_state->aspectRatioPopup.panelRect.bottom) {
+                const auto& pop = m_state->aspectRatioPopup;
+                cur = LoadCursor(nullptr, (pop.hoveredSwap || pop.hoveredPreset >= 0) ? IDC_HAND : IDC_ARROW);
             } else if (m_state->isSizeMenuOpen) {
                 auto mr = m_state->sizeMenuRect;
                 if (point.x >= mr.left && point.x <= mr.right && point.y >= mr.top && point.y <= mr.bottom) {
@@ -459,6 +465,11 @@ void CaptureInput::updateHoverCursor(POINT point) {
                 } else if (inR(m_state->sizeHudRect)) {
                     cur = LoadCursor(nullptr, IDC_ARROW);
                 }
+            } else if (!m_state->sizeInlineEdit.active &&
+                       m_state->sizeHudRect.right > m_state->sizeHudRect.left &&
+                       point.x >= m_state->sizeHudRect.left && point.x <= m_state->sizeHudRect.right &&
+                       point.y >= m_state->sizeHudRect.top && point.y <= m_state->sizeHudRect.bottom) {
+                cur = LoadCursor(nullptr, IDC_HAND);
             } else if (m_state->qrResultPopup.visible &&
                        m_state->qrResultPopup.panelRect.right > m_state->qrResultPopup.panelRect.left &&
                        point.x >= m_state->qrResultPopup.panelRect.left &&
@@ -790,8 +801,9 @@ void CaptureInput::adjustSelectionFromSnapshot(const RECT& startRect, HitArea ha
     }
 
     if (m_state->modelessPinEdit && !m_state->pinEditBaseImage.empty()) {
-        const float surfW = m_renderer->getRenderTarget() ? m_renderer->getRenderTarget()->GetSize().width : 1.0e6f;
-        const float surfH = m_renderer->getRenderTarget() ? m_renderer->getRenderTarget()->GetSize().height : 1.0e6f;
+        const auto surfSz = m_renderer ? m_renderer->logicalCanvasSize() : D2D1::SizeF(1.0e6f, 1.0e6f);
+        const float surfW = surfSz.width > 0.5f ? surfSz.width : 1.0e6f;
+        const float surfH = surfSz.height > 0.5f ? surfSz.height : 1.0e6f;
         if (modeless_pin_helper::adjustModelessSelection(*m_state, startRect, handle, totalDx, totalDy, surfW, surfH)) {
             if (m_state->markup.hasAnyMarkup()) {
                 rebuildMarkupBase();
@@ -809,8 +821,8 @@ void CaptureInput::adjustSelectionFromSnapshot(const RECT& startRect, HitArea ha
     if (m_state->isLongImageMode()) {
         maxW = static_cast<float>(m_state->longCanvas.docWidth);
         maxH = static_cast<float>(m_state->longCanvas.docHeight);
-    } else if (m_renderer->getRenderTarget()) {
-        auto s = m_renderer->getRenderTarget()->GetSize();
+    } else if (m_renderer && m_renderer->getRenderTarget()) {
+        auto s = m_renderer->logicalCanvasSize();
         maxW = s.width; maxH = s.height;
     }
 
@@ -838,30 +850,7 @@ void CaptureInput::adjustSelectionFromSnapshot(const RECT& startRect, HitArea ha
 }
 
 void CaptureInput::enforceAspectRatioOnCurrentSelection() {
-    float targetRatio = getTargetAspectRatio(m_state->aspectRatio);
-    if (targetRatio <= 0.0f) return;
-
-    float l = static_cast<float>(std::min(m_state->dragStart.x, m_state->dragEnd.x));
-    float t = static_cast<float>(std::min(m_state->dragStart.y, m_state->dragEnd.y));
-    float r = static_cast<float>(std::max(m_state->dragStart.x, m_state->dragEnd.x));
-    float b = static_cast<float>(std::max(m_state->dragStart.y, m_state->dragEnd.y));
-
-    float w = r - l;
-    float h = b - t;
-    if (w < 8.0f || h < 8.0f) return;
-
-    float curRatio = w / h;
-    float cx = (l + r) * 0.5f;
-    float cy = (t + b) * 0.5f;
-
-    float newW = w;
-    float newH = h;
-    if (curRatio > targetRatio) {
-        newW = h * targetRatio;
-    } else {
-        newH = w / targetRatio;
-    }
-
+    if (!m_state || m_state->aspectRatio == AspectRatioPreset::Free) return;
     float maxW = 1.0e6f, maxH = 1.0e6f;
     if (m_state->isLongImageMode()) {
         maxW = static_cast<float>(m_state->longCanvas.docWidth);
@@ -869,46 +858,20 @@ void CaptureInput::enforceAspectRatioOnCurrentSelection() {
     } else if (m_state->modelessPinEdit && !m_state->pinEditBaseImage.empty()) {
         maxW = static_cast<float>(m_state->pinEditBaseImage.cols);
         maxH = static_cast<float>(m_state->pinEditBaseImage.rows);
-    } else if (m_renderer->getRenderTarget()) {
-        auto s = m_renderer->getRenderTarget()->GetSize();
-        maxW = s.width; maxH = s.height;
+    } else if (m_renderer && m_renderer->getRenderTarget()) {
+        const auto s = m_renderer->logicalCanvasSize();
+        maxW = s.width;
+        maxH = s.height;
     }
-
-    if (newW > maxW) {
-        newW = maxW;
-        newH = newW / targetRatio;
-    }
-    if (newH > maxH) {
-        newH = maxH;
-        newW = newH * targetRatio;
-    }
-
-    l = cx - newW * 0.5f;
-    r = cx + newW * 0.5f;
-    if (l < 0.0f) {
-        r += (0.0f - l);
-        l = 0.0f;
-    }
-    if (r > maxW) {
-        l -= (r - maxW);
-        r = maxW;
-        if (l < 0.0f) l = 0.0f;
-    }
-
-    t = cy - newH * 0.5f;
-    b = cy + newH * 0.5f;
-    if (t < 0.0f) {
-        b += (0.0f - t);
-        t = 0.0f;
-    }
-    if (b > maxH) {
-        t -= (b - maxH);
-        b = maxH;
-        if (t < 0.0f) t = 0.0f;
-    }
-
-    m_state->dragStart = { static_cast<LONG>(std::round(l)), static_cast<LONG>(std::round(t)) };
-    m_state->dragEnd   = { static_cast<LONG>(std::round(r)), static_cast<LONG>(std::round(b)) };
+    const RECT curSel{
+        (std::min)(m_state->dragStart.x, m_state->dragEnd.x),
+        (std::min)(m_state->dragStart.y, m_state->dragEnd.y),
+        (std::max)(m_state->dragStart.x, m_state->dragEnd.x),
+        (std::max)(m_state->dragStart.y, m_state->dragEnd.y)
+    };
+    const RECT fitted = computeSelectionRectForAspectRatio(curSel, m_state->aspectRatio, maxW, maxH, 8.0f);
+    m_state->dragStart = {fitted.left, fitted.top};
+    m_state->dragEnd = {fitted.right, fitted.bottom};
     prepareMarkupBase();
 }
 
@@ -1068,6 +1031,10 @@ void CaptureInput::stepDetectedWindowHierarchy(HWND hwnd, int delta) {
         };
         const RECT targetRc = m_state->detectedWindowHierarchy[m_state->detectedWindowHierarchyIndex];
         m_state->detectedWindow = targetRc;
+        m_oscillationFilter.recordCommit(
+            reinterpret_cast<std::uintptr_t>(m_lastDetectedTopHwnd),
+            targetRc, m_state->detectedWindowHierarchyLockAnchorScreenPt,
+            steadyClockNowMs(), /*resetHistory=*/true);
         if (m_state->detectedWindowHierarchyIndex >= 0 &&
             m_state->detectedWindowHierarchyIndex < static_cast<int>(m_state->detectedWindowHierarchyRadii.size())) {
             m_state->detectedWindowCornerRadius = m_state->detectedWindowHierarchyRadii[m_state->detectedWindowHierarchyIndex];
@@ -1253,8 +1220,15 @@ void CaptureInput::syncImeCompositionWindow(HWND hwnd) const {
     const auto scrCaret = m_state->docToScreen(
         selRect.left + caretMarkupPt.x,
         selRect.top + caretMarkupPt.y);
-    cf.ptCurrentPos.x = static_cast<LONG>(std::round(scrCaret.x));
-    cf.ptCurrentPos.y = static_cast<LONG>(std::round(scrCaret.y));
+    POINT imePt{
+        static_cast<LONG>(std::round(scrCaret.x)),
+        static_cast<LONG>(std::round(scrCaret.y))
+    };
+    if (m_state->hasLogicalCanvasBounds) {
+        imePt = m_state->logicalToScreenPoint(imePt, hwnd);
+        ScreenToClient(hwnd, &imePt);
+    }
+    cf.ptCurrentPos = imePt;
     ImmSetCompositionWindow(hImc, &cf);
     ImmReleaseContext(hwnd, hImc);
 }
@@ -1556,6 +1530,7 @@ void CaptureInput::applyExactSelectionDimensions(HWND hwnd, int targetW, int tar
     m_state->hasLockedToolbarAnchor = false;
     m_state->toolbarLayoutValid = false;
     m_state->isSizeMenuOpen = false;
+    m_state->aspectRatioPopup.reset();
     m_state->sizeInlineEdit.reset();
 
     rebuildMarkupBase();
@@ -2485,30 +2460,22 @@ double CaptureInput::steadyClockNowMs() noexcept {
 }
 
 void CaptureInput::beginDetectionSession(
-    int originX,
-    int originY,
-    int width,
-    int height,
-    const cv::Mat* frozenScreen) {
+    int originX, int originY, int width, int height,
+    const cv::Mat* frozenScreen, const std::vector<HWND>& extraExcludeOverlayHwnds) {
     cancelAllDetectionStabilizers(m_hwnd);
-    m_cursorVelocity.reset();
-    m_lastDetectedTopHwnd = nullptr;
-    m_lastDetectScreenPt = {INT_MIN, INT_MIN};
-    m_hasAsyncRefinedActive = false;
-    m_awaitingCrossWindowFirstAsync = false;
+    m_cursorVelocity.reset(); m_oscillationFilter.reset();
+    m_lastDetectedTopHwnd = nullptr; m_lastDetectScreenPt = {INT_MIN, INT_MIN};
+    m_hasAsyncRefinedActive = false; m_awaitingCrossWindowFirstAsync = false; m_pendingAsyncRefineGen = 0;
     m_lastHierarchyAnimQpc = 0; m_lastHoverProbeMs = 0.0;
-    m_elementDetector.beginSession(m_hwnd, originX, originY, width, height, frozenScreen);
+    m_elementDetector.beginSession(m_hwnd, originX, originY, width, height, frozenScreen, nullptr, extraExcludeOverlayHwnds);
 }
 
 void CaptureInput::endDetectionSession() {
-    cancelPendingQrScan(m_hwnd);
-    m_selectionSerialWorker.cancelOcr();
+    cancelPendingQrScan(m_hwnd); m_selectionSerialWorker.cancelOcr();
     cancelAllDetectionStabilizers(m_hwnd);
-    m_cursorVelocity.reset();
-    m_lastDetectedTopHwnd = nullptr;
-    m_lastDetectScreenPt = {INT_MIN, INT_MIN};
-    m_hasAsyncRefinedActive = false;
-    m_awaitingCrossWindowFirstAsync = false;
+    m_cursorVelocity.reset(); m_oscillationFilter.reset();
+    m_lastDetectedTopHwnd = nullptr; m_lastDetectScreenPt = {INT_MIN, INT_MIN};
+    m_hasAsyncRefinedActive = false; m_awaitingCrossWindowFirstAsync = false; m_pendingAsyncRefineGen = 0;
     m_lastHierarchyAnimQpc = 0; m_lastHoverProbeMs = 0.0;
     m_elementDetector.endSession();
 }
@@ -2521,7 +2488,7 @@ void CaptureInput::cancelPendingCoarseDetection(HWND hwnd) noexcept {
 
 void CaptureInput::cancelPendingExpansionDwell(HWND hwnd) noexcept {
     if (m_hasPendingExpansionCandidates) { m_pendingExpansionCandidates.clear(); m_hasPendingExpansionCandidates = false; }
-    m_expansionDwellStartMs = 0.0;
+    m_expansionDwellStartMs = 0.0; m_expansionDwellRequiredMs = kExpansionDwellMs;
     HWND targetHwnd = hwnd ? hwnd : m_hwnd;
     if (targetHwnd && IsWindow(targetHwnd)) KillTimer(targetHwnd, DETECT_EXPANSION_DWELL_TIMER_ID);
 }
@@ -2533,6 +2500,7 @@ void CaptureInput::cancelPendingFastSweepProbe(HWND hwnd) noexcept {
 }
 
 void CaptureInput::cancelAllDetectionStabilizers(HWND hwnd) noexcept {
+    m_pendingAsyncRefineGen = 0;
     cancelPendingCoarseDetection(hwnd); cancelPendingExpansionDwell(hwnd);
     cancelPendingFastSweepProbe(hwnd); cancelPendingHoverDebounce(hwnd);
 }
@@ -2542,11 +2510,12 @@ void CaptureInput::scheduleDeferredExpansion(
     const std::vector<DetectedElementCandidate>& candidates,
     UINT dwellDelayMs) {
     if (candidates.empty()) return;
-    const bool alreadyWaiting = m_hasPendingExpansionCandidates;
+    const bool needResetTimer = !m_hasPendingExpansionCandidates || (dwellDelayMs > m_expansionDwellRequiredMs);
     m_pendingExpansionCandidates = candidates;
     m_hasPendingExpansionCandidates = true;
-    if (!alreadyWaiting) {
+    if (needResetTimer) {
         m_expansionDwellStartMs = steadyClockNowMs();
+        m_expansionDwellRequiredMs = dwellDelayMs;
         HWND targetHwnd = hwnd ? hwnd : m_hwnd;
         if (targetHwnd && IsWindow(targetHwnd)) {
             SetTimer(targetHwnd, DETECT_EXPANSION_DWELL_TIMER_ID, dwellDelayMs, nullptr);
@@ -2555,9 +2524,7 @@ void CaptureInput::scheduleDeferredExpansion(
 }
 
 void CaptureInput::handleExpansionDwellTimer(HWND hwnd) {
-    if (hwnd && IsWindow(hwnd)) {
-        KillTimer(hwnd, DETECT_EXPANSION_DWELL_TIMER_ID);
-    }
+    if (hwnd && IsWindow(hwnd)) KillTimer(hwnd, DETECT_EXPANSION_DWELL_TIMER_ID);
     if (!m_hasPendingExpansionCandidates || !m_state ||
         m_state->state.load() != OverlayState::Selecting ||
         m_state->dragging || !m_state->options.autoDetectWindow ||
@@ -2567,30 +2534,24 @@ void CaptureInput::handleExpansionDwellTimer(HWND hwnd) {
     }
 
     const double nowMs = steadyClockNowMs();
-    if (!shouldCommitDeferredExpansion(nowMs, m_expansionDwellStartMs, m_cursorVelocity)) {
-        // 鼠标仍处于较高移动速率中（正在穿越缝隙/大片区域），顺延短周期复检以杜绝中途爆白
-        if (hwnd && IsWindow(hwnd)) {
-            SetTimer(hwnd, DETECT_EXPANSION_DWELL_TIMER_ID, kExpansionDwellRecheckMs, nullptr);
-        }
+    if (shouldDeferCoarseFallbackWhileAsyncInFlight(
+            m_pendingAsyncRefineGen, m_hasAsyncRefinedActive, m_pendingExpansionCandidates, nowMs, m_expansionDwellStartMs) ||
+        !shouldCommitDeferredExpansion(nowMs, m_expansionDwellStartMs, m_cursorVelocity, m_expansionDwellRequiredMs)) {
+        if (hwnd && IsWindow(hwnd)) SetTimer(hwnd, DETECT_EXPANSION_DWELL_TIMER_ID, kExpansionDwellRecheckMs, nullptr);
         return;
     }
 
     auto pending = std::move(m_pendingExpansionCandidates);
     m_pendingExpansionCandidates.clear();
     m_hasPendingExpansionCandidates = false;
-    m_expansionDwellStartMs = 0.0;
-    if (pending.empty()) {
-        return;
-    }
+    m_expansionDwellStartMs = 0.0; m_expansionDwellRequiredMs = kExpansionDwellMs;
+    if (pending.empty()) return;
 
     m_hasAsyncRefinedActive =
         (pending.front().kind == DetectedCandidateKind::UiaElement ||
          pending.front().kind == DetectedCandidateKind::VisionRegion);
-    // 停留确认后的大面积扩张启用 55ms 极速临界阻尼微过渡，把 1 帧白光硬闪柔化为干脆展开
     applyDetectedCandidates(pending, /*animate=*/true, hwnd, /*fastExpansionAnim=*/true);
-    if (m_renderer) {
-        m_renderer->invalidate();
-    }
+    if (m_renderer) m_renderer->invalidate();
 }
 
 void CaptureInput::handleFastSweepSettleTimer(HWND hwnd) {
@@ -2675,6 +2636,30 @@ void CaptureInput::handleCoarseDetectDeferTimer(HWND hwnd) {
     flushPendingCoarseDetection(hwnd, /*requirePointMatch=*/false, POINT{0, 0});
 }
 
+namespace {
+[[nodiscard]] ResolvedHierarchyTarget resolveCaptureHierarchyTarget(
+    const CaptureState& state, HWND hwnd, POINT screenPt,
+    const std::vector<DetectedElementCandidate>& candidates,
+    bool wasWindowFrameEdgeSnapped = false,
+    POINT* outLocalPt = nullptr, float* outDpi = nullptr) noexcept {
+    const bool hasPt = (screenPt.x != INT_MIN && screenPt.y != INT_MIN);
+    const POINT localPt = hasPt ? state.screenToLogicalPoint(screenPt, hwnd) : state.currentCursor;
+    const float dpi = hasPt ? tools3000::core::dpi::scaleAtPoint(screenPt)
+                            : std::clamp(state.dpiScale > 0.0f ? state.dpiScale : 1.0f, 1.0f, 5.0f);
+    if (outLocalPt) *outLocalPt = localPt;
+    if (outDpi) *outDpi = dpi;
+    return resolveHierarchySelectionTarget(
+        candidates, parseElementDetectGranularity(state.options.elementDetectGranularity),
+        dpi, localPt, nullptr, wasWindowFrameEdgeSnapped);
+}
+} // namespace
+
+bool CaptureInput::isWindowFrameEdgeSnapActiveFor(HWND topHwnd) const noexcept {
+    return m_oscillationFilter.hasCurrent &&
+           m_oscillationFilter.lastTopHwndKey == reinterpret_cast<std::uintptr_t>(topHwnd) &&
+           m_oscillationFilter.lastCommitWasWindowFrameEdgeSnap;
+}
+
 void CaptureInput::applyDetectedCandidates(
     const std::vector<DetectedElementCandidate>& candidates,
     bool animate,
@@ -2695,8 +2680,9 @@ void CaptureInput::applyDetectedCandidates(
         m_state->detectedWindowHierarchyDescriptions.push_back(cand.description);
         m_state->detectedWindowHierarchyRadii.push_back(cand.cornerRadius);
     }
-    const int defaultIdx = resolveDefaultHierarchyIndex(
-        candidates, parseElementDetectGranularity(m_state->options.elementDetectGranularity), m_state->dpiScale);
+    const auto resolved = resolveCaptureHierarchyTarget(
+        *m_state, hwnd, m_lastDetectScreenPt, candidates, isWindowFrameEdgeSnapActiveFor(m_lastDetectedTopHwnd));
+    const int defaultIdx = resolved.index;
     m_state->detectedWindowHierarchyIndex = defaultIdx;
     m_state->detectedWindowHierarchyUserLocked = false;
     m_state->detectedWindowHierarchyLockAnchorScreenPt = {INT_MIN, INT_MIN};
@@ -2710,6 +2696,9 @@ void CaptureInput::applyDetectedCandidates(
     const RECT nextRect = m_state->detectedWindowHierarchy[defaultIdx];
     m_state->detectedWindow = nextRect;
     m_state->detectedWindowCornerRadius = m_state->detectedWindowHierarchyRadii[defaultIdx];
+    m_oscillationFilter.recordCommit(
+        reinterpret_cast<std::uintptr_t>(m_lastDetectedTopHwnd),
+        nextRect, m_lastDetectScreenPt, steadyClockNowMs(), false, resolved.preferWindowFrame);
 
     const D2D1_RECT_F targetF = D2D1::RectF(
         static_cast<float>(nextRect.left),
@@ -2756,16 +2745,59 @@ void CaptureInput::applyDetectedCandidates(
     }
 }
 
+bool CaptureInput::shouldHoldForAntiOscillation(
+    HWND topHwnd, POINT screenPt,
+    const std::vector<DetectedElementCandidate>& candidates, double nowMs) const noexcept {
+    if (!m_state || candidates.empty()) return false;
+    POINT localCursorPt{}; float detectDpi = 1.0f;
+    const auto resolved = resolveCaptureHierarchyTarget(
+        *m_state, m_hwnd, screenPt, candidates, isWindowFrameEdgeSnapActiveFor(topHwnd), &localCursorPt, &detectDpi);
+    OscillationFilterInput in{};
+    in.topHwndKey = reinterpret_cast<std::uintptr_t>(topHwnd);
+    in.candidateRect = candidates[static_cast<std::size_t>(resolved.index)].rect;
+    in.cursorClientPt = localCursorPt;
+    in.cursorScreenPt = screenPt;
+    in.dpiScale = detectDpi;
+    in.nowMs = nowMs;
+    in.isWindowFrameEdgeSnap = resolved.preferWindowFrame;
+    return m_oscillationFilter.evaluate(in) == OscillationFilterDecision::HoldCurrent;
+}
+
 void CaptureInput::updateWindowDetectionAtCursor(HWND hwnd, POINT screenPt, bool allowAsyncRefine) {
     if (!m_state) return;
     HWND topHwnd = nullptr;
     auto syncCandidates = m_elementDetector.querySync(screenPt, &topHwnd);
-
+    const double nowMs = steadyClockNowMs();
     const bool sameTopWindow = (topHwnd != nullptr && topHwnd == m_lastDetectedTopHwnd);
+    const bool wasEdgeSnapped = sameTopWindow && isWindowFrameEdgeSnapActiveFor(topHwnd);
+
+    // 第 2 层 (#476)：冻屏会话量化点命中 LRU 缓存 — 命中即 0ms 复用，彻底消除后台 live DOM 反复查询闪烁
+    std::vector<DetectedElementCandidate> cachedCandidates;
+    if (allowAsyncRefine && m_elementDetector.lookupFrozenPointCache(topHwnd, screenPt, cachedCandidates)) {
+        if (!sameTopWindow) cancelPendingExpansionDwell(hwnd);
+        m_awaitingCrossWindowFirstAsync = false; m_pendingAsyncRefineGen = 0;
+        cancelPendingCoarseDetection(hwnd);
+        m_lastDetectedTopHwnd = topHwnd;
+        m_lastDetectScreenPt = screenPt;
+        const auto resolved = resolveCaptureHierarchyTarget(*m_state, hwnd, screenPt, cachedCandidates, wasEdgeSnapped);
+        const std::size_t defIdx = static_cast<std::size_t>(resolved.index);
+        if (shouldHoldForAntiOscillation(topHwnd, screenPt, cachedCandidates, nowMs)) return;
+        if (decideRefinedCandidateCommit(sameTopWindow, m_state->detectedWindow, cachedCandidates, defIdx, resolved.preferWindowFrame) == RefinedCandidateDecision::DeferExpansionDwell) {
+            scheduleDeferredExpansion(hwnd, cachedCandidates);
+            return;
+        }
+        cancelPendingExpansionDwell(hwnd);
+        m_hasAsyncRefinedActive = (cachedCandidates[defIdx].kind == DetectedCandidateKind::UiaElement || cachedCandidates[defIdx].kind == DetectedCandidateKind::VisionRegion);
+        applyDetectedCandidates(cachedCandidates, /*animate=*/false, hwnd);
+        return;
+    }
+
     const bool hasActiveVisualRect =
         (m_state->detectedWindow.right > m_state->detectedWindow.left &&
          m_state->detectedWindow.bottom > m_state->detectedWindow.top);
     const bool syncOnlyCoarseWindow = isCoarseWindowOnlyCandidates(syncCandidates);
+    const auto syncResolved = resolveCaptureHierarchyTarget(*m_state, hwnd, screenPt, syncCandidates, wasEdgeSnapped);
+    const bool hitViaOuterSlop = (topHwnd != nullptr && syncResolved.hitViaOuterSlop);
 
     CursorDetectionContext ctx{};
     ctx.allowAsyncRefine = allowAsyncRefine;
@@ -2776,34 +2808,31 @@ void CaptureInput::updateWindowDetectionAtCursor(HWND hwnd, POINT screenPt, bool
     ctx.hasAsyncRefinedActive = m_hasAsyncRefinedActive;
     ctx.syncOnlyCoarseWindow = syncOnlyCoarseWindow;
 
-    const CursorDetectionAction action = decideCursorDetectionTransition(ctx);
+    const CursorDetectionAction action = (syncResolved.preferWindowFrame || hitViaOuterSlop)
+        ? CursorDetectionAction::ApplySyncImmediately
+        : decideCursorDetectionTransition(ctx);
 
     if (!sameTopWindow) {
-        cancelPendingExpansionDwell(hwnd);
-        m_awaitingCrossWindowFirstAsync = (allowAsyncRefine && hwnd != nullptr && topHwnd != nullptr);
+        cancelPendingExpansionDwell(hwnd); m_pendingAsyncRefineGen = 0;
+        m_awaitingCrossWindowFirstAsync = (allowAsyncRefine && hwnd != nullptr && topHwnd != nullptr && !hitViaOuterSlop);
     }
 
     m_lastDetectedTopHwnd = topHwnd;
     m_lastDetectScreenPt = screenPt;
 
-    // 动静分层铁律：
-    // 1. 鼠标移动自动捕捉同级/缩小元素 100% 零滞后瞬切 (animate=false)，杜绝慢动作拖尾卡顿；
-    // 2. 跨入新顶层窗口且同步仅拿到粗框（如 Shell_TrayWnd 整条任务栏）时，启动 32ms 极短宽限等待
-    //    异步 UIA 一步到位锁定细粒度图标，彻底消除「整条任务栏 -> 小按钮」二次闪跳抽搐；
-    // 3. 同顶层窗口内若同步帧跌入大容器，同样走 135ms 非对称缝隙扩张滞后避免白闪。
     if (action == CursorDetectionAction::ApplySyncImmediately) {
         cancelPendingCoarseDetection(hwnd);
-        const auto syncDecision = decideRefinedCandidateCommit(
-            sameTopWindow, m_state->detectedWindow, syncCandidates);
-        if (syncDecision == RefinedCandidateDecision::DeferExpansionDwell) {
-            scheduleDeferredExpansion(hwnd, syncCandidates);
-        } else {
-            cancelPendingExpansionDwell(hwnd);
-            m_hasAsyncRefinedActive = false;
-            applyDetectedCandidates(syncCandidates, /*animate=*/false, hwnd);
+        const std::size_t syncDefIdx = static_cast<std::size_t>(syncResolved.index);
+        if (!shouldHoldForAntiOscillation(topHwnd, screenPt, syncCandidates, nowMs)) {
+            if (decideRefinedCandidateCommit(sameTopWindow, m_state->detectedWindow, syncCandidates, syncDefIdx, syncResolved.preferWindowFrame || hitViaOuterSlop) == RefinedCandidateDecision::DeferExpansionDwell) {
+                scheduleDeferredExpansion(hwnd, syncCandidates);
+            } else {
+                cancelPendingExpansionDwell(hwnd);
+                m_hasAsyncRefinedActive = false;
+                applyDetectedCandidates(syncCandidates, /*animate=*/false, hwnd);
+            }
         }
     } else if (action == CursorDetectionAction::DeferCrossWindowCoarse) {
-        // 仅跨顶层窗口走 32ms 粗框宽限（防任务栏/新窗口二次闪跳）
         const bool alreadyWaiting = m_hasPendingCoarseCandidates;
         m_pendingCoarseCandidates = syncCandidates;
         m_hasPendingCoarseCandidates = true;
@@ -2811,51 +2840,54 @@ void CaptureInput::updateWindowDetectionAtCursor(HWND hwnd, POINT screenPt, bool
             SetTimer(hwnd, COARSE_DETECT_DEFER_TIMER_ID, kCrossWindowCoarseDeferMs, nullptr);
         }
     } else {
-        // KeepActiveAwaitAsync：同顶层窗口内同步退化为粗框时，保持当前精细选区静默等待异步 UIA 回包，
-        // 并挂接 55ms 极短兜底宽限，兼顾防闪与快速跟手。
         cancelPendingCoarseDetection(hwnd);
         scheduleDeferredExpansion(hwnd, syncCandidates, kAsyncRefineAwaitFallbackMs);
     }
-    if (allowAsyncRefine && hwnd && topHwnd) {
-        m_elementDetector.requestAsyncRefine(hwnd, screenPt, topHwnd, syncCandidates);
+    if (allowAsyncRefine && hwnd && topHwnd && !hitViaOuterSlop) {
+        m_pendingAsyncRefineGen = m_elementDetector.requestAsyncRefine(hwnd, screenPt, topHwnd, syncCandidates);
+    } else {
+        m_pendingAsyncRefineGen = 0;
     }
 }
 
 void CaptureInput::handleAsyncElementRefined(HWND hwnd) {
     if (!m_state || m_state->state.load() != OverlayState::Selecting ||
-        m_state->dragging || !m_state->options.autoDetectWindow) {
-        return;
-    }
-    // 若用户已通过滚轮或 Tab 手动锁定至高层级，则不打断用户当前层级选择
-    if (m_state->detectedWindowHierarchyUserLocked) {
+        m_state->dragging || !m_state->options.autoDetectWindow || m_state->detectedWindowHierarchyUserLocked) {
         return;
     }
     AsyncRefinedHierarchyResult result{};
-    if (!m_elementDetector.consumeRefinedResult(result)) {
-        return;
-    }
+    if (!m_elementDetector.consumeRefinedResult(result)) return;
+    if (result.generation >= m_pendingAsyncRefineGen) m_pendingAsyncRefineGen = 0;
     const bool isCrossWindowFirstAsync = m_awaitingCrossWindowFirstAsync;
     m_awaitingCrossWindowFirstAsync = false;
     cancelPendingCoarseDetection(hwnd);
 
+    const double nowMs = steadyClockNowMs();
     const bool sameTopWindow = !isCrossWindowFirstAsync;
-    const auto decision = decideRefinedCandidateCommit(
-        sameTopWindow, m_state->detectedWindow, result.candidates);
-    if (decision == RefinedCandidateDecision::DeferExpansionDwell) {
-        // 第 1 层核心防闪：从精细元素穿过窄缝跌入外层大容器时暂不爆亮，等待 135ms 停稳确认；
-        // 若中途进入相邻兄弟元素 B，将直接走 ApplyImmediately 跳过中间整屏白闪。
+    const bool wasEdgeSnapped = sameTopWindow && isWindowFrameEdgeSnapActiveFor(m_lastDetectedTopHwnd);
+    const auto resolved = resolveCaptureHierarchyTarget(*m_state, hwnd, result.queryScreenPt, result.candidates, wasEdgeSnapped);
+    const std::size_t defIdx = static_cast<std::size_t>(resolved.index);
+    if (shouldIgnorePartialTimeoutExpansion(
+            result.isPartialTimeout, sameTopWindow, m_hasAsyncRefinedActive,
+            resolved.preferWindowFrame, m_state->detectedWindow, result.candidates, defIdx)) {
+        cancelPendingExpansionDwell(hwnd);
+        return;
+    }
+    if (sameTopWindow && shouldHoldForAntiOscillation(m_lastDetectedTopHwnd, result.queryScreenPt, result.candidates, nowMs)) {
+        return;
+    }
+    if (decideRefinedCandidateCommit(sameTopWindow, m_state->detectedWindow, result.candidates, defIdx, resolved.preferWindowFrame) == RefinedCandidateDecision::DeferExpansionDwell) {
         scheduleDeferredExpansion(hwnd, result.candidates);
         return;
     }
 
     cancelPendingExpansionDwell(hwnd);
+    m_lastDetectScreenPt = result.queryScreenPt;
     m_hasAsyncRefinedActive = !result.candidates.empty() &&
-        (result.candidates.front().kind == DetectedCandidateKind::UiaElement ||
-         result.candidates.front().kind == DetectedCandidateKind::VisionRegion);
+        (result.candidates[defIdx].kind == DetectedCandidateKind::UiaElement ||
+         result.candidates[defIdx].kind == DetectedCandidateKind::VisionRegion);
     applyDetectedCandidates(result.candidates, /*animate=*/false, hwnd);
-    if (m_renderer) {
-        m_renderer->invalidate();
-    }
+    if (m_renderer) m_renderer->invalidate();
 }
 
 std::vector<RECT> CaptureInput::detectWindowHierarchy(POINT cursorPos) {
@@ -3046,9 +3078,8 @@ LRESULT CaptureInput::handleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
 }
 
 void CaptureInput::syncDpiToCurrentSelectionMonitor(HWND hwnd, bool resetToolbarAnchor) {
-    RECT winRc{};
-    int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    if (hwnd && IsWindow(hwnd) && GetWindowRect(hwnd, &winRc)) { vx = winRc.left; vy = winRc.top; }
+    const POINT org = m_state->resolveLogicalOrigin(hwnd);
+    const int vx = org.x, vy = org.y;
     RECT selScreen{
         (std::min)(m_state->dragStart.x, m_state->dragEnd.x) + vx,
         (std::min)(m_state->dragStart.y, m_state->dragEnd.y) + vy,

@@ -232,7 +232,88 @@ inline constexpr PinCanvasClickReleaseAction resolvePinCanvasClickRelease(
     return PinCanvasClickReleaseAction::ToggleClickToolbar;
 }
 
-/// 贴图 Esc 分层退出决策（优先清文字选区 -> 退出选字态 -> 收起 Click 外置工具栏 -> 关闭贴图）
+/// 纯函数：判断当前指针位置相对按下点是否已达到贴图窗口拖拽起始阈值（4.0 DIP * safeDpiScale）(SSOT)
+inline constexpr bool hasExceededPinDragStartThreshold(
+    POINT pressClientPt,
+    POINT currentClientPt,
+    float dpiScale) noexcept {
+    const float safeScale = (dpiScale > 0.0f) ? dpiScale : 1.0f;
+    const float dx = static_cast<float>(currentClientPt.x - pressClientPt.x);
+    const float dy = static_cast<float>(currentClientPt.y - pressClientPt.y);
+    const float thresholdPx = PinInteractionConstants::kDragStartThresholdDip * safeScale;
+    return (dx * dx + dy * dy) >= (thresholdPx * thresholdPx);
+}
+
+/// 贴图窗口拖拽移窗放行策略输入（统一覆盖折叠态与展开态，彻底解耦 m_leftPressStartedOnCanvas）
+struct PinWindowDragMoveInput {
+    PinToolbarTriggerMode triggerMode = PinToolbarTriggerMode::Hover;
+    bool isFolded = false;
+    bool isDragging = false;
+    bool movedBeyondThreshold = false;
+};
+
+/// 纯函数：判定当前窗口拖拽是否必须先越过 kDragStartThresholdDip (4 DIP) 阈值再开始移窗（SSOT）
+/// - 折叠态（Hover / Click / Never 全模式）：始终启用 4 DIP 阈值缓冲，避免双击展开时手微抖 1~2px 造成误位移；
+/// - 展开态 Click 模式：启用 4 DIP 阈值缓冲，保护左键纯短单击画布切换外置工具栏不偏位；
+/// - 展开态 Hover / Never 模式：保持零门槛即时跟手拖动。
+inline constexpr bool requiresPinDragStartThreshold(
+    PinToolbarTriggerMode triggerMode,
+    bool isFolded) noexcept {
+    return isFolded || (triggerMode == PinToolbarTriggerMode::Click);
+}
+
+/// 纯函数：判定当前 WM_MOUSEMOVE 是否应执行窗口平移与磁吸（SSOT）
+/// 无论 Hover / Click / Never 任何工具栏模式，折叠态达到 4 DIP 阈值后无条件允许自由拖动。
+inline constexpr bool shouldApplyPinWindowDragMove(
+    const PinWindowDragMoveInput& in) noexcept {
+    if (!in.isDragging) {
+        return false;
+    }
+    if (requiresPinDragStartThreshold(in.triggerMode, in.isFolded) &&
+        !in.movedBeyondThreshold) {
+        return false;
+    }
+    return true;
+}
+
+/// 贴图左键窗口拖拽结束 (WM_LBUTTONUP) 后的后处理策略决策（SSOT）
+struct PinDragReleaseDecision {
+    bool shouldScheduleSessionSave = false; // 是否调度会话持久化
+    bool shouldRestoreHoverToolbar = false; // Hover 模式展开态松手后立即唤醒外置工具栏并启动淡入定时器
+    bool shouldRenderCanvas = false;        // 是否需要安全重绘画布
+};
+
+/// 纯函数：判定窗口拖拽松手后的持久化与工具栏恢复策略（SSOT）
+/// - 折叠态：绝不错误刷出外置工具栏或重启 hover 淡入定时器；仅在实际产生移窗位移后持久化会话；
+/// - 展开态：Hover 模式且光标仍在窗内时恢复工具栏，Click / Never 模式保持静默重绘并持久化。
+inline constexpr PinDragReleaseDecision resolvePinDragReleaseDecision(
+    PinToolbarTriggerMode triggerMode,
+    bool isFolded,
+    bool didMoveWindow,
+    bool cursorStillInsideWindow) noexcept {
+    PinDragReleaseDecision out{};
+    if (isFolded) {
+        out.shouldScheduleSessionSave = didMoveWindow;
+        out.shouldRestoreHoverToolbar = false;
+        out.shouldRenderCanvas = false;
+        return out;
+    }
+    out.shouldScheduleSessionSave = true;
+    if (triggerMode == PinToolbarTriggerMode::Hover && cursorStillInsideWindow) {
+        out.shouldRestoreHoverToolbar = true;
+        out.shouldRenderCanvas = true;
+    } else {
+        out.shouldRestoreHoverToolbar = false;
+        out.shouldRenderCanvas = (triggerMode != PinToolbarTriggerMode::Hover);
+    }
+    return out;
+}
+
+/// 贴图 Esc 分层退出决策：
+///   - 只有真正的模态子状态（文字选区高亮、选字模式）才消耗第 1 下 Esc；
+///   - Click 模式下单击弹出的常规浮动工具栏属于「非模态伴生操作条」（与 Hover 模式下工具栏显示时按 Esc 直接关闭一致），
+///     绝不劫持全局关闭键 Esc，避免「点击选中贴图 -> 按 Esc 关闭」被迫连按两次 Esc；
+///     用户收起工具栏仍可通过再点一次贴图画布或点击外部失焦完成。
 enum class PinEscapeAction : uint8_t {
     ClearTextSelection = 0,
     ExitTextSelectionMode = 1,
@@ -243,10 +324,9 @@ enum class PinEscapeAction : uint8_t {
 inline constexpr PinEscapeAction resolvePinEscapeAction(
     bool hasSelectedText,
     bool isTextSelectionMode,
-    bool isClickToolbarPinned) noexcept {
+    bool /*isClickToolbarPinned*/) noexcept {
     if (hasSelectedText) return PinEscapeAction::ClearTextSelection;
     if (isTextSelectionMode) return PinEscapeAction::ExitTextSelectionMode;
-    if (isClickToolbarPinned) return PinEscapeAction::DismissClickToolbar;
     return PinEscapeAction::ClosePin;
 }
 
@@ -386,11 +466,13 @@ public:
 
     /// 判定鼠标在贴图窗口内移动时是否应自动赋予键盘焦点
     /// 当贴图右键菜单、分组菜单、分组内联重命名或系统原生菜单处于打开态时（isTransientPopupOpen=true），
-    /// 严禁贴图悬停抢焦，避免向瞬态弹出菜单投递 WM_KILLFOCUS 导致菜单闪退。
+    /// 或当前前景焦点属于外部跨进程窗口（isForegroundSameThread=false，如用户在 IDE/浏览器工作期间仅悬停滚轮缩放贴图 #393）时，
+    /// 严禁贴图悬停抢焦，避免向瞬态弹出菜单投递 WM_KILLFOCUS 闪退或打断外部前台应用输入焦点。
     static bool shouldAutoFocusOnHover(bool isWindowFocused,
                                        bool isClickThrough,
                                        bool isOverlayVisible,
-                                       bool isTransientPopupOpen = false) noexcept;
+                                       bool isTransientPopupOpen = false,
+                                       bool isForegroundSameThread = true) noexcept;
 
     /// 判断候选矩形（附带外扩安全呼吸间距）是否与任意内容矩形发生重叠
     static bool doesRectOverlapAnyObstacle(const D2D1_RECT_F& candidate,

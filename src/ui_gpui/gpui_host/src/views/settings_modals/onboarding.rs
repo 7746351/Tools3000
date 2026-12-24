@@ -158,9 +158,9 @@ impl SettingsAppView {
         let hk_clip = self.resolve_live_onboarding_hotkey(&["Toggle Clipboard", "Clipboard"], "Alt+V");
         let hk_cap = self.resolve_live_onboarding_hotkey(&["Screenshot", "Capture"], "F1");
         let hk_pin = self.resolve_live_onboarding_hotkey(&["Pin Paste", "Paste as Pin"], "F3");
-        let hk_ocr = self.resolve_live_onboarding_hotkey(&["OCR", "Text OCR"], "Ctrl+Shift+O");
+        let hk_ocr = self.resolve_live_onboarding_hotkey(&["OCR", "Text OCR"], "Alt+Shift+O");
         let hk_tr = self.resolve_live_onboarding_hotkey(&["Translate Selection", "Quick Translate"], "Alt+X");
-        let hk_rec = self.resolve_live_onboarding_hotkey(&["Record", "Screen Record"], "Ctrl+Shift+R");
+        let hk_rec = self.resolve_live_onboarding_hotkey(&["Record", "Screen Record"], "Alt+Shift+R");
         let hk_dlg = self.resolve_live_onboarding_hotkey(&["Dialog Quick Jump"], "Ctrl+G");
         let hk_q_next = self.resolve_live_onboarding_hotkey(&["Paste Queue Next"], "Alt+Q");
         let hk_q_rec = self.resolve_live_onboarding_hotkey(&["Toggle Paste Queue Recording"], "Alt+Shift+Q");
@@ -365,7 +365,7 @@ impl SettingsAppView {
             // ── Step 1: 按重要度与工作流关联性编排的 2×6 核心快捷键矩阵 + 逼真 3D 实体机械键帽 ──
             1 => {
                 let rows: Vec<(&str, u32, u32, SharedString, String)> = vec![
-                    ("search", 0x2563EB, 0x60A5FA, i18n::t_or("", "全局快速搜索", "Global Quick Search"), hk_search.clone()),
+                    ("search", 0x2563EB, 0x60A5FA, i18n::t_or("", "全局搜索", "Instant Search"), hk_search.clone()),
                     ("clipboard-list", 0x0284C7, 0x38BDF8, i18n::t_or("", "历史剪贴板", "Clipboard History"), hk_clip.clone()),
                     ("camera", 0x16A34A, 0x4ADE80, i18n::t_or("", "区域截图与标注", "Region Capture & Annotate"), hk_cap.clone()),
                     ("pin", 0xEA580C, 0xFB923C, i18n::t_or("", "剪贴板直接贴图", "Pin Clipboard to Screen"), hk_pin.clone()),
@@ -592,8 +592,6 @@ impl SettingsAppView {
                                                         .py(px(7.0))
                                                         .rounded(px(9.0))
                                                         .bg(inner_well_bg)
-                                                        .border_1()
-                                                        .border_color(pal.border_hairline)
                                                         .items_center()
                                                         .gap(px(8.0))
                                                         .child(
@@ -709,8 +707,6 @@ impl SettingsAppView {
                                                     .py(px(8.5))
                                                     .rounded(px(9.5))
                                                     .bg(inner_well_bg)
-                                                    .border_1()
-                                                    .border_color(pal.border_hairline)
                                                     .gap(px(9.0))
                                                     .items_center()
                                                     .justify_between()
@@ -1217,6 +1213,7 @@ impl SettingsAppView {
             .relative()
             .w_full()
             .h(px(596.0))
+            .max_h_full()
             .flex()
             .flex_col()
             .overflow_hidden()

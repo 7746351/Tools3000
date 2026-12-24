@@ -974,7 +974,7 @@ TEST(CaptureToolbarTest, DpiAdaptiveLayout) {
     const D2D1_SIZE_F desktop150 = D2D1::SizeF(2304.0f, 1440.0f);
     rebuildCaptureToolbar(screenshot, D2D1::RectF(180.0f, 120.0f, 1600.0f, 980.0f),
                           desktop150);
-    EXPECT_EQ(screenshot.toolbarButtons.size(), 20u);
+    EXPECT_EQ(screenshot.toolbarButtons.size(), 21u);
     EXPECT_EQ(screenshot.secondaryToolbarButtons.size(), 4u); // 方案二：边框/填充独立属性色卡芯片 + 粗细 + 圆角
     EXPECT_EQ(screenshot.selectionSideButtons.size(), 4u);
     bool hasScrollBtn = false;
@@ -1015,7 +1015,7 @@ TEST(CaptureToolbarTest, DpiAdaptiveLayout) {
     const D2D1_SIZE_F compact = D2D1::SizeF(1000.0f, 700.0f);
     rebuildCaptureToolbar(wrapped, D2D1::RectF(80.0f, 100.0f, 850.0f, 480.0f), compact);
     EXPECT_GT(wrapped.toolbarOverflowCount, 0u);
-    EXPECT_EQ(wrapped.toolbarButtons.size() + wrapped.toolbarOverflowCount, 20u);
+    EXPECT_EQ(wrapped.toolbarButtons.size() + wrapped.toolbarOverflowCount, 21u);
     ASSERT_GE(wrapped.toolbarButtons.size(), 3u);
     const auto& menu = wrapped.toolbarButtons[wrapped.toolbarButtons.size() - 3];
     EXPECT_EQ(menu.command, ToolbarCommand::ToggleToolbarCustomizer);
@@ -1081,7 +1081,7 @@ TEST(CaptureToolbarTest, DpiAdaptiveLayout) {
     const D2D1_SIZE_F desktop500 = D2D1::SizeF(7680.0f, 4320.0f);
     rebuildCaptureToolbar(extreme, D2D1::RectF(500.0f, 400.0f, 7000.0f, 3600.0f),
                           desktop500);
-    EXPECT_EQ(extreme.toolbarButtons.size(), 20u);
+    EXPECT_EQ(extreme.toolbarButtons.size(), 21u);
     check_toolbar_inside_surface(extreme, desktop500);
 }
 
@@ -1367,9 +1367,11 @@ TEST(PinWindowTest, KeyboardShortcutsRotationFlipOpacityAndFocusPolicy) {
     EXPECT_FALSE(PinInputController::applyRotation(src, backup, w, h, 45));
     EXPECT_FALSE(PinInputController::applyFlip(emptyMat, backup, true));
 
-    // 8. 悬停自动获焦策略判定（含贴图右键菜单/分组编辑/原生菜单打开时严禁抢焦防闪退）
+    // 8. 悬停自动获焦策略判定（含贴图右键菜单/分组编辑/原生菜单打开及外部跨进程前景窗时严禁抢焦防闪退/打断 #393）
     EXPECT_TRUE(PinInputController::shouldAutoFocusOnHover(false, false, false));
     EXPECT_TRUE(PinInputController::shouldAutoFocusOnHover(false, false, false, false));
+    EXPECT_TRUE(PinInputController::shouldAutoFocusOnHover(false, false, false, false, true));
+    EXPECT_FALSE(PinInputController::shouldAutoFocusOnHover(false, false, false, false, false));
     EXPECT_FALSE(PinInputController::shouldAutoFocusOnHover(true, false, false));
     EXPECT_FALSE(PinInputController::shouldAutoFocusOnHover(false, true, false));
     EXPECT_FALSE(PinInputController::shouldAutoFocusOnHover(false, false, true));
@@ -1576,12 +1578,17 @@ TEST(PinWindowTest, LiveWindowKeyboardRotationFlipAndFoldIntegration) {
     SendMessageW(pinHwnd, WM_KEYDOWN, 'G', 0);
     SendMessageW(pinHwnd, WM_KEYDOWN, '1', 0);
 
-    // 6. 折叠态 ('M') 下旋转 ('R')：先精确折叠为 56x56 DIP 圆角缩略方砖，再一步展开并切换为旋转后尺寸 60x120
+    // 6. 折叠态 ('M') 下旋转 ('R')：先按当前配置折叠为自适应圆角缩略卡片，再一步展开并切换为旋转后尺寸 60x120
     SendMessageW(pinHwnd, WM_KEYDOWN, 'M', 0);
     RECT rcFolded{};
     ASSERT_TRUE(GetWindowRect(pinHwnd, &rcFolded));
     const SIZE expectedFold = tools3000::capture::PinFoldThumbnailPolicy::computeThumbWindowSize(
-        tools3000::core::WinUtils::getUiScale(pinHwnd));
+        tools3000::core::WinUtils::getUiScale(pinHwnd),
+        120,
+        60,
+        tools3000::capture::PinFoldThumbnailPolicy::parseMode(
+            tools3000::core::ConfigManager::instance().get<std::string>(
+                "/capture/pinFoldThumbnailMode", "smart")));
     EXPECT_EQ(rcFolded.right - rcFolded.left, expectedFold.cx);
     EXPECT_EQ(rcFolded.bottom - rcFolded.top, expectedFold.cy);
     SendMessageW(pinHwnd, WM_KEYDOWN, 'R', 0);
@@ -9034,7 +9041,7 @@ TEST(CaptureMagnifierTest, FirstClassToolbarAndOffsetCalloutLoupe) {
     const D2D1_RECT_F sel = D2D1::RectF(160.0f, 120.0f, 1280.0f, 820.0f);
     rebuildCaptureToolbar(state, sel, surface);
 
-    ASSERT_EQ(state.toolbarButtons.size(), 20u);
+    ASSERT_EQ(state.toolbarButtons.size(), 21u);
     ASSERT_FALSE(state.secondaryToolbarButtons.empty());
 
     bool hasShapeToggle = false;
@@ -17694,6 +17701,20 @@ TEST(WindowElementDetectorTest, CursorDetectionTransitionPolicyEliminatesTaskbar
         ctx.syncOnlyCoarseWindow = true;
         EXPECT_EQ(decideCursorDetectionTransition(ctx), CursorDetectionAction::KeepActiveAwaitAsync);
     }
+
+    // 6. 同一顶层窗口（如 Chrome/Electron）启用异步精化且同步仅返回粗框，即使此前尚未或不再标记
+    //    hasAsyncRefinedActive，也绝不允许 0ms 瞬闪整窗粗框，必须 KeepActiveAwaitAsync 防频闪
+    {
+        CursorDetectionContext ctx{};
+        ctx.allowAsyncRefine = true;
+        ctx.hasValidOverlayHwnd = true;
+        ctx.hasTopWindow = true;
+        ctx.sameTopWindow = true;
+        ctx.hasActiveVisualRect = true;
+        ctx.hasAsyncRefinedActive = false;
+        ctx.syncOnlyCoarseWindow = true;
+        EXPECT_EQ(decideCursorDetectionTransition(ctx), CursorDetectionAction::KeepActiveAwaitAsync);
+    }
 }
 
 TEST(WindowElementDetectorTest, HierarchySpringRealClockConvergesCrisplyWithoutOvershootOrDivergence) {
@@ -18069,7 +18090,7 @@ TEST(CaptureQuickSaveRegressionTest, ToolbarLayoutDpi100And150ContainsZeroOverla
         const D2D1_RECT_F narrowSel = D2D1::RectF(120.0f, 120.0f, 220.0f, 220.0f);
         rebuildCaptureToolbar(state, narrowSel, surface);
 
-        ASSERT_EQ(state.toolbarButtons.size() + state.toolbarOverflowCount, 20u);
+        ASSERT_EQ(state.toolbarButtons.size() + state.toolbarOverflowCount, 21u);
         check_toolbar_inside_surface(state, surface);
 
         int copyIdx = -1;
@@ -26787,21 +26808,21 @@ TEST(CaptureToolbarConfigTest, CustomOrderHideAndSmartSeparatorsPreserveSafetyIn
         }
     } guard{hadOrder, hadHidden, savedOrder, savedHidden, tempDir};
 
-    // 1. 权威 24 项默认顺序与归一化纯函数不变量（含截图现场一键水印开关 + 历史 "shape" 无损展开）
+    // 1. 权威 25 项默认顺序与归一化纯函数不变量（含截图现场一键水印开关、选区比例预设 + 历史 "shape" 无损展开）
     const auto& defOrder = defaultCaptureToolbarOrder();
-    ASSERT_EQ(defOrder.size(), 24u);
+    ASSERT_EQ(defOrder.size(), 25u);
     const std::vector<std::string> expectedDefault = {
         "rect", "ellipse", "line", "pen", "arrow", "text", "number",
         "magnifier", "mosaic", "spotlight", "inpaint", "eraser",
         "undo", "redo",
-        "ocr", "translate", "qrcode", "pin", "scroll", "record", "beauty", "watermark",
+        "ocr", "translate", "qrcode", "pin", "scroll", "record", "beauty", "watermark", "aspect_ratio",
         "copy", "save"
     };
     EXPECT_EQ(defOrder, expectedDefault);
 
     // 去重、过滤非法/锁定项、历史 "shape" 原地展开为 rect/ellipse/line、自动补齐遗漏项
     const auto normOrder = normalizeCaptureToolbarOrder({"copy", "cancel", "unknown_xyz", "pen", "copy", "confirm"});
-    ASSERT_EQ(normOrder.size(), 24u);
+    ASSERT_EQ(normOrder.size(), 25u);
     EXPECT_EQ(normOrder[0], "copy");
     EXPECT_EQ(normOrder[1], "pen");
     EXPECT_EQ(normOrder[2], "rect");
@@ -26810,7 +26831,7 @@ TEST(CaptureToolbarConfigTest, CustomOrderHideAndSmartSeparatorsPreserveSafetyIn
     EXPECT_EQ(normOrder.back(), "save");
 
     const auto legacyMigratedOrder = normalizeCaptureToolbarOrder({"arrow", "shape"});
-    ASSERT_EQ(legacyMigratedOrder.size(), 24u);
+    ASSERT_EQ(legacyMigratedOrder.size(), 25u);
     EXPECT_EQ(legacyMigratedOrder[0], "arrow");
     EXPECT_EQ(legacyMigratedOrder[1], "rect");
     EXPECT_EQ(legacyMigratedOrder[2], "ellipse");
@@ -26828,7 +26849,7 @@ TEST(CaptureToolbarConfigTest, CustomOrderHideAndSmartSeparatorsPreserveSafetyIn
     EXPECT_EQ(legacyHidden[2], "line");
     EXPECT_EQ(legacyHidden[3], "spotlight");
 
-    // 2. 显式全显示布局必须 100% 匹配 24 项 + 3 锁定尾钮 (Customize/Cancel/Confirm) = 27 项与 3 条分组分隔线
+    // 2. 显式全显示布局必须 100% 匹配 25 项 + 3 锁定尾钮 (Customize/Cancel/Confirm) = 28 项与 3 条分组分隔线
     cfg.remove(kCaptureToolbarOrderConfigKey);
     ASSERT_TRUE(cfg.set(kCaptureToolbarHiddenConfigKey, nlohmann::json::array()));
 
@@ -26839,7 +26860,7 @@ TEST(CaptureToolbarConfigTest, CustomOrderHideAndSmartSeparatorsPreserveSafetyIn
     const D2D1_SIZE_F surface = D2D1::SizeF(1920.0f, 1080.0f);
     rebuildCaptureToolbar(state, selRect, surface);
 
-    ASSERT_EQ(state.toolbarButtons.size(), 27u);
+    ASSERT_EQ(state.toolbarButtons.size(), 28u);
     EXPECT_EQ(state.toolbarButtons[0].command, ToolbarCommand::SelectTool);
     EXPECT_EQ(state.toolbarButtons[0].tool, MarkupTool::Rectangle);
     EXPECT_FALSE(state.toolbarButtons[0].hasDropdown);
@@ -26856,16 +26877,18 @@ TEST(CaptureToolbarConfigTest, CustomOrderHideAndSmartSeparatorsPreserveSafetyIn
     EXPECT_TRUE(state.toolbarButtons[14].isSeparatorBefore);
     EXPECT_EQ(state.toolbarButtons[21].command, ToolbarCommand::ToggleCaptureWatermark);
     EXPECT_FALSE(state.toolbarButtons[21].isSeparatorBefore);
-    EXPECT_EQ(state.toolbarButtons[22].command, ToolbarCommand::Copy);
-    EXPECT_TRUE(state.toolbarButtons[22].isSeparatorBefore);
-    EXPECT_EQ(state.toolbarButtons[23].command, ToolbarCommand::QuickSave);
-    EXPECT_FALSE(state.toolbarButtons[23].isSeparatorBefore);
-    EXPECT_EQ(state.toolbarButtons[24].command, ToolbarCommand::ToggleToolbarCustomizer);
+    EXPECT_EQ(state.toolbarButtons[22].command, ToolbarCommand::ToggleAspectRatioPopup);
+    EXPECT_FALSE(state.toolbarButtons[22].isSeparatorBefore);
+    EXPECT_EQ(state.toolbarButtons[23].command, ToolbarCommand::Copy);
+    EXPECT_TRUE(state.toolbarButtons[23].isSeparatorBefore);
+    EXPECT_EQ(state.toolbarButtons[24].command, ToolbarCommand::QuickSave);
     EXPECT_FALSE(state.toolbarButtons[24].isSeparatorBefore);
-    EXPECT_EQ(state.toolbarButtons[25].command, ToolbarCommand::Cancel);
+    EXPECT_EQ(state.toolbarButtons[25].command, ToolbarCommand::ToggleToolbarCustomizer);
     EXPECT_FALSE(state.toolbarButtons[25].isSeparatorBefore);
-    EXPECT_EQ(state.toolbarButtons[26].command, ToolbarCommand::Confirm);
+    EXPECT_EQ(state.toolbarButtons[26].command, ToolbarCommand::Cancel);
     EXPECT_FALSE(state.toolbarButtons[26].isSeparatorBefore);
+    EXPECT_EQ(state.toolbarButtons[27].command, ToolbarCommand::Confirm);
+    EXPECT_FALSE(state.toolbarButtons[27].isSeparatorBefore);
 
     // 校验橡皮擦升级后的无障碍名称与 Tooltip 文案清晰直白
     const auto& eraserBtn = state.toolbarButtons[11];
@@ -26879,17 +26902,17 @@ TEST(CaptureToolbarConfigTest, CustomOrderHideAndSmartSeparatorsPreserveSafetyIn
                         std::vector<std::string>{"undo", "redo", "copy", "save", "cancel", "confirm"}));
     // 故意不手动清 toolbarLayoutValid，验证 rebuildCaptureToolbar 自动检测配置变化热刷新
     rebuildCaptureToolbar(state, selRect, surface);
-    ASSERT_EQ(state.toolbarButtons.size(), 23u);
+    ASSERT_EQ(state.toolbarButtons.size(), 24u);
     EXPECT_FALSE(state.toolbarButtons.front().isSeparatorBefore);
     EXPECT_EQ(state.toolbarButtons[11].tool, MarkupTool::Eraser);
     EXPECT_EQ(state.toolbarButtons[12].command, ToolbarCommand::ExtractText);
     EXPECT_TRUE(state.toolbarButtons[12].isSeparatorBefore);
-    EXPECT_EQ(state.toolbarButtons[20].command, ToolbarCommand::ToggleToolbarCustomizer);
-    EXPECT_TRUE(state.toolbarButtons[20].isSeparatorBefore);
-    EXPECT_EQ(state.toolbarButtons[21].command, ToolbarCommand::Cancel);
-    EXPECT_FALSE(state.toolbarButtons[21].isSeparatorBefore);
-    EXPECT_EQ(state.toolbarButtons[22].command, ToolbarCommand::Confirm);
+    EXPECT_EQ(state.toolbarButtons[21].command, ToolbarCommand::ToggleToolbarCustomizer);
+    EXPECT_TRUE(state.toolbarButtons[21].isSeparatorBefore);
+    EXPECT_EQ(state.toolbarButtons[22].command, ToolbarCommand::Cancel);
     EXPECT_FALSE(state.toolbarButtons[22].isSeparatorBefore);
+    EXPECT_EQ(state.toolbarButtons[23].command, ToolbarCommand::Confirm);
+    EXPECT_FALSE(state.toolbarButtons[23].isSeparatorBefore);
 
     // 4. 自定义重排 + 隐藏全部标注组（测试第 0 项不出现首部脏竖线 & 自定义排序严格生效）
     ASSERT_TRUE(cfg.set(kCaptureToolbarOrderConfigKey,
@@ -26897,7 +26920,7 @@ TEST(CaptureToolbarConfigTest, CustomOrderHideAndSmartSeparatorsPreserveSafetyIn
     ASSERT_TRUE(cfg.set(kCaptureToolbarHiddenConfigKey,
                         std::vector<std::string>{"shape", "pen", "arrow", "text", "number", "magnifier",
                                                  "mosaic", "inpaint", "eraser", "undo", "redo",
-                                                 "translate", "qrcode", "scroll", "record", "beauty", "watermark"}));
+                                                 "translate", "qrcode", "scroll", "record", "beauty", "watermark", "aspect_ratio"}));
     rebuildCaptureToolbar(state, selRect, surface);
     ASSERT_EQ(state.toolbarButtons.size(), 7u);
     EXPECT_EQ(state.toolbarButtons[0].command, ToolbarCommand::QuickSave);
@@ -26915,7 +26938,7 @@ TEST(CaptureToolbarConfigTest, CustomOrderHideAndSmartSeparatorsPreserveSafetyIn
     EXPECT_EQ(state.toolbarButtons[6].command, ToolbarCommand::Confirm);
     EXPECT_FALSE(state.toolbarButtons[6].isSeparatorBefore);
 
-    // 5. 极限场景：隐藏全部 24 项可定制工具时，仍永久保留 Customize / Cancel / Confirm 且首项无竖线
+    // 5. 极限场景：隐藏全部 25 项可定制工具时，仍永久保留 Customize / Cancel / Confirm 且首项无竖线
     ASSERT_TRUE(cfg.set(kCaptureToolbarHiddenConfigKey, defOrder));
     rebuildCaptureToolbar(state, selRect, surface);
     ASSERT_EQ(state.toolbarButtons.size(), 3u);
@@ -26931,9 +26954,9 @@ TEST(CaptureToolbarConfigTest, CustomOrderHideAndSmartSeparatorsPreserveSafetyIn
     cfg.set(kCaptureToolbarHiddenConfigKey, nlohmann::json::array());
     rebuildCaptureToolbar(state, selRect, surface);
     const D2D1_RECT_F vp = D2D1::RectF(0.0f, 0.0f, 1920.0f, 1080.0f);
-    openToolbarCustomizerPopover(state, state.toolbarButtons[24].rect, surface, &vp);
+    openToolbarCustomizerPopover(state, state.toolbarButtons[25].rect, surface, &vp);
     ASSERT_TRUE(state.toolbarCustomizer.visible);
-    ASSERT_EQ(state.toolbarCustomizer.rows.size(), 24u);
+    ASSERT_EQ(state.toolbarCustomizer.rows.size(), 25u);
     EXPECT_GE(state.toolbarCustomizer.panelRect.left, 0.0f);
     EXPECT_LE(state.toolbarCustomizer.panelRect.right, 1920.0f);
 
@@ -27984,6 +28007,8 @@ TEST(CaptureToolbarConfigTest, ResolveCustomToolIdMappingCoversAllCustomizableSl
     EXPECT_EQ(resolveCaptureToolbarCustomId(makePrimaryBtn(ToolbarCommand::ScrollCapture)), "scroll");
     EXPECT_EQ(resolveCaptureToolbarCustomId(makePrimaryBtn(ToolbarCommand::StartRecord)), "record");
     EXPECT_EQ(resolveCaptureToolbarCustomId(makePrimaryBtn(ToolbarCommand::ToggleBeautyShell)), "beauty");
+    EXPECT_EQ(resolveCaptureToolbarCustomId(makePrimaryBtn(ToolbarCommand::ToggleCaptureWatermark)), "watermark");
+    EXPECT_EQ(resolveCaptureToolbarCustomId(makePrimaryBtn(ToolbarCommand::ToggleAspectRatioPopup)), "aspect_ratio");
     EXPECT_EQ(resolveCaptureToolbarCustomId(makePrimaryBtn(ToolbarCommand::Copy)), "copy");
     EXPECT_EQ(resolveCaptureToolbarCustomId(makePrimaryBtn(ToolbarCommand::QuickSave)), "save");
 
@@ -29410,10 +29435,14 @@ TEST(PinFoldThumbnailPolicyTest, Issue368CornerCropAnchorTransparentFallbackAndS
     EXPECT_EQ(foldMid.x, 200 + 300 - 28);
     EXPECT_EQ(foldMid.y, 150 + 200 - 28);
 
-    // 非双击（键盘 M）保持左上角锚点
+    // 非双击（键盘 M）无光标点时：默认 Cursor 模式优雅退化至贴图中心，TopLeft 模式保持左上角锚点
     const POINT foldKey = Policy::computeFoldWindowOrigin(unfolded, sz100, nullptr, workArea);
-    EXPECT_EQ(foldKey.x, 200);
-    EXPECT_EQ(foldKey.y, 150);
+    EXPECT_EQ(foldKey.x, 200 + 300 - 28);
+    EXPECT_EQ(foldKey.y, 150 + 200 - 28);
+    const POINT foldKeyTopLeft = Policy::computeFoldWindowOrigin(
+        unfolded, sz100, nullptr, workArea, tools3000::capture::PinZoomAnchorMode::TopLeft);
+    EXPECT_EQ(foldKeyTopLeft.x, 200);
+    EXPECT_EQ(foldKeyTopLeft.y, 150);
 
     // 3. 普通 4K 大图局部一角裁切（围绕双击落点取 1.45x 温和取景窗）
     const POINT clickCorner{400, 300};
@@ -29441,6 +29470,173 @@ TEST(PinFoldThumbnailPolicyTest, Issue368CornerCropAnchorTransparentFallbackAndS
     EXPECT_TRUE(planSmall.centeredFit);
     EXPECT_EQ(planSmall.srcRect.width, 32);
     EXPECT_EQ(planSmall.srcRect.height, 24);
+}
+
+TEST(PinFoldThumbnailPolicyTest, Issue471SmartSaliencyFullCornerAdaptiveSizeAndPeekPlacement) {
+    using namespace tools3000::capture;
+    using Policy = PinFoldThumbnailPolicy;
+
+    // 1. 常规 4:3 照片（前景铺满画面、四周有自然纹理变化）在 "smart" 模式下 100% 完整展示零裁切
+    cv::Mat photo43(600, 800, CV_8UC3);
+    for (int r = 0; r < photo43.rows; ++r) {
+        auto* rowPtr = photo43.ptr<cv::Vec3b>(r);
+        for (int c = 0; c < photo43.cols; ++c) {
+            rowPtr[c] = cv::Vec3b(
+                static_cast<uchar>((c * 255) / photo43.cols),
+                static_cast<uchar>((r * 255) / photo43.rows),
+                static_cast<uchar>(((r + c) * 127) / (photo43.rows + photo43.cols) + 64));
+        }
+    }
+    cv::circle(photo43, cv::Point(400, 300), 180, cv::Scalar(70, 175, 95), cv::FILLED);
+    PinFoldSaliencyOptions smartOpts{};
+    smartOpts.mode = PinFoldThumbnailMode::Smart;
+    smartOpts.thumbPx = 80;
+    const auto resPhoto = computeSmartFoldCropPlan(photo43, smartOpts);
+    EXPECT_FALSE(resPhoto.tightenedUniformMargins);
+    EXPECT_FALSE(resPhoto.usedSaliencyBand);
+    EXPECT_TRUE(resPhoto.plan.containFit);
+    EXPECT_EQ(resPhoto.plan.srcRect.x, 0);
+    EXPECT_EQ(resPhoto.plan.srcRect.y, 0);
+    EXPECT_EQ(resPhoto.plan.srcRect.width, 800);
+    EXPECT_EQ(resPhoto.plan.srcRect.height, 600);
+
+    // 2. 极端纵长图 400x2400（有效高显著内容集中于下部 y=1450..1850）：锁死满宽 400 并精准锁定显著内容带
+    cv::Mat tallScroll(2400, 400, CV_8UC3, cv::Scalar(245, 245, 245));
+    cv::rectangle(tallScroll, cv::Rect(30, 1480, 340, 340), cv::Scalar(35, 95, 220), cv::FILLED);
+    cv::line(tallScroll, cv::Point(50, 1540), cv::Point(350, 1540), cv::Scalar(255, 255, 255), 8);
+    cv::line(tallScroll, cv::Point(50, 1620), cv::Point(330, 1620), cv::Scalar(255, 255, 255), 8);
+    cv::circle(tallScroll, cv::Point(200, 1730), 60, cv::Scalar(40, 210, 240), cv::FILLED);
+    const auto resTall = computeSmartFoldCropPlan(tallScroll, smartOpts);
+    EXPECT_TRUE(resTall.usedSaliencyBand);
+    EXPECT_EQ(resTall.plan.srcRect.x, 0);
+    EXPECT_EQ(resTall.plan.srcRect.width, 400);
+    EXPECT_EQ(resTall.plan.srcRect.height, static_cast<int>(std::lround(400.0 * Policy::kExtremeBandAspectFactor)));
+    EXPECT_LE(resTall.plan.srcRect.y, 1520);
+    EXPECT_GE(resTall.plan.srcRect.y + resTall.plan.srcRect.height, 1780);
+
+    // 3. 极端宽条图 2000x120（有效内容集中于中右侧 x=1360..1500）：锁死满高 120 并精准锁定显著段
+    cv::Mat wideStrip(120, 2000, CV_8UC3, cv::Scalar(32, 34, 38));
+    cv::rectangle(wideStrip, cv::Rect(1360, 16, 140, 88), cv::Scalar(40, 180, 250), cv::FILLED);
+    cv::circle(wideStrip, cv::Point(1430, 60), 28, cv::Scalar(240, 245, 255), cv::FILLED);
+    const auto resWide = computeSmartFoldCropPlan(wideStrip, smartOpts);
+    EXPECT_TRUE(resWide.usedSaliencyBand);
+    EXPECT_EQ(resWide.plan.srcRect.y, 0);
+    EXPECT_EQ(resWide.plan.srcRect.height, 120);
+    EXPECT_EQ(resWide.plan.srcRect.width, static_cast<int>(std::lround(120.0 * Policy::kExtremeBandAspectFactor)));
+    EXPECT_LE(resWide.plan.srcRect.x, 1380);
+    EXPECT_GE(resWide.plan.srcRect.x + resWide.plan.srcRect.width, 1480);
+
+    // 4. 大面积纯色背景 + 中央紧凑主体（面积 < 35%）：平滑收紧并保留 ~15% 呼吸边距，绝不裁断主体任意边缘
+    cv::Mat sparseCanvas(600, 800, CV_8UC3, cv::Scalar(250, 250, 250));
+    const cv::Rect subjectBox(290, 220, 220, 160);
+    cv::rectangle(sparseCanvas, subjectBox, cv::Scalar(40, 110, 230), cv::FILLED);
+    cv::circle(sparseCanvas, cv::Point(400, 300), 45, cv::Scalar(240, 200, 50), cv::FILLED);
+    const auto resSparse = computeSmartFoldCropPlan(sparseCanvas, smartOpts);
+    EXPECT_TRUE(resSparse.tightenedUniformMargins);
+    EXPECT_FALSE(resSparse.usedSaliencyBand);
+    EXPECT_LT(resSparse.plan.srcRect.width, 800);
+    EXPECT_LT(resSparse.plan.srcRect.height, 600);
+    EXPECT_LT(resSparse.plan.srcRect.x, subjectBox.x);
+    EXPECT_LT(resSparse.plan.srcRect.y, subjectBox.y);
+    EXPECT_GT(resSparse.plan.srcRect.x + resSparse.plan.srcRect.width, subjectBox.x + subjectBox.width);
+    EXPECT_GT(resSparse.plan.srcRect.y + resSparse.plan.srcRect.height, subjectBox.y + subjectBox.height);
+
+    // 5. "full" 模式：无论纵横比多极端或背景多空旷，始终返回 100% 完整原图（零裁切）
+    PinFoldSaliencyOptions fullOpts{};
+    fullOpts.mode = PinFoldThumbnailMode::Full;
+    fullOpts.thumbPx = 80;
+    const auto resFullTall = computeSmartFoldCropPlan(tallScroll, fullOpts);
+    EXPECT_EQ(resFullTall.plan.srcRect.x, 0);
+    EXPECT_EQ(resFullTall.plan.srcRect.y, 0);
+    EXPECT_EQ(resFullTall.plan.srcRect.width, 400);
+    EXPECT_EQ(resFullTall.plan.srcRect.height, 2400);
+    EXPECT_TRUE(resFullTall.plan.containFit);
+    const auto resFullSparse = computeSmartFoldCropPlan(sparseCanvas, fullOpts);
+    EXPECT_EQ(resFullSparse.plan.srcRect.width, 800);
+    EXPECT_EQ(resFullSparse.plan.srcRect.height, 600);
+
+    // 6. "corner" 模式：100% 保留 56x56 DIP 方砖与点击锚点 1.45x 局部一角取景（#368 向后兼容）
+    const SIZE cornerSz100 = Policy::computeThumbWindowSize(1.0f, 1920, 1080, PinFoldThumbnailMode::Corner);
+    EXPECT_EQ(cornerSz100.cx, 56);
+    EXPECT_EQ(cornerSz100.cy, 56);
+    const POINT clickPt{300, 220};
+    PinFoldSaliencyOptions cornerOpts{};
+    cornerOpts.mode = PinFoldThumbnailMode::Corner;
+    cornerOpts.displayScale = 1.0f;
+    cornerOpts.thumbPx = 56;
+    cornerOpts.triggerClientPt = &clickPt;
+    const auto resCorner = computeSmartFoldCropPlan(photo43, cornerOpts);
+    const auto expectedCorner = Policy::computeSourceCropPlan(800, 600, 1.0f, 56, &clickPt, false, nullptr);
+    EXPECT_EQ(resCorner.plan.srcRect.x, expectedCorner.srcRect.x);
+    EXPECT_EQ(resCorner.plan.srcRect.y, expectedCorner.srcRect.y);
+    EXPECT_EQ(resCorner.plan.srcRect.width, expectedCorner.srcRect.width);
+    EXPECT_EQ(resCorner.plan.srcRect.height, expectedCorner.srcRect.height);
+
+    // 7. 自适应折叠窗口尺寸钳制（[0.62, 1.65] 宽高比，长边 80 DIP，短边 >= 46 DIP，DPI 缩放）
+    const SIZE sz43_100 = Policy::computeThumbWindowSize(1.0f, 800, 600, PinFoldThumbnailMode::Smart);
+    EXPECT_EQ(sz43_100.cx, 80);
+    EXPECT_EQ(sz43_100.cy, 60);
+
+    const SIZE szWide_100 = Policy::computeThumbWindowSize(1.0f, 2000, 120, PinFoldThumbnailMode::Smart);
+    EXPECT_EQ(szWide_100.cx, 80);
+    EXPECT_GE(szWide_100.cy, 46);
+    EXPECT_LE(szWide_100.cy, 50);
+
+    const SIZE szTall_100 = Policy::computeThumbWindowSize(1.0f, 400, 2400, PinFoldThumbnailMode::Smart);
+    EXPECT_EQ(szTall_100.cy, 80);
+    EXPECT_GE(szTall_100.cx, 46);
+    EXPECT_LE(szTall_100.cx, 52);
+
+    const SIZE sz43_150 = Policy::computeThumbWindowSize(1.5f, 800, 600, PinFoldThumbnailMode::Smart);
+    EXPECT_EQ(sz43_150.cx, 120);
+    EXPECT_EQ(sz43_150.cy, 90);
+
+    const SIZE szFull_200 = Policy::computeThumbWindowSize(2.0f, 1920, 1080, PinFoldThumbnailMode::Full);
+    EXPECT_EQ(szFull_200.cx, 160);
+    EXPECT_GE(szFull_200.cy, 92);
+
+    // 8. 悬停轻预览浮窗落位算法：严格钳制于工作区内、零重叠缩略图、小图标不模糊超 2x 放大
+    auto overlaps = [](const RECT& a, const RECT& b) {
+        return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    };
+    const RECT work1080{0, 0, 1920, 1040};
+
+    // 8a. 缩略图在屏幕左侧 -> 优先展开在右侧
+    const RECT thumbLeft{100, 300, 180, 360};
+    const auto pRight = PinFoldPeekWindow::computePeekPlacement(thumbLeft, work1080, 1600, 900, 1.0f);
+    EXPECT_EQ(pRight.side, PinFoldPeekSide::Right);
+    EXPECT_FALSE(overlaps(pRight.cardScreenRect, thumbLeft));
+    EXPECT_GE(pRight.cardScreenRect.left, work1080.left);
+    EXPECT_LE(pRight.cardScreenRect.right, work1080.right);
+    EXPECT_GE(pRight.cardScreenRect.top, work1080.top);
+    EXPECT_LE(pRight.cardScreenRect.bottom, work1080.bottom);
+    EXPECT_EQ(pRight.imageDrawW, 280);
+    EXPECT_EQ(pRight.imageDrawH, 158);
+
+    // 8b. 缩略图紧贴右边缘 -> 自动切到左侧，仍零重叠且不出界
+    const RECT thumbRightEdge{1830, 500, 1910, 560};
+    const auto pLeft = PinFoldPeekWindow::computePeekPlacement(thumbRightEdge, work1080, 1200, 900, 1.0f);
+    EXPECT_EQ(pLeft.side, PinFoldPeekSide::Left);
+    EXPECT_FALSE(overlaps(pLeft.cardScreenRect, thumbRightEdge));
+    EXPECT_GE(pLeft.cardScreenRect.left, work1080.left);
+    EXPECT_LE(pLeft.cardScreenRect.right, work1080.right);
+
+    // 8c. 极窄竖屏工作区（左右两侧均放不下）-> 自动回落下方或上方且零重叠
+    const RECT narrowWork{0, 0, 360, 900};
+    const RECT thumbCenterNarrow{140, 120, 220, 180};
+    const auto pBottom = PinFoldPeekWindow::computePeekPlacement(thumbCenterNarrow, narrowWork, 1200, 800, 1.0f);
+    EXPECT_EQ(pBottom.side, PinFoldPeekSide::Bottom);
+    EXPECT_FALSE(overlaps(pBottom.cardScreenRect, thumbCenterNarrow));
+    EXPECT_GE(pBottom.cardScreenRect.left, narrowWork.left);
+    EXPECT_LE(pBottom.cardScreenRect.right, narrowWork.right);
+    EXPECT_GE(pBottom.cardScreenRect.top, narrowWork.top);
+    EXPECT_LE(pBottom.cardScreenRect.bottom, narrowWork.bottom);
+
+    // 8d. 24x24 极小图标在 200% DPI 下绝不超过 2x 放大，避免发糊
+    const auto pTiny = PinFoldPeekWindow::computePeekPlacement(thumbLeft, work1080, 24, 24, 2.0f);
+    EXPECT_LE(pTiny.imageDrawW, 48);
+    EXPECT_LE(pTiny.imageDrawH, 48);
+    EXPECT_FALSE(overlaps(pTiny.cardScreenRect, thumbLeft));
 }
 
 TEST(CaptureToolbarDiscoveryHintPolicyTest, ThreeStageProgressiveBreadcrumbLifecycleAndIdempotency) {
@@ -30662,6 +30858,15 @@ TEST(PinWindowShadowAndPluginBridgeRegressionTest, GlobalShowShadowIdempotencyWa
         // 2. 水印默认值与 0.04 透明度下限前后端对齐校验
         const auto capDefaults = invokeRpc(9801, "capture.getSettings", nlohmann::json::object());
         EXPECT_NEAR(capDefaults.value("watermarkOpacity", 0.0), 0.14, 1e-5);
+        EXPECT_EQ(capDefaults.value("pinZoomAnchorMode", ""), "cursor");
+        EXPECT_FALSE(invokeRpc(98011, "capture.updateSettings", {{"pinZoomAnchorMode", "bottom_right"}}).value("success", true));
+        EXPECT_FALSE(invokeRpc(98012, "capture.updateSettings", {{"pinZoomAnchorMode", 123}}).value("success", true));
+        EXPECT_TRUE(invokeRpc(98013, "capture.updateSettings", {{"pinZoomAnchorMode", "center"}}).value("success", false));
+        EXPECT_EQ(invokeRpc(98014, "capture.getSettings", nlohmann::json::object()).value("pinZoomAnchorMode", ""), "center");
+        EXPECT_TRUE(invokeRpc(98015, "capture.updateSettings", {{"pinZoomAnchorMode", "top_left"}}).value("success", false));
+        EXPECT_EQ(invokeRpc(98016, "capture.getSettings", nlohmann::json::object()).value("pinZoomAnchorMode", ""), "top_left");
+        EXPECT_TRUE(invokeRpc(98017, "capture.updateSettings", {{"pinZoomAnchorMode", "cursor"}}).value("success", false));
+        EXPECT_EQ(invokeRpc(98018, "capture.getSettings", nlohmann::json::object()).value("pinZoomAnchorMode", ""), "cursor");
         const auto recDefaults = invokeRpc(9802, "recording.getSettings", nlohmann::json::object());
         EXPECT_EQ(recDefaults.value("studioWatermarkText", ""), "{user} · {date} {time}");
 
@@ -31297,15 +31502,16 @@ TEST(CaptureFirstRunGuideTest, VisibilityGateLayoutNonOverlapAndClickActions) {
         EXPECT_FALSE(shouldShowCaptureFirstRunGuide(true, false, false, false, false, q, true));
     }
 
-    // 验证中文文案严格对齐负责人要求（截图标注 / 截图并复制 / 直接 OCR / 直接翻译 / 标准区块 / 精细控件 / 知道了）
+    // 验证中文文案严格对齐设置页 5 项松手动作（标准区块 / 精细控件 / 截图标注 / 截图并复制 / 屏幕贴图 / 直接 OCR / 直接翻译 / 知道了）
     const auto zhLabels = resolveFirstRunGuideLabels(true);
     EXPECT_EQ(zhLabels.buttons[0], L"标准区块");
     EXPECT_EQ(zhLabels.buttons[1], L"精细控件");
     EXPECT_EQ(zhLabels.buttons[2], L"截图标注");
     EXPECT_EQ(zhLabels.buttons[3], L"截图并复制");
-    EXPECT_EQ(zhLabels.buttons[4], L"直接 OCR");
-    EXPECT_EQ(zhLabels.buttons[5], L"直接翻译");
-    EXPECT_EQ(zhLabels.buttons[6], L"知道了");
+    EXPECT_EQ(zhLabels.buttons[4], L"屏幕贴图");
+    EXPECT_EQ(zhLabels.buttons[5], L"直接 OCR");
+    EXPECT_EQ(zhLabels.buttons[6], L"直接翻译");
+    EXPECT_EQ(zhLabels.buttons[7], L"知道了");
 
     auto verifyLayoutAndHit = [](const D2D1_RECT_F& host, float scale, bool expectTwoRow) {
         CaptureFirstRunGuideState st{};
@@ -31352,6 +31558,12 @@ TEST(CaptureFirstRunGuideTest, VisibilityGateLayoutNonOverlapAndClickActions) {
     const auto rFine = applyFirstRunGuideClick(FirstRunGuideHit::GranularityFine, opts, clickSt, true);
     EXPECT_TRUE(rFine.consumed && rFine.granularityChanged);
     EXPECT_EQ(opts.elementDetectGranularity, "fine");
+
+    const auto rPin = applyFirstRunGuideClick(FirstRunGuideHit::AfterPin, opts, clickSt, true);
+    EXPECT_TRUE(rPin.consumed && rPin.afterActionChanged);
+    EXPECT_EQ(rPin.newAfterAction, "pin");
+    EXPECT_EQ(opts.afterSelectionAction, "pin");
+    EXPECT_EQ(rPin.toastMessage, L"框选松手后：屏幕贴图");
 
     const auto rOcr = applyFirstRunGuideClick(FirstRunGuideHit::AfterOcr, opts, clickSt, true);
     EXPECT_TRUE(rOcr.consumed && rOcr.afterActionChanged);
@@ -32849,4 +33061,551 @@ TEST(CaptureInputQrDebounceAndSerialWorkerTest, DebouncePolicyLazySingleThreadRe
         });
     EXPECT_TRUE(cancelledQr.empty());
     EXPECT_GE(cancelChecks.load(std::memory_order_relaxed), 1);
+}
+
+TEST(CaptureSaveAsTemplateInheritanceTest, Issue483InheritsAutoSaveTemplateMigratesLegacyDefaultAndExpandsTokens) {
+    using namespace tools3000::capture;
+
+    // 1. 留空或纯空白 saveAsFilenameTemplate 时 100% 沿用自动保存模板，且 {app}/{title}/{w}x{h} 与快速保存完全一致
+    FilenameTemplateContext ctx{};
+    ctx.localTime.tm_year = 2026 - 1900;
+    ctx.localTime.tm_mon = 10 - 1;
+    ctx.localTime.tm_mday = 18;
+    ctx.localTime.tm_hour = 9;
+    ctx.localTime.tm_min = 42;
+    ctx.localTime.tm_sec = 5;
+    ctx.appName = "Code.exe";
+    ctx.windowTitle = "main.cpp - Tools3000";
+    ctx.sequenceNumber = 12;
+    ctx.defaultPrefix = "Tools3000";
+    ctx.width = 1280;
+    ctx.height = 720;
+
+    const std::string autoTmpl = "Cap_{app}_{title}_{w}x{h}_{seq}";
+    const std::string quickName = formatCaptureFilename(autoTmpl, ctx, "png");
+    const std::string saveAsEmpty = formatSaveAsCaptureFilename("", autoTmpl, ctx, "png");
+    const std::string saveAsSpaces = formatSaveAsCaptureFilename("   \t ", autoTmpl, ctx, "png");
+    EXPECT_EQ(quickName, "Cap_Code_main.cpp_Tools3000_1280x720_012.png");
+    EXPECT_EQ(saveAsEmpty, quickName);
+    EXPECT_EQ(saveAsSpaces, quickName);
+
+    // 显式配置了独立的 saveAsFilenameTemplate 时优先尊重另存为模板
+    EXPECT_EQ(
+        formatSaveAsCaptureFilename("Export_{width}x{height}_{date}", autoTmpl, ctx, "webp"),
+        "Export_1280x720_20261018.webp");
+
+    // 2. 旧版被默认写盘的 "Tools3000_{datetime}" 一次性无损迁移为空串（不覆写用户自定义值，迁移后允许显式重设）
+    EXPECT_TRUE(shouldMigrateLegacySaveAsTemplate(false, "Tools3000_{datetime}"));
+    EXPECT_TRUE(shouldMigrateLegacySaveAsTemplate(false, "  tools3000_{datetime} "));
+    EXPECT_FALSE(shouldMigrateLegacySaveAsTemplate(false, "MySaveAs_{date}"));
+    EXPECT_FALSE(shouldMigrateLegacySaveAsTemplate(true, "Tools3000_{datetime}"));
+
+    auto& cfg = tools3000::core::ConfigManager::instance();
+    std::filesystem::path tempDir;
+    if (cfg.configFilePath().empty()) {
+        tempDir = std::filesystem::temp_directory_path() /
+            ("Tools3000_SaveAsMig_" + std::to_string(GetCurrentProcessId()) +
+             "_" + std::to_string(GetTickCount64()));
+        ASSERT_TRUE(std::filesystem::create_directory(tempDir));
+        ASSERT_TRUE(cfg.initialize(tempDir));
+    }
+    const bool hadTmpl = cfg.has(kCaptureFilenameTemplateConfigKey);
+    const bool hadSaveAs = cfg.has(kCaptureSaveAsFilenameTemplateConfigKey);
+    const bool hadMig = cfg.has(kCaptureSaveAsTemplateMigratedV1Key);
+    const std::string oldTmpl = cfg.get<std::string>(kCaptureFilenameTemplateConfigKey, "");
+    const std::string oldSaveAs = cfg.get<std::string>(kCaptureSaveAsFilenameTemplateConfigKey, "");
+    const bool oldMig = cfg.get<bool>(kCaptureSaveAsTemplateMigratedV1Key, false);
+    struct RestoreSaveAsCfg {
+        bool hadTmpl, hadSaveAs, hadMig, oldMig;
+        std::string oldTmpl, oldSaveAs;
+        std::filesystem::path tempDir;
+        ~RestoreSaveAsCfg() {
+            auto& c = tools3000::core::ConfigManager::instance();
+            if (hadTmpl) c.set<std::string>(kCaptureFilenameTemplateConfigKey, oldTmpl);
+            else c.remove(kCaptureFilenameTemplateConfigKey);
+            if (hadSaveAs) c.set<std::string>(kCaptureSaveAsFilenameTemplateConfigKey, oldSaveAs);
+            else c.remove(kCaptureSaveAsFilenameTemplateConfigKey);
+            if (hadMig) c.set<bool>(kCaptureSaveAsTemplateMigratedV1Key, oldMig);
+            else c.remove(kCaptureSaveAsTemplateMigratedV1Key);
+            if (!tempDir.empty()) {
+                c.shutdown();
+                std::error_code ec;
+                std::filesystem::remove_all(tempDir, ec);
+            }
+        }
+    } guard{hadTmpl, hadSaveAs, hadMig, oldMig, oldTmpl, oldSaveAs, tempDir};
+
+    // 模拟老配置：用户自定义了 filenameTemplate，但旧版设置把 saveAsFilenameTemplate 写成了默认串
+    ASSERT_TRUE(cfg.set<std::string>(kCaptureFilenameTemplateConfigKey, "Custom_{app}_{w}x{h}"));
+    ASSERT_TRUE(cfg.set<std::string>(kCaptureSaveAsFilenameTemplateConfigKey, "Tools3000_{datetime}"));
+    cfg.remove(kCaptureSaveAsTemplateMigratedV1Key);
+
+    EXPECT_EQ(loadConfiguredSaveAsFilenameTemplate(cfg), "");
+    EXPECT_TRUE(cfg.get<bool>(kCaptureSaveAsTemplateMigratedV1Key, false));
+    EXPECT_EQ(
+        formatConfiguredSaveAsFilenameNow(cfg, "Tools3000", "png", "chrome.exe", "Docs", 800, 600),
+        "Custom_chrome_800x600.png");
+
+    // 迁移完成后，若用户主动重新把另存为模板设为 "Tools3000_{datetime}"，不再被二次清空
+    ASSERT_TRUE(cfg.set<std::string>(kCaptureSaveAsFilenameTemplateConfigKey, "Tools3000_{datetime}"));
+    EXPECT_EQ(loadConfiguredSaveAsFilenameTemplate(cfg), "Tools3000_{datetime}");
+
+    // 3. 贴图无备注时沿用自定义模板并透传宽高与来源信息；有备注时继续优先按备注命名
+    EXPECT_EQ(
+        PinFileNamingPolicy::buildPinExportFilename(
+            "", "", "Pin_{app}_{w}x{h}", "Tools3000", "png", "msedge.exe", "Tab", 640, 480),
+        "Pin_msedge_640x480.png");
+    EXPECT_EQ(
+        PinFileNamingPolicy::buildPinExportFilename(
+            "接口文档", "", "Pin_{app}_{w}x{h}", "Tools3000", "png", "msedge.exe", "Tab", 640, 480),
+        "接口文档.png");
+}
+
+TEST(CaptureElementDetectionStabilizerTest, Issue476DeadzoneFrozenCacheAndOscillationHysteresis) {
+    using namespace tools3000::capture;
+
+    // 1. 第 1 层：像素空间死区（框内 < 4 DIP 复用旧框；移出框外即使 1~2px 立即解除死区 0ms 响应）
+    const RECT videoCard{100, 100, 380, 330};
+    EXPECT_TRUE(isWithinDetectionSpatialDeadzone(
+        POINT{202, 201}, POINT{200, 200}, POINT{202, 201}, videoCard, true, 1.0f));
+    EXPECT_FALSE(isWithinDetectionSpatialDeadzone(
+        POINT{205, 200}, POINT{200, 200}, POINT{205, 200}, videoCard, true, 1.0f));
+    // 150% DPI 下 4 DIP = 6px：5px 微抖仍处于死区内
+    EXPECT_TRUE(isWithinDetectionSpatialDeadzone(
+        POINT{205, 200}, POINT{200, 200}, POINT{205, 200}, videoCard, true, 1.5f));
+    // 光标已离开当前锁定框右边界 (381 > 380)：即使仅位移 2px 也绝不阻拦，立即触发新探测
+    EXPECT_FALSE(isWithinDetectionSpatialDeadzone(
+        POINT{381, 200}, POINT{379, 200}, POINT{381, 200}, videoCard, true, 1.0f));
+
+    // 2. 第 2 层：冻屏会话 4x4 px 量化网格点命中 LRU 缓存（含负坐标副屏与新会话清空）
+    FrozenPointDetectionCache cache(/*gridCellPx=*/4, /*maxEntries=*/3);
+    auto makeCand = [](RECT rc) {
+        DetectedElementCandidate c{};
+        c.rect = rc;
+        c.kind = DetectedCandidateKind::UiaElement;
+        return std::vector<DetectedElementCandidate>{c};
+    };
+    const std::uintptr_t browserKey = 0x1001u;
+    const std::uintptr_t otherWinKey = 0x2002u;
+    cache.put(browserKey, POINT{500, 300}, makeCand(videoCard));
+    std::vector<DetectedElementCandidate> hit;
+    ASSERT_TRUE(cache.lookup(browserKey, POINT{503, 303}, hit));
+    ASSERT_EQ(hit.size(), 1u);
+    EXPECT_EQ(hit.front().rect.left, videoCard.left);
+    // 不同窗口键隔离 & 相邻网格桶未命中
+    EXPECT_FALSE(cache.lookup(otherWinKey, POINT{500, 300}, hit));
+    EXPECT_FALSE(cache.lookup(browserKey, POINT{504, 300}, hit));
+    // 负坐标多屏欧几里得向下取整：-1 与 -4 同属 -1 桶，不与 +1 折叠
+    cache.put(browserKey, POINT{-1, -2}, makeCand(RECT{0, 0, 100, 100}));
+    EXPECT_TRUE(cache.lookup(browserKey, POINT{-4, -3}, hit));
+    EXPECT_FALSE(cache.lookup(browserKey, POINT{1, 1}, hit));
+    // LRU 容量上限驱逐最旧项，且刚命中的项被提升保活
+    cache.put(browserKey, POINT{10, 10}, makeCand(RECT{10, 10, 80, 80}));
+    EXPECT_TRUE(cache.lookup(browserKey, POINT{500, 300}, hit)); // touch {500,300}
+    cache.put(browserKey, POINT{20, 20}, makeCand(RECT{20, 20, 90, 90})); // evicts {-1,-2}
+    EXPECT_EQ(cache.size(), 3u);
+    EXPECT_TRUE(cache.lookup(browserKey, POINT{500, 300}, hit));
+    EXPECT_FALSE(cache.lookup(browserKey, POINT{-1, -2}, hit));
+    // 新会话清空缓存
+    cache.clear();
+    EXPECT_EQ(cache.size(), 0u);
+    EXPECT_FALSE(cache.lookup(browserKey, POINT{500, 300}, hit));
+
+    // 3. 第 3 层：多层级边界迟滞抗抖状态机
+    DetectionOscillationFilter filter{};
+    const RECT cardA{100, 100, 380, 330};       // 视频卡片容器 (280x230)
+    const RECT coverB{100, 100, 380, 260};      // 内部封面图 (280x160)
+    const RECT hoverMaskC{102, 102, 378, 258};  // 悬浮预览遮罩 (IoU > 0.94 with coverB)
+    const RECT siblingCardD{400, 100, 680, 330};// 右侧独立兄弟视频卡片 (无重叠)
+
+    // 首帧锁定卡片 A，随后进入封面图 B（经过 200ms 正常切入）
+    filter.recordCommit(browserKey, cardA, POINT{200, 200}, 1000.0);
+    {
+        OscillationFilterInput enterB{browserKey, coverB, POINT{200, 180}, POINT{200, 180}, 1.0f, 1200.0, false};
+        EXPECT_EQ(filter.evaluate(enterB), OscillationFilterDecision::Accept);
+        filter.recordCommit(browserKey, coverB, POINT{200, 180}, 1200.0);
+    }
+    // 40ms 后轻微移鼠 UIA 抖回卡片 A (A -> B -> A 振荡) -> 抑制保持 B，绝不跳闪！
+    {
+        OscillationFilterInput bounceA{browserKey, cardA, POINT{201, 181}, POINT{201, 181}, 1.0f, 1240.0, false};
+        EXPECT_EQ(filter.evaluate(bounceA), OscillationFilterDecision::HoldCurrent);
+    }
+    // 即使超过 150ms，封面图 B 与悬浮遮罩 C 近乎重合 (IoU > 0.85) 且光标仍在两者内部 -> 保持 B 不跳闪！
+    {
+        OscillationFilterInput maskJitter{browserKey, hoverMaskC, POINT{204, 182}, POINT{204, 182}, 1.0f, 1500.0, false};
+        EXPECT_EQ(filter.evaluate(maskJitter), OscillationFilterDecision::HoldCurrent);
+    }
+    // 光标滑向右侧独立兄弟卡片 D -> 0 延迟立刻瞬切 Accept！
+    {
+        OscillationFilterInput toSibling{browserKey, siblingCardD, POINT{420, 180}, POINT{420, 180}, 1.0f, 1250.0, false};
+        EXPECT_EQ(filter.evaluate(toSibling), OscillationFilterDecision::Accept);
+    }
+    // 用户主动按 Tab / 滚轮切换父子层级 -> 即使仍在 40ms 保护窗口内也必须 0 延迟 Accept！
+    {
+        OscillationFilterInput userTab{browserKey, cardA, POINT{201, 181}, POINT{201, 181}, 1.0f, 1240.0, true};
+        EXPECT_EQ(filter.evaluate(userTab), OscillationFilterDecision::Accept);
+    }
+    // 跨顶层窗口 -> 0 延迟立刻瞬切 Accept！
+    {
+        OscillationFilterInput crossWin{otherWinKey, cardA, POINT{201, 181}, POINT{201, 181}, 1.0f, 1240.0, false};
+        EXPECT_EQ(filter.evaluate(crossWin), OscillationFilterDecision::Accept);
+    }
+}
+
+TEST(CaptureAspectRatioQuickPickerTest, Issue478PopupLayoutCenterAnchoredResizeOrientationSwapAndToolbarEntry) {
+    using namespace tools3000::capture;
+
+    // 1. 全部 11 档比例预设比例值、短标签与横竖配对互换契约
+    EXPECT_FLOAT_EQ(resolveAspectRatioValue(AspectRatioPreset::Free), 0.0f);
+    EXPECT_NEAR(resolveAspectRatioValue(AspectRatioPreset::Ratio_16_9), 16.0f / 9.0f, 1e-4f);
+    EXPECT_NEAR(resolveAspectRatioValue(AspectRatioPreset::Ratio_16_10), 1.6f, 1e-4f);
+    EXPECT_NEAR(resolveAspectRatioValue(AspectRatioPreset::Ratio_21_9), 21.0f / 9.0f, 1e-4f);
+    EXPECT_NEAR(resolveAspectRatioValue(AspectRatioPreset::Ratio_3_2), 1.5f, 1e-4f);
+    EXPECT_NEAR(resolveAspectRatioValue(AspectRatioPreset::Ratio_9_16), 9.0f / 16.0f, 1e-4f);
+    EXPECT_NEAR(resolveAspectRatioValue(AspectRatioPreset::Ratio_3_4), 0.75f, 1e-4f);
+    EXPECT_NEAR(resolveAspectRatioValue(AspectRatioPreset::Ratio_2_3), 2.0f / 3.0f, 1e-4f);
+    EXPECT_EQ(swapAspectRatioPreset(AspectRatioPreset::Ratio_16_9), AspectRatioPreset::Ratio_9_16);
+    EXPECT_EQ(swapAspectRatioPreset(AspectRatioPreset::Ratio_9_16), AspectRatioPreset::Ratio_16_9);
+    EXPECT_EQ(swapAspectRatioPreset(AspectRatioPreset::Ratio_4_3), AspectRatioPreset::Ratio_3_4);
+    EXPECT_EQ(swapAspectRatioPreset(AspectRatioPreset::Ratio_3_2), AspectRatioPreset::Ratio_2_3);
+    EXPECT_EQ(swapAspectRatioPreset(AspectRatioPreset::Ratio_1_1), AspectRatioPreset::Ratio_1_1);
+
+    // 2. 比例预设气泡弹窗几何布局：常规、贴底/贴右边角、150% DPI 与避让二级栏均严守边界且 0 重叠
+    const D2D1_SIZE_F surface{1920.0f, 1080.0f};
+    const D2D1_RECT_F vp{0.0f, 0.0f, 1920.0f, 1080.0f};
+    const D2D1_RECT_F bottomEdgeAnchor{1760.0f, 1020.0f, 1910.0f, 1056.0f};
+    const D2D1_RECT_F topEdgeAnchor{20.0f, 10.0f, 160.0f, 46.0f};
+    const D2D1_RECT_F avoidBar{10.0f, 52.0f, 600.0f, 92.0f};
+
+    for (const auto& lay : {
+             computeAspectRatioPopupLayout(D2D1::RectF(400.0f, 200.0f, 490.0f, 232.0f), surface, 1.0f, &vp),
+             computeAspectRatioPopupLayout(bottomEdgeAnchor, surface, 1.5f, &vp),
+             computeAspectRatioPopupLayout(topEdgeAnchor, surface, 1.25f, &vp, &avoidBar)}) {
+        EXPECT_GE(lay.panelRect.left, vp.left);
+        EXPECT_GE(lay.panelRect.top, vp.top);
+        EXPECT_LE(lay.panelRect.right, vp.right);
+        EXPECT_LE(lay.panelRect.bottom, vp.bottom);
+
+        // Swap 按钮与全部 11 枚预设单元格均严格落在面板内且彼此两两零重叠
+        std::vector<D2D1_RECT_F> boxes;
+        boxes.push_back(lay.swapButtonRect);
+        for (const auto& itemRc : lay.itemRects) {
+            boxes.push_back(itemRc);
+        }
+        for (std::size_t i = 0; i < boxes.size(); ++i) {
+            const auto& a = boxes[i];
+            EXPECT_GT(a.right - a.left, 20.0f);
+            EXPECT_GT(a.bottom - a.top, 16.0f);
+            EXPECT_GE(a.left, lay.panelRect.left);
+            EXPECT_GE(a.top, lay.panelRect.top);
+            EXPECT_LE(a.right, lay.panelRect.right);
+            EXPECT_LE(a.bottom, lay.panelRect.bottom);
+            for (std::size_t j = i + 1; j < boxes.size(); ++j) {
+                const auto& b = boxes[j];
+                const bool disjoint = (a.right <= b.left + 0.01f) || (b.right <= a.left + 0.01f) ||
+                                      (a.bottom <= b.top + 0.01f) || (b.bottom <= a.top + 0.01f);
+                EXPECT_TRUE(disjoint) << "AspectRatioPopup boxes overlapped: " << i << " vs " << j;
+            }
+        }
+        // Free 单元格跨 2 列，宽度显著大于单列 1:1 单元格
+        const auto& freeRc = lay.itemRects[static_cast<std::size_t>(AspectRatioPreset::Free)];
+        const auto& sqRc = lay.itemRects[static_cast<std::size_t>(AspectRatioPreset::Ratio_1_1)];
+        EXPECT_GT(freeRc.right - freeRc.left, (sqRc.right - sqRc.left) * 1.8f);
+    }
+
+    // 3. 选中比例后中心锚定重算选区与屏幕边界防压扁钳制
+    {
+        const RECT wideSel{200, 200, 1000, 800}; // 800x600 (center 600, 500)
+        const RECT sq = computeSelectionRectForAspectRatio(wideSel, AspectRatioPreset::Ratio_1_1, 1920.0f, 1080.0f);
+        EXPECT_EQ(sq.right - sq.left, 600);
+        EXPECT_EQ(sq.bottom - sq.top, 600);
+        EXPECT_NEAR((sq.left + sq.right) * 0.5, 600.0, 1.0);
+        EXPECT_NEAR((sq.top + sq.bottom) * 0.5, 500.0, 1.0);
+
+        // 贴边极小画布钳制：比例仍严格保持 9:16 不越界
+        const RECT nearEdge{1800, 0, 1920, 1080};
+        const RECT portrait = computeSelectionRectForAspectRatio(nearEdge, AspectRatioPreset::Ratio_9_16, 1920.0f, 1080.0f);
+        EXPECT_GE(portrait.left, 0);
+        EXPECT_GE(portrait.top, 0);
+        EXPECT_LE(portrait.right, 1920);
+        EXPECT_LE(portrait.bottom, 1080);
+        const double actualRatio = static_cast<double>(portrait.right - portrait.left) /
+                                   static_cast<double>(portrait.bottom - portrait.top);
+        EXPECT_NEAR(actualRatio, 9.0 / 16.0, 0.02);
+
+        // 一键互换横竖方向：800x400 -> 400x800（中心保持在 600, 500）
+        const RECT landscape{200, 300, 1000, 700};
+        const RECT swapped = computeSwappedOrientationSelectionRect(landscape, 1920.0f, 1080.0f);
+        EXPECT_EQ(swapped.right - swapped.left, 400);
+        EXPECT_EQ(swapped.bottom - swapped.top, 800);
+        EXPECT_NEAR((swapped.left + swapped.right) * 0.5, 600.0, 1.0);
+        EXPECT_NEAR((swapped.top + swapped.bottom) * 0.5, 500.0, 1.0);
+    }
+
+    // 4. 工具栏配置与无障碍语义覆盖 "aspect_ratio" 新工具项
+    EXPECT_TRUE(isCustomizableCaptureToolbarToolId("aspect_ratio"));
+    EXPECT_EQ(captureToolbarToolGroup("aspect_ratio"), 2);
+    EXPECT_EQ(captureToolbarToolDisplayName("aspect_ratio", true), L"选区比例");
+    EXPECT_EQ(captureToolbarToolDisplayName("aspect_ratio", false), L"Aspect Ratio");
+    ToolbarButton aspectBtn{};
+    aspectBtn.command = ToolbarCommand::ToggleAspectRatioPopup;
+    CaptureState st{};
+    EXPECT_FALSE(isToolbarButtonSelected(aspectBtn, st));
+    st.aspectRatio = AspectRatioPreset::Ratio_16_9;
+    EXPECT_TRUE(isToolbarButtonSelected(aspectBtn, st));
+    st.aspectRatio = AspectRatioPreset::Free;
+    st.aspectRatioPopup.visible = true;
+    EXPECT_TRUE(isToolbarButtonSelected(aspectBtn, st));
+}
+
+TEST(PinZoomAnchorPolicyTest, ThreeAnchorModesCoverWheelFineSetScaleFoldOutOfBoundsAndWorkAreaClamp) {
+    using namespace tools3000::capture;
+
+    // 1. 枚举解析与序列化 SSOT：非法值与空串统一回退默认 Cursor
+    EXPECT_EQ(parsePinZoomAnchorMode(""), PinZoomAnchorMode::Cursor);
+    EXPECT_EQ(parsePinZoomAnchorMode("cursor"), PinZoomAnchorMode::Cursor);
+    EXPECT_EQ(parsePinZoomAnchorMode("center"), PinZoomAnchorMode::Center);
+    EXPECT_EQ(parsePinZoomAnchorMode("top_left"), PinZoomAnchorMode::TopLeft);
+    EXPECT_EQ(parsePinZoomAnchorMode("invalid_mode"), PinZoomAnchorMode::Cursor);
+    EXPECT_STREQ(pinZoomAnchorModeToString(PinZoomAnchorMode::Cursor), "cursor");
+    EXPECT_STREQ(pinZoomAnchorModeToString(PinZoomAnchorMode::Center), "center");
+    EXPECT_STREQ(pinZoomAnchorModeToString(PinZoomAnchorMode::TopLeft), "top_left");
+
+    // 2. computeZoomAnchorForMode：3 档模式 + 光标图内/图外/缺失退化校验
+    const double left = 200.0, top = 100.0, w = 800.0, h = 600.0;
+    {
+        // Cursor 且光标在图内 (400, 250) -> rel (0.25, 0.25)
+        const auto a = computeZoomAnchorForMode(PinZoomAnchorMode::Cursor, left, top, w, h, 400.0, 250.0, true);
+        EXPECT_DOUBLE_EQ(a.anchorX, 400.0);
+        EXPECT_DOUBLE_EQ(a.anchorY, 250.0);
+        EXPECT_DOUBLE_EQ(a.relX, 0.25);
+        EXPECT_DOUBLE_EQ(a.relY, 0.25);
+
+        // Cursor 且光标落在贴图外 (50, 50) -> 优雅退化至贴图几何中心 (600, 400, 0.5, 0.5)
+        const auto out = computeZoomAnchorForMode(PinZoomAnchorMode::Cursor, left, top, w, h, 50.0, 50.0, true);
+        EXPECT_DOUBLE_EQ(out.anchorX, 600.0);
+        EXPECT_DOUBLE_EQ(out.anchorY, 400.0);
+        EXPECT_DOUBLE_EQ(out.relX, 0.5);
+        EXPECT_DOUBLE_EQ(out.relY, 0.5);
+
+        // Cursor 且 hasCursorPt=false -> 优雅退化至贴图几何中心
+        const auto noPt = computeZoomAnchorForMode(PinZoomAnchorMode::Cursor, left, top, w, h, 400.0, 250.0, false);
+        EXPECT_DOUBLE_EQ(noPt.anchorX, 600.0);
+        EXPECT_DOUBLE_EQ(noPt.anchorY, 400.0);
+        EXPECT_DOUBLE_EQ(noPt.relX, 0.5);
+        EXPECT_DOUBLE_EQ(noPt.relY, 0.5);
+
+        // Center：无论光标是否在图内，始终锚定几何中心
+        const auto cen = computeZoomAnchorForMode(PinZoomAnchorMode::Center, left, top, w, h, 400.0, 250.0, true);
+        EXPECT_DOUBLE_EQ(cen.anchorX, 600.0);
+        EXPECT_DOUBLE_EQ(cen.anchorY, 400.0);
+        EXPECT_DOUBLE_EQ(cen.relX, 0.5);
+        EXPECT_DOUBLE_EQ(cen.relY, 0.5);
+
+        // TopLeft：无论光标是否在图内，始终锚定左上角 (left, top, 0, 0)
+        const auto tl = computeZoomAnchorForMode(PinZoomAnchorMode::TopLeft, left, top, w, h, 400.0, 250.0, true);
+        EXPECT_DOUBLE_EQ(tl.anchorX, 200.0);
+        EXPECT_DOUBLE_EQ(tl.anchorY, 100.0);
+        EXPECT_DOUBLE_EQ(tl.relX, 0.0);
+        EXPECT_DOUBLE_EQ(tl.relY, 0.0);
+    }
+
+    // 3. PinZoomAnchorSession（Alt + 滚轮精细微调轨）：3 档模式零漂移 + 模式热切自动失效旧会话
+    {
+        PinZoomPolicy::PinZoomAnchorSession sess{};
+        PinZoomPolicy::PinDirectZoomRect rc{200, 100, 800, 600};
+
+        // TopLeft 模式连续微调 15 步：左上角 0px 绝对稳守，即使光标移动也不漂移
+        double curScale = 1.0;
+        uint64_t tick = 1000;
+        for (int i = 0; i < 15; ++i) {
+            tick += 30;
+            const auto step = PinZoomPolicy::computePinWheelZoomTarget(curScale, -120, true, 800, 600);
+            const auto a = sess.resolve(rc, 500.0 + i * 15.0, 350.0 + i * 10.0, true, tick, PinZoomAnchorMode::TopLeft);
+            EXPECT_EQ(a.reusedSession, i > 0);
+            curScale = step.targetScale;
+            const int nw = static_cast<int>(std::llround(800.0 * curScale));
+            const int nh = static_cast<int>(std::llround(600.0 * curScale));
+            const int nl = static_cast<int>(std::llround(a.anchorX)) - static_cast<int>(std::llround(nw * a.relX));
+            const int nt = static_cast<int>(std::llround(a.anchorY)) - static_cast<int>(std::llround(nh * a.relY));
+            EXPECT_EQ(nl, 200);
+            EXPECT_EQ(nt, 100);
+            rc = {nl, nt, nw, nh};
+            sess.recordAppliedRect(nl, nt, nw, nh);
+        }
+
+        // 热切到 Center 模式：立即废弃旧 TopLeft 会话并锁定新几何中心对称微调
+        const double lockedCx = rc.left + rc.width * 0.5;
+        const double lockedCy = rc.top + rc.height * 0.5;
+        for (int i = 0; i < 15; ++i) {
+            tick += 30;
+            const auto step = PinZoomPolicy::computePinWheelZoomTarget(curScale, 120, true, 800, 600);
+            const auto a = sess.resolve(rc, 210.0 + i * 20.0, 110.0 + i * 10.0, true, tick, PinZoomAnchorMode::Center);
+            EXPECT_EQ(a.reusedSession, i > 0);
+            curScale = step.targetScale;
+            const int nw = static_cast<int>(std::llround(800.0 * curScale));
+            const int nh = static_cast<int>(std::llround(600.0 * curScale));
+            const int nl = static_cast<int>(std::llround(a.anchorX)) - static_cast<int>(std::llround(nw * a.relX));
+            const int nt = static_cast<int>(std::llround(a.anchorY)) - static_cast<int>(std::llround(nh * a.relY));
+            rc = {nl, nt, nw, nh};
+            sess.recordAppliedRect(nl, nt, nw, nh);
+        }
+        EXPECT_NEAR(rc.left + rc.width * 0.5, lockedCx, 1.0);
+        EXPECT_NEAR(rc.top + rc.height * 0.5, lockedCy, 1.0);
+    }
+
+    // 4. computeScaledWindowOriginForMode（setScale：快捷键 +/-/0、右键比例、中键复位）+ 工作区防越界
+    {
+        const PinZoomPolicy::PinDirectZoomRect work{0, 0, 1920, 1080};
+        const PinZoomPolicy::PinDirectZoomRect cur{400, 200, 400, 300}; // center (600, 350)
+
+        // 缩小至 50% (200x150)：
+        // - Cursor 在右下象限 (700, 425) -> rel (0.75, 0.75) -> newOrigin = llround(700 - 150, 425 - 112.5) = (550, 313)
+        const auto shrinkCursor = computeScaledWindowOriginForMode(
+            PinZoomAnchorMode::Cursor, cur, 200, 150, 700.0, 425.0, true, &work);
+        EXPECT_EQ(shrinkCursor.left, 550);
+        EXPECT_EQ(shrinkCursor.top, 313);
+        // 缩小后光标 (700, 425) 严格仍在 [550, 750] x [313, 463] 内
+        EXPECT_GE(700, shrinkCursor.left);
+        EXPECT_LE(700, shrinkCursor.left + 200);
+        EXPECT_GE(425, shrinkCursor.top);
+        EXPECT_LE(425, shrinkCursor.top + 150);
+
+        // - Cursor 光标在图外 (10, 10) -> 优雅退化至贴图中心 (600 - 100, 350 - 75) = (500, 275)
+        const auto shrinkCursorOut = computeScaledWindowOriginForMode(
+            PinZoomAnchorMode::Cursor, cur, 200, 150, 10.0, 10.0, true, &work);
+        EXPECT_EQ(shrinkCursorOut.left, 500);
+        EXPECT_EQ(shrinkCursorOut.top, 275);
+
+        // - Center：始终中心对称 (500, 275)
+        const auto shrinkCenter = computeScaledWindowOriginForMode(
+            PinZoomAnchorMode::Center, cur, 200, 150, 700.0, 425.0, true, &work);
+        EXPECT_EQ(shrinkCenter.left, 500);
+        EXPECT_EQ(shrinkCenter.top, 275);
+
+        // - TopLeft：始终锁守左上角 (400, 200)
+        const auto shrinkTopLeft = computeScaledWindowOriginForMode(
+            PinZoomAnchorMode::TopLeft, cur, 200, 150, 700.0, 425.0, true, &work);
+        EXPECT_EQ(shrinkTopLeft.left, 400);
+        EXPECT_EQ(shrinkTopLeft.top, 200);
+
+        // 贴边放大防飞出工作区：贴图在右下角 (1700, 900, 200, 150)，按 100% 复位到 (600x450)
+        const PinZoomPolicy::PinDirectZoomRect nearCorner{1700, 900, 200, 150};
+        for (const auto mode : {PinZoomAnchorMode::Cursor, PinZoomAnchorMode::Center, PinZoomAnchorMode::TopLeft}) {
+            const auto clamped = computeScaledWindowOriginForMode(
+                mode, nearCorner, 600, 450, 1890.0, 1040.0, true, &work);
+            EXPECT_GE(clamped.left, work.left);
+            EXPECT_GE(clamped.top, work.top);
+            EXPECT_LE(clamped.left + 600, work.left + work.width);
+            EXPECT_LE(clamped.top + 450, work.top + work.height);
+        }
+
+        // 负坐标左副屏工作区钳制：[-1920, 0) x [0, 1080)
+        const PinZoomPolicy::PinDirectZoomRect leftMonitor{-1920, 0, 1920, 1080};
+        const PinZoomPolicy::PinDirectZoomRect leftEdgePin{-1900, 20, 200, 150};
+        const auto clampedLeftMon = computeScaledWindowOriginForMode(
+            PinZoomAnchorMode::Center, leftEdgePin, 600, 450, -1800.0, 95.0, true, &leftMonitor);
+        EXPECT_EQ(clampedLeftMon.left, -1920);
+        EXPECT_EQ(clampedLeftMon.top, 0);
+
+        // 超出屏幕尺寸的 300% 巨幅放大：保持锚点不跳回左上角，且仍与工作区保底重叠不飞出屏外
+        const auto hugeZoom = computeScaledWindowOriginForMode(
+            PinZoomAnchorMode::Cursor, cur, 3000, 2250, 600.0, 350.0, true, &work);
+        EXPECT_EQ(hugeZoom.left, 600 - 1500);
+        EXPECT_EQ(hugeZoom.top, 350 - 1125);
+        EXPECT_GT(hugeZoom.left + 3000, work.left);
+        EXPECT_LT(hugeZoom.left, work.left + work.width);
+    }
+
+    // 5. PinFoldThumbnailPolicy::computeFoldWindowOrigin：3 档模式 + 光标图内保命中/图外退化/工作区防越界
+    {
+        const RECT unfolded{200, 150, 800, 550}; // 600x400, center (500, 350)
+        const SIZE thumb{80, 60};
+        const RECT workArea{0, 0, 1920, 1080};
+
+        // Cursor 模式 + 光标在贴图内部偏右下 (520, 340) -> 屏幕 (720, 490)
+        const POINT cursorInside{520, 340};
+        const POINT foldCursor = PinFoldThumbnailPolicy::computeFoldWindowOrigin(
+            unfolded, thumb, &cursorInside, workArea, PinZoomAnchorMode::Cursor);
+        EXPECT_EQ(foldCursor.x, 720 - 40);
+        EXPECT_EQ(foldCursor.y, 490 - 30);
+        // 关键体验保证：缩略图收起后，鼠标光标严格仍停留在缩略图内部（可直接拖拽/双击展开）
+        EXPECT_GE(720, foldCursor.x);
+        EXPECT_LE(720, foldCursor.x + thumb.cx);
+        EXPECT_GE(490, foldCursor.y);
+        EXPECT_LE(490, foldCursor.y + thumb.cy);
+
+        // Cursor 模式 + 光标贴近贴图极边角 (4, 4) -> 屏幕 (204, 154)，钳制在展开矩形内但光标仍停在缩略图内
+        const POINT cursorCorner{4, 4};
+        const POINT foldCorner = PinFoldThumbnailPolicy::computeFoldWindowOrigin(
+            unfolded, thumb, &cursorCorner, workArea, PinZoomAnchorMode::Cursor);
+        EXPECT_EQ(foldCorner.x, 200);
+        EXPECT_EQ(foldCorner.y, 150);
+        EXPECT_GE(204, foldCorner.x);
+        EXPECT_LE(204, foldCorner.x + thumb.cx);
+        EXPECT_GE(154, foldCorner.y);
+        EXPECT_LE(154, foldCorner.y + thumb.cy);
+
+        // Cursor 模式 + 光标在贴图外 (-40, 100) 或 nullptr -> 优雅退化至贴图几何中心 (500-40, 350-30) = (460, 320)
+        const POINT cursorOutside{-40, 100};
+        const POINT foldOut = PinFoldThumbnailPolicy::computeFoldWindowOrigin(
+            unfolded, thumb, &cursorOutside, workArea, PinZoomAnchorMode::Cursor);
+        EXPECT_EQ(foldOut.x, 460);
+        EXPECT_EQ(foldOut.y, 320);
+        const POINT foldNull = PinFoldThumbnailPolicy::computeFoldWindowOrigin(
+            unfolded, thumb, nullptr, workArea, PinZoomAnchorMode::Cursor);
+        EXPECT_EQ(foldNull.x, 460);
+        EXPECT_EQ(foldNull.y, 320);
+
+        // Center 模式：即使传入了非中心触发点，仍严格收起到贴图几何中心 (460, 320)
+        const POINT foldCenter = PinFoldThumbnailPolicy::computeFoldWindowOrigin(
+            unfolded, thumb, &cursorInside, workArea, PinZoomAnchorMode::Center);
+        EXPECT_EQ(foldCenter.x, 460);
+        EXPECT_EQ(foldCenter.y, 320);
+
+        // TopLeft 模式：即使传入了触发点，仍严格收起到左上角 (200, 150)
+        const POINT foldTopLeft = PinFoldThumbnailPolicy::computeFoldWindowOrigin(
+            unfolded, thumb, &cursorInside, workArea, PinZoomAnchorMode::TopLeft);
+        EXPECT_EQ(foldTopLeft.x, 200);
+        EXPECT_EQ(foldTopLeft.y, 150);
+
+        // 工作区边界钳制：半截拖出左/上边缘的贴图在 TopLeft 模式下安全钳制进工作区
+        const RECT offscreenUnfolded{-30, -20, 570, 380};
+        const POINT foldClamped = PinFoldThumbnailPolicy::computeFoldWindowOrigin(
+            offscreenUnfolded, thumb, nullptr, workArea, PinZoomAnchorMode::TopLeft);
+        EXPECT_EQ(foldClamped.x, 0);
+        EXPECT_EQ(foldClamped.y, 0);
+    }
+
+    // 6. ConfigManager 集成读取默认值与热切换验证（零重启实时生效）
+    {
+        auto& cfg = tools3000::core::ConfigManager::instance();
+        const bool hadKey = cfg.has("/capture/pinZoomAnchorMode");
+        const std::string prevVal = hadKey ? cfg.get<std::string>("/capture/pinZoomAnchorMode", "cursor") : "";
+        struct RestoreAnchorCfg {
+            bool had = false;
+            std::string prev;
+            ~RestoreAnchorCfg() {
+                auto& c = tools3000::core::ConfigManager::instance();
+                if (had) {
+                    c.set<std::string>("/capture/pinZoomAnchorMode", prev);
+                } else {
+                    c.remove("/capture/pinZoomAnchorMode");
+                }
+            }
+        } guard{hadKey, prevVal};
+
+        cfg.remove("/capture/pinZoomAnchorMode");
+        EXPECT_EQ(parsePinZoomAnchorMode(cfg.get<std::string>("/capture/pinZoomAnchorMode", "cursor")),
+                  PinZoomAnchorMode::Cursor);
+        cfg.set<std::string>("/capture/pinZoomAnchorMode", "center");
+        EXPECT_EQ(parsePinZoomAnchorMode(cfg.get<std::string>("/capture/pinZoomAnchorMode", "cursor")),
+                  PinZoomAnchorMode::Center);
+        cfg.set<std::string>("/capture/pinZoomAnchorMode", "top_left");
+        EXPECT_EQ(parsePinZoomAnchorMode(cfg.get<std::string>("/capture/pinZoomAnchorMode", "cursor")),
+                  PinZoomAnchorMode::TopLeft);
+        cfg.set<std::string>("/capture/pinZoomAnchorMode", "corrupted_value");
+        EXPECT_EQ(parsePinZoomAnchorMode(cfg.get<std::string>("/capture/pinZoomAnchorMode", "cursor")),
+                  PinZoomAnchorMode::Cursor);
+    }
 }

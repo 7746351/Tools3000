@@ -11,6 +11,7 @@
 #include "core/config/TrayClickPolicy.h"
 #include "core/hotkey/HotkeyManager.h"
 #include "core/hotkey/KeyboardHook.h"
+#include "core/hotkey/MouseHook.h"
 #include "core/utils/ThemeUtils.h"
 #include "core/utils/SystemResourceProfile.h"
 #include "core/utils/DpiUtils.h"
@@ -18,6 +19,7 @@
 #include "core/utils/FileManagerLauncher.h"
 #include "core/utils/OutOfProcessFileDialog.h"
 #include "core/utils/QuickLookSelectionProvider.h"
+#include "core/utils/ShellIntegrationManager.h"
 #include "core/stats/StatsManager.h"
 #include "core/stats/PerformanceMonitor.h"
 #include "core/update/UpdateChecker.h"
@@ -799,7 +801,10 @@ void registerConfigHandlers(MessageBridge& bridge) {
             return {{"success", true}, {"name", name}, {"shortcut", ""}};
         }
         const auto parsed = HotkeyDef::fromString(text);
-        if (!parsed) return {{"success", false}, {"error", "invalid hotkey"}};
+        if (!parsed) {
+            LOG_WARN("hotkey.rebind rejected invalid or reserved shortcut: name={}, raw={}", name, text);
+            return {{"success", false}, {"error", "invalid hotkey"}};
+        }
 
         const HotkeySafetyLevel safety = HotkeyManager::classifySafety(*parsed);
         if (safety == HotkeySafetyLevel::HardBlocked) {
@@ -922,21 +927,32 @@ void registerConfigHandlers(MessageBridge& bridge) {
     });
     // 注册原生钩子辅助录键推送通道（捕获 Win+V / Win+E / Win+Shift+S 等系统保留键并零弹窗直推前端）
     KeyboardHook::instance().setNativeCaptureCallback([](const std::string& hotkeyStr) {
-        if (!hotkeyStr.empty()) {
-            MessageBridge::instance().pushEvent("hotkey:nativeKeyCaptured", {{"hotkey", hotkeyStr}});
+        if (hotkeyStr.empty()) {
+            return;
         }
+        // 二次防污染守卫：仅允许推送合法可解析的热键或动作录制专用单 "Win"，彻底拦截 0xE8 / 0xFC / 0xFF 等脏值
+        const bool isValid = (hotkeyStr == "Win") || HotkeyDef::fromString(hotkeyStr).has_value();
+        if (!isValid) {
+            LOG_WARN("KeyboardHook native capture dropped invalid or reserved shortcut: raw={}", hotkeyStr);
+            return;
+        }
+        MessageBridge::instance().pushEvent("hotkey:nativeKeyCaptured", {{"hotkey", hotkeyStr}});
     });
     bridge.registerHandler("hotkey.setPaused", [](const json& params) -> json {
         const bool paused = params.value("paused", false);
         const bool nativeCapture = paused && params.value("nativeCapture", false);
         const bool allowSystemCombos = nativeCapture && params.value("allowSystemCombos", false);
+        const bool pauseMouseHooks = params.value("pauseMouseHooks", paused);
         HotkeyManager::instance().setPaused(paused);
         KeyboardHook::instance().setNativeCaptureActive(nativeCapture, allowSystemCombos);
+        MouseHook::instance().setPaused(pauseMouseHooks);
+        WindowKitController::instance().setRecordingMuted(pauseMouseHooks);
         return {
             {"success", true},
             {"paused", paused},
             {"nativeCapture", nativeCapture},
-            {"allowSystemCombos", allowSystemCombos}
+            {"allowSystemCombos", allowSystemCombos},
+            {"pauseMouseHooks", pauseMouseHooks}
         };
     });
     bridge.registerHandler("hotkey.getExclusions", [](const json&) -> json {
@@ -1085,7 +1101,17 @@ void registerConfigHandlers(MessageBridge& bridge) {
             {"keycastEnabled", config.get<bool>("/general/keycastEnabled", true)},
             {"showOnboarding", config.get<bool>("/general/showOnboarding", false)},
             {"isPortableMode", WinUtils::isPortableMode()},
-            {"dataDirectory", WinUtils::wstringToUtf8(WinUtils::getAppDataDirectory().wstring())},
+            {"dataDirectory", WinUtils::pathToUtf8(WinUtils::getAppDataDirectory())},
+            {"defaultDataDirectory", WinUtils::pathToUtf8(WinUtils::getDefaultStandardDataDirectory())},
+            {"isCustomDataDir", WinUtils::isUsingCustomDataDirectory()},
+            {"customDataDirFallbackActive", WinUtils::isCustomDataDirectoryFallbackActive()},
+            {"configuredCustomDataDirectory", []() -> std::string {
+                if (WinUtils::isPortableMode()) {
+                    return {};
+                }
+                const auto configured = WinUtils::readConfiguredCustomDataDirectory();
+                return configured.has_value() ? WinUtils::pathToUtf8(*configured) : std::string{};
+            }()},
             {"language", config.get<std::string>("/general/language", "auto")},
             {"systemLanguage", UiI18n::getSystemLanguageTag()},
             {"rawSystemLanguage", UiI18n::getRawSystemLocaleTag()},
@@ -1173,7 +1199,9 @@ void registerConfigHandlers(MessageBridge& bridge) {
             "smart", "strict_all", "gesture_only", "off"
         };
         static const std::unordered_set<std::string> readOnlyKeys = {
-            "elevated", "isPortableMode", "dataDirectory", "activeCustomPackId", "isRtl",
+            "elevated", "isPortableMode", "dataDirectory", "defaultDataDirectory",
+            "isCustomDataDir", "customDataDirFallbackActive", "configuredCustomDataDirectory",
+            "activeCustomPackId", "isRtl",
             "systemLanguage", "rawSystemLanguage", "resolvedLanguage", "automaticRegion", "resolvedRegion"
         };
         static const std::unordered_set<std::string> accents = {
@@ -1304,6 +1332,12 @@ void registerConfigHandlers(MessageBridge& bridge) {
             const std::string newLang = sanitizedPatch["language"].get<std::string>();
             UiI18n::setConfiguredLanguage(newLang);
             Logger::setLanguage(newLang);
+            const auto shellCfg = ShellIntegrationManager::readConfigState();
+            if (shellCfg.searchFolder || shellCfg.pinImage || shellCfg.ocrImage ||
+                shellCfg.fileLocksmith || shellCfg.picasaViewer ||
+                shellCfg.quickLookPreview || shellCfg.dialogAddFavorite) {
+                (void)ShellIntegrationManager::syncAllForConfig(shellCfg);
+            }
         }
         if (sanitizedPatch.contains("logLevel")) applyLogLevel(sanitizedPatch["logLevel"].get<std::string>());
         if (sanitizedPatch.contains("logRetentionDays")) {
@@ -1339,24 +1373,29 @@ void registerConfigHandlers(MessageBridge& bridge) {
         return {{"success", true}};
     });
 
-    // ── 空格快速预览第三方文件管理器 / 桌面整理适配配置 (OCP 策略开关) ────
+    // ── 空格快速预览第三方文件管理器 / 桌面整理 / 对话框与右键适配配置 (OCP 策略开关) ────
     bridge.registerHandler("quicklook.getSettings", [](const json&) -> json {
         auto& cfg = ConfigManager::instance();
+        const bool fileDialog = cfg.get<bool>("/quickLook/adapters/fileDialog", true);
         const bool tc = cfg.get<bool>("/quickLook/adapters/totalCommander", true);
         const bool coodesker = cfg.get<bool>("/quickLook/adapters/coodesker", true);
         const bool oneCommander = cfg.get<bool>("/quickLook/adapters/oneCommander", true);
         const bool arke = cfg.get<bool>("/quickLook/adapters/arke", true);
         const bool directoryOpus = cfg.get<bool>("/quickLook/adapters/directoryOpus", true);
         const bool desktop360 = cfg.get<bool>("/quickLook/adapters/desktop360", true);
+        const bool contextMenuPreview = ShellIntegrationManager::isActionRegisteredInRegistry(
+            ShellContextAction::QuickLookPreview);
         return {
             {"success", true},
             {"adapters", {
+                {"fileDialog", fileDialog},
                 {"totalCommander", tc},
                 {"coodesker", coodesker},
                 {"oneCommander", oneCommander},
                 {"arke", arke},
                 {"directoryOpus", directoryOpus},
                 {"desktop360", desktop360},
+                {"contextMenuPreview", contextMenuPreview},
             }}
         };
     });
@@ -1369,6 +1408,13 @@ void registerConfigHandlers(MessageBridge& bridge) {
             ? params["adapters"]
             : params;
         QuickLookAdapterSettings next = QuickLookSelectionRegistry::instance().getAdapterSettings();
+        if (src.contains("fileDialog")) {
+            if (!src["fileDialog"].is_boolean()) {
+                return {{"success", false}, {"error", "fileDialog must be boolean"}};
+            }
+            next.fileDialog = src["fileDialog"].get<bool>();
+            cfg.set<bool>("/quickLook/adapters/fileDialog", next.fileDialog);
+        }
         if (src.contains("totalCommander")) {
             if (!src["totalCommander"].is_boolean()) {
                 return {{"success", false}, {"error", "totalCommander must be boolean"}};
@@ -1411,16 +1457,30 @@ void registerConfigHandlers(MessageBridge& bridge) {
             next.desktop360 = src["desktop360"].get<bool>();
             cfg.set<bool>("/quickLook/adapters/desktop360", next.desktop360);
         }
+        bool contextMenuPreview = ShellIntegrationManager::isActionRegisteredInRegistry(
+            ShellContextAction::QuickLookPreview);
+        if (src.contains("contextMenuPreview")) {
+            if (!src["contextMenuPreview"].is_boolean()) {
+                return {{"success", false}, {"error", "contextMenuPreview must be boolean"}};
+            }
+            const bool wantMenu = src["contextMenuPreview"].get<bool>();
+            if (!ShellIntegrationManager::setActionEnabled(ShellContextAction::QuickLookPreview, wantMenu)) {
+                return {{"success", false}, {"error", "failed to sync quicklook explorer context menu"}};
+            }
+            contextMenuPreview = wantMenu;
+        }
         QuickLookSelectionRegistry::instance().setAdapterSettings(next);
         return {
             {"success", true},
             {"adapters", {
+                {"fileDialog", next.fileDialog},
                 {"totalCommander", next.totalCommander},
                 {"coodesker", next.coodesker},
                 {"oneCommander", next.oneCommander},
                 {"arke", next.arke},
                 {"directoryOpus", next.directoryOpus},
                 {"desktop360", next.desktop360},
+                {"contextMenuPreview", contextMenuPreview},
             }}
         };
     });

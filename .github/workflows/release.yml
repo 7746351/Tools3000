@@ -694,7 +694,7 @@ jobs:
           NOTES_FILE: ${{ steps.release-gate.outputs.notes_file }}
         run: |
           $ErrorActionPreference = "Stop"
-          . .\scripts\ReleasePromotion.ps1
+          . .\scripts\ReleaseHelpers.ps1
 
           $SetupLeaf = $env:SETUP_FILENAME
           $PortableLeaf = $env:PORTABLE_FILENAME

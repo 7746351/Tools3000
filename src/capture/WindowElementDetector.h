@@ -26,6 +26,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -65,6 +66,7 @@ struct AsyncRefinedHierarchyResult {
     uint64_t generation = 0;
     POINT queryScreenPt{};
     std::vector<DetectedElementCandidate> candidates;
+    bool isPartialTimeout = false; // true: 通道 3 DFS 命中 55ms 预算超时且未抵达精细叶节点，防毒化缓存与闪大容器
 };
 
 /// 纯函数：确定性层级归一化、裁剪、严格面积升序与近似重合智能去重
@@ -85,6 +87,97 @@ bool detectVisualCardRegionAtPoint(
 
 /// 纯函数：计算两个矩形的交并比 (Intersection over Union, 0.0 ~ 1.0)
 double computeRectIoU(const RECT& a, const RECT& b) noexcept;
+
+/// 冻屏会话级量化点命中轻量 LRU 缓存 (#476)：
+/// 截图覆盖层期间屏幕画面已冻结，按 4x4 px 网格桶缓存 (topHwnd, cellX, cellY) -> 归一化层级栈，
+/// 彻底消除视频网站卡片（爱奇艺/优酷/B站）后台 live DOM / hover 浮层动态抖动导致的同点异果闪烁，
+/// 同时显著降低反复扫过网页卡片时的 UIA 跨进程查询开销；会话开始/结束自动清空。
+class FrozenPointDetectionCache {
+public:
+    static constexpr int kDefaultGridCellPx = 4;
+    static constexpr std::size_t kDefaultMaxEntries = 256;
+
+    struct Key {
+        std::uintptr_t topHwndKey = 0;
+        int32_t cellX = 0;
+        int32_t cellY = 0;
+
+        bool operator==(const Key& o) const noexcept {
+            return topHwndKey == o.topHwndKey && cellX == o.cellX && cellY == o.cellY;
+        }
+    };
+
+    struct KeyHash {
+        std::size_t operator()(const Key& k) const noexcept {
+            std::size_t h = std::hash<std::uintptr_t>{}(k.topHwndKey);
+            h ^= static_cast<std::size_t>(static_cast<uint32_t>(k.cellX)) + 0x9e3779b9u + (h << 6) + (h >> 2);
+            h ^= static_cast<std::size_t>(static_cast<uint32_t>(k.cellY)) + 0x9e3779b9u + (h << 6) + (h >> 2);
+            return h;
+        }
+    };
+
+    explicit FrozenPointDetectionCache(int gridCellPx = kDefaultGridCellPx,
+                                       std::size_t maxEntries = kDefaultMaxEntries) noexcept
+        : m_gridCellPx(gridCellPx > 0 ? gridCellPx : kDefaultGridCellPx),
+          m_maxEntries(maxEntries > 0 ? maxEntries : kDefaultMaxEntries) {}
+
+    [[nodiscard]] static int32_t floorDiv(LONG coord, int step) noexcept {
+        const int64_t q = static_cast<int64_t>(coord) / static_cast<int64_t>(step);
+        const int64_t r = static_cast<int64_t>(coord) % static_cast<int64_t>(step);
+        return static_cast<int32_t>((r != 0 && ((r < 0) != (step < 0))) ? (q - 1) : q);
+    }
+
+    [[nodiscard]] Key makeKey(std::uintptr_t topHwndKey, POINT screenPt) const noexcept {
+        return Key{topHwndKey, floorDiv(screenPt.x, m_gridCellPx), floorDiv(screenPt.y, m_gridCellPx)};
+    }
+
+    [[nodiscard]] bool lookup(std::uintptr_t topHwndKey,
+                              POINT screenPt,
+                              std::vector<DetectedElementCandidate>& outCandidates) {
+        const Key key = makeKey(topHwndKey, screenPt);
+        auto it = m_index.find(key);
+        if (it == m_index.end()) {
+            return false;
+        }
+        m_lru.splice(m_lru.begin(), m_lru, it->second);
+        outCandidates = it->second->second;
+        return !outCandidates.empty();
+    }
+
+    void put(std::uintptr_t topHwndKey,
+             POINT screenPt,
+             const std::vector<DetectedElementCandidate>& candidates) {
+        if (candidates.empty()) return;
+        const Key key = makeKey(topHwndKey, screenPt);
+        auto it = m_index.find(key);
+        if (it != m_index.end()) {
+            it->second->second = candidates;
+            m_lru.splice(m_lru.begin(), m_lru, it->second);
+            return;
+        }
+        if (m_lru.size() >= m_maxEntries) {
+            const Key evictKey = m_lru.back().first;
+            m_index.erase(evictKey);
+            m_lru.pop_back();
+        }
+        m_lru.emplace_front(key, candidates);
+        m_index.emplace(key, m_lru.begin());
+    }
+
+    void clear() noexcept {
+        m_index.clear();
+        m_lru.clear();
+    }
+
+    [[nodiscard]] std::size_t size() const noexcept { return m_lru.size(); }
+
+private:
+    using ListType = std::list<std::pair<Key, std::vector<DetectedElementCandidate>>>;
+    int m_gridCellPx = kDefaultGridCellPx;
+    std::size_t m_maxEntries = kDefaultMaxEntries;
+    ListType m_lru;
+    std::unordered_map<Key, ListType::iterator, KeyHash> m_index;
+};
 
 /// 冻屏 DIB 像素表面引用计数租约（确保后台探测线程读取像素期间底层 DIB 内存页绝对有效，0 UAF）
 struct FrozenSurfaceLease {
@@ -120,6 +213,9 @@ bool isGiantVirtualGridWindow(HWND hwnd, const std::wstring& className = {});
 /// CAXA/AutoCAD/SolidWorks/UG/CATIA 等工业 CAD / 3D DCC 进程），降级为纯只读顶层几何 + 冻屏视觉检测。
 bool shouldSkipDeepAccessibilityProbeForWindow(HWND hwnd, const std::wstring& className = {});
 
+/// 判断任一主/副屏截图覆盖层窗口（或该坐标处顶层 Tools3000_CaptureOverlay）是否可见且覆盖 screenPt
+bool isAnyCaptureOverlayCoveringPoint(const std::vector<HWND>& overlayHwnds, POINT screenPt) noexcept;
+
 /// 会话级窗口与现代控件自动捕捉引擎
 class WindowElementDetector {
 public:
@@ -137,7 +233,8 @@ public:
         int screenWidth,
         int screenHeight,
         const cv::Mat* frozenScreen,
-        std::shared_ptr<const FrozenSurfaceLease> frozenLease = nullptr);
+        std::shared_ptr<const FrozenSurfaceLease> frozenLease = nullptr,
+        const std::vector<HWND>& extraExcludeOverlayHwnds = {});
 
     /// 结束当前会话：立即递增代际作废在途异步任务，并在后台线程释放全部 UIA COM 缓存
     void endSession();
@@ -156,6 +253,11 @@ public:
 
     /// 在 UI 线程中尝试取回最新的异步精细结果（仅当结果存在且 generation 仍有效时返回 true）
     bool consumeRefinedResult(AsyncRefinedHierarchyResult& outResult);
+
+    /// 查询当前冻屏会话的量化点命中 LRU 缓存（命中返回 true，0ms 复用免重复 UIA 查询）(#476)
+    bool lookupFrozenPointCache(HWND topHwnd,
+                                POINT screenPt,
+                                std::vector<DetectedElementCandidate>& outCandidates);
 
     /// 获取当前最新代际号
     uint64_t currentGeneration() const noexcept {
@@ -188,6 +290,7 @@ private:
         std::wstring clientDescription;
         float frameCornerRadius = 0.0f;
         bool isTaskbar = false;
+        bool isBrowserOrElectron = false;
         bool skipDeepUia = false;
         bool childrenScanned = false;
         std::vector<CachedChildHwnd> children;
@@ -196,8 +299,10 @@ private:
 
     struct AsyncRequest {
         uint64_t generation = 0;
+        uint64_t sessionId = 0;
         HWND notifyHwnd = nullptr;
         HWND excludeOverlayHwnd = nullptr;
+        std::vector<HWND> excludeOverlayHwnds;
         HWND topHwnd = nullptr;
         HWND preferredEntryHwnd = nullptr;
         POINT screenPt{};
@@ -207,6 +312,7 @@ private:
         int screenH = 0;
         RECT topLocalBounds{};
         bool skipDeepUia = false;
+        bool enableFrozenEdgeSnap = false;
         std::vector<DetectedElementCandidate> baseSyncCandidates;
     };
 
@@ -221,6 +327,7 @@ private:
 
     // 会话几何快照（仅在 UI 线程读写，零锁）
     HWND m_excludeHwnd = nullptr;
+    std::vector<HWND> m_excludeOverlayHwnds;
     int m_originX = 0;
     int m_originY = 0;
     int m_screenW = 0;
@@ -234,6 +341,9 @@ private:
 
     // 异步后台探测管线（版本防撕裂 + 线程安全队列）
     std::atomic<uint64_t> m_generation{0};
+    std::atomic<uint64_t> m_sessionId{0};
+    std::mutex m_pointCacheMutex;
+    FrozenPointDetectionCache m_pointCache;
     std::mutex m_workerMutex;
     std::condition_variable m_workerCv;
     bool m_workerRunning = false;
