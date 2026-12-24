@@ -1541,10 +1541,7 @@ bool DeepOcrEngine::startModelDownload(const std::string& tier) {
         m_downloadPhase = "probing";
         m_lastDownloadError.clear();
         m_downloadCancelToken = std::make_shared<tools3000::core::net::DownloadCancelToken>();
-        if (m_downloadThread.joinable()) {
-            m_downloadThread.join();
-        }
-        m_downloadThread = std::jthread([this, targetDir, includeServerRec](std::stop_token st) {
+        m_downloadThread.startChained([this, targetDir, includeServerRec](std::stop_token st) {
             downloadWorkerLoop(st, targetDir, includeServerRec, {});
         });
     }
@@ -1592,10 +1589,7 @@ bool DeepOcrEngine::startScriptPackDownload(const std::string& packId) {
         m_downloadPhase = "probing";
         m_lastDownloadError.clear();
         m_downloadCancelToken = std::make_shared<tools3000::core::net::DownloadCancelToken>();
-        if (m_downloadThread.joinable()) {
-            m_downloadThread.join();
-        }
-        m_downloadThread = std::jthread([this, targetDir, packId](std::stop_token st) {
+        m_downloadThread.startChained([this, targetDir, packId](std::stop_token st) {
             downloadWorkerLoop(st, targetDir, false, packId);
         });
     }
@@ -1658,9 +1652,7 @@ void DeepOcrEngine::cancelModelDownload() {
     {
         std::lock_guard<std::mutex> lock(m_downloadMutex);
         cancelToken = m_downloadCancelToken;
-        if (m_downloadThread.joinable()) {
-            m_downloadThread.request_stop();
-        }
+        m_downloadThread.requestStop();
     }
     if (cancelToken) {
         cancelToken->cancel();

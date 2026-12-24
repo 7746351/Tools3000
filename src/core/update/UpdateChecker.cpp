@@ -2311,7 +2311,7 @@ bool UpdateChecker::checkAsync(bool force) {
     if (m_stopping.load()) return false;
     if (force && m_inPostCheckInsights.load(std::memory_order_acquire) && m_worker.joinable()) {
         // 用户手动点击「检查更新」时，若上轮仅在跑后置低优先级月度统计，立即打断让路，绝不阻塞主检查！
-        m_worker.request_stop();
+        m_worker.requestStop();
         {
             std::lock_guard reqLock(m_requestMutex);
             if (m_activeRequest) {
@@ -2322,7 +2322,7 @@ bool UpdateChecker::checkAsync(bool force) {
         m_worker.join();
     }
     if (m_busy.exchange(true)) return false;
-    if (m_worker.joinable()) m_worker.join();
+    m_worker.join();
     config.set("/update/lastAttemptUnix", now);
     config.set("/update/lastAttemptVersion", currentVersion());
     const bool autoDl = config.get<bool>("/general/autoDownloadUpdates", true);
@@ -2333,7 +2333,7 @@ bool UpdateChecker::checkAsync(bool force) {
             m_state.error.clear();
         }
     }
-    m_worker = std::jthread([this, autoDl, force](std::stop_token stopToken) {
+    m_worker.start([this, autoDl, force](std::stop_token stopToken) {
         workerMain(stopToken, autoDl, force);
     });
     return true;
@@ -2394,8 +2394,7 @@ bool UpdateChecker::startDownloadInternal(bool isAutoTriggered, bool shadowSuper
 
     std::lock_guard lock(m_workerMutex);
     if (m_stopping.load() || m_downloading.exchange(true)) return false;
-    if (m_downloadWorker.joinable()) m_downloadWorker.join();
-    m_downloadWorker = std::jthread([this, isAutoTriggered, shadowSupersede](std::stop_token stopToken) {
+    m_downloadWorker.start([this, isAutoTriggered, shadowSupersede](std::stop_token stopToken) {
         downloadWorkerMain(stopToken, isAutoTriggered, shadowSupersede);
     });
     return true;
@@ -4382,18 +4381,10 @@ bool UpdateChecker::hasPendingUpgradeChangelog() const {
 
 void UpdateChecker::shutdown() {
     m_stopping = true;
-    std::jthread worker;
-    std::jthread dlWorker;
     {
         std::lock_guard lock(m_workerMutex);
-        if (m_worker.joinable()) {
-            m_worker.request_stop();
-            worker = std::move(m_worker);
-        }
-        if (m_downloadWorker.joinable()) {
-            m_downloadWorker.request_stop();
-            dlWorker = std::move(m_downloadWorker);
-        }
+        m_worker.requestStop();
+        m_downloadWorker.requestStop();
     }
     {
         std::lock_guard lock(m_requestMutex);
@@ -4406,8 +4397,8 @@ void UpdateChecker::shutdown() {
             m_activeDownloadRequest = nullptr;
         }
     }
-    if (worker.joinable()) worker.join();
-    if (dlWorker.joinable()) dlWorker.join();
+    m_worker.join();
+    m_downloadWorker.join();
     {
         std::lock_guard stLock(m_stateMutex);
         m_exitForUpdateCallback = nullptr;

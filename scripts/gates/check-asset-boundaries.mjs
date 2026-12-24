@@ -23,9 +23,10 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-// 离线构建（TOOLS3000_OFFLINE_BUILD）需要把本地 OCR 引擎模型（.onnx / .lwm）直接打入主仓，
-// 否则无法在完全断网环境下运行。上游双仓资产门禁面向「模型外置、按需联网下载」的正式版设计，
-// 与离线版「模型本地自带、禁止联网下载」的诉求相反，故对离线模型目录做精准豁免（其余规则照常生效）。
+// 离线构建（TOOLS3000_OFFLINE_BUILD）需要把本地 OCR 引擎模型（.onnx / .lwm）与 SnowShot 本地推理运行时
+// （snow-ocr-process.exe）直接打入主仓，否则无法在完全断网环境下运行。上游双仓资产门禁面向「模型外置、
+// 按需联网下载」的正式版设计，与离线版「模型本地自带、禁止联网下载」的诉求相反，
+// 故仅对离线模型/运行时目录做精准豁免（其余规则照常生效）。
 const OFFLINE_BUILD = process.env.TOOLS3000_OFFLINE_BUILD === '1' || process.env.TOOLS3000_OFFLINE_BUILD === 'true';
 const OFFLINE_MODEL_DIRS = [
   'resources/models/',
@@ -36,8 +37,16 @@ const OFFLINE_MODEL_DIRS = [
 const OFFLINE_MODEL_EXTENSIONS = new Set(['.onnx', '.lwm']);
 function isOfflineModelPath(relPath) {
   if (!OFFLINE_BUILD) return false;
-  if (!OFFLINE_MODEL_EXTENSIONS.has(path.extname(relPath).toLowerCase())) return false;
-  return OFFLINE_MODEL_DIRS.some((d) => relPath.startsWith(d));
+  const ext = path.extname(relPath).toLowerCase();
+  if (OFFLINE_MODEL_EXTENSIONS.has(ext) && OFFLINE_MODEL_DIRS.some((d) => relPath.startsWith(d))) {
+    return true;
+  }
+  // SnowShot 本地推理子进程运行时（离线版不可联网下载，必须随包内置）
+  if (ext === '.exe' && (relPath.startsWith('resources/snowshot-ocr/') ||
+                         relPath.startsWith('third_party/snowshot_ocr/runtime/'))) {
+    return true;
+  }
+  return false;
 }
 
 function resolveRepoRoot() {
