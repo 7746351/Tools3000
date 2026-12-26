@@ -82,20 +82,167 @@ TEST(CaptureBackendTest, HdrDesktopUsesPerDisplayWhiteAndPreservesAdjacentPixels
 }
 
 TEST(CaptureBackendTest, HdrHighlightsKeepSdrTextAndCompressPeaks) {
-    // Mixed HDR and SDR: the text is below the filmic knee, but the peak
-    // (linear scRGB 12.0) is four times SDR white at 240 nits.
+    // Mixed HDR and SDR (#516): pure SDR content (<= 1.0 after sdrWhiteNits normalization)
+    // must map 1:1 linearly without graying SDR white (1.0 -> 255), while HDR peaks (> 1.0)
+    // saturate cleanly without wrap/underflow.
     constexpr std::uint16_t src[] = {
-        0x2943, 0x2a74, 0x2c42, 0x3c00,
-        0x4200, 0x4200, 0x4200, 0x3c00,
-        0x4a00, 0x4a00, 0x4a00, 0x3c00,
+        0x2943, 0x2a74, 0x2c42, 0x3c00, // #1f2329 SDR text
+        0x4200, 0x4200, 0x4200, 0x3c00, // 3.0 scRGB = 1.0 SDR white at 240 nits
+        0x4a00, 0x4a00, 0x4a00, 0x3c00, // 12.0 scRGB = 4.0 HDR specular white at 240 nits
     };
     std::array<std::uint8_t, 12> row{};
     tools3000::capture::toneMapScRgbFp16RowToBgra8(src, row.data(), 3, 240.f, true);
     EXPECT_EQ(row[0], 0x29);
     EXPECT_EQ(row[1], 0x23);
     EXPECT_EQ(row[2], 0x1f);
-    EXPECT_LT(row[4], row[8]);
-    EXPECT_LT(row[8], 255);
+    EXPECT_EQ(row[3], 0xff);
+    // SDR 白点严格 1:1 输出 255，绝不压灰成 242
+    EXPECT_EQ(row[4], 255);
+    EXPECT_EQ(row[5], 255);
+    EXPECT_EQ(row[6], 255);
+    EXPECT_EQ(row[7], 255);
+    EXPECT_EQ(row[8], 255);
+    EXPECT_EQ(row[9], 255);
+    EXPECT_EQ(row[10], 255);
+    EXPECT_EQ(row[11], 255);
+}
+
+TEST(CaptureBackendTest, HdrPureSdrLinearIdentityAndHuePreservingHighlightRollOff) {
+    using tools3000::capture::halfFloatToFloat;
+    using tools3000::capture::toneMapHdr10Pq10RowToBgra8;
+    using tools3000::capture::toneMapScRgbFp16RowToBgra8;
+
+    auto srgb8ToLinear = [](std::uint8_t v) -> double {
+        const double s = static_cast<double>(v) / 255.0;
+        return (s <= 0.04045) ? (s / 12.92) : std::pow((s + 0.055) / 1.055, 2.4);
+    };
+    auto linearHueDeg = [](double r, double g, double b) -> double {
+        const double maxC = (std::max)({r, g, b});
+        const double minC = (std::min)({r, g, b});
+        const double d = maxC - minC;
+        if (d <= 1e-6) return 0.0;
+        double h = 0.0;
+        if (maxC == r) {
+            h = 60.0 * std::fmod((g - b) / d, 6.0);
+        } else if (maxC == g) {
+            h = 60.0 * (((b - r) / d) + 2.0);
+        } else {
+            h = 60.0 * (((r - g) / d) + 4.0);
+        }
+        return (h < 0.0) ? (h + 360.0) : h;
+    };
+    auto angularDiffDeg = [](double a, double b) -> double {
+        double d = std::fmod(std::abs(a - b), 360.0);
+        return (d > 180.0) ? (360.0 - d) : d;
+    };
+    auto nitsToPq10Code = [](double nits) -> std::uint32_t {
+        constexpr double m1 = 2610.0 / 16384.0;
+        constexpr double m2 = 2523.0 / 32.0;
+        constexpr double c1 = 3424.0 / 4096.0;
+        constexpr double c2 = 2413.0 / 128.0;
+        constexpr double c3 = 2392.0 / 128.0;
+        const double y = std::clamp(nits / 10000.0, 0.0, 1.0);
+        const double ym1 = std::pow(y, m1);
+        const double v = std::pow((c1 + c2 * ym1) / (1.0 + c3 * ym1), m2);
+        return static_cast<std::uint32_t>(std::clamp(static_cast<int>(std::lround(v * 1023.0)), 0, 1023));
+    };
+
+    // 1. 跨多档 SDR 白点亮度：SDR 白 (1.0 -> 255) 与中灰 (0.5 -> 188) 在 hasHdrHighlights=true 下仍绝对精确
+    struct WhiteScaleCase {
+        float nits;
+        std::uint16_t whiteHalf;
+        std::uint16_t midGrayHalf;
+    };
+    constexpr std::array<WhiteScaleCase, 4> scaleCases = {{
+        {80.0f,  0x3c00, 0x3800}, // 1.0, 0.5
+        {160.0f, 0x4000, 0x3c00}, // 2.0, 1.0
+        {240.0f, 0x4200, 0x3e00}, // 3.0, 1.5
+        {320.0f, 0x4400, 0x4000}, // 4.0, 2.0
+    }};
+    for (const auto& c : scaleCases) {
+        const std::uint16_t src[] = {
+            c.whiteHalf, c.whiteHalf, c.whiteHalf, 0x3c00,
+            c.midGrayHalf, c.midGrayHalf, c.midGrayHalf, 0x3c00,
+        };
+        std::array<std::uint8_t, 8> dst{};
+        toneMapScRgbFp16RowToBgra8(src, dst.data(), 2, c.nits, true);
+        EXPECT_EQ(dst[0], 255) << "SDR white B at " << c.nits;
+        EXPECT_EQ(dst[1], 255) << "SDR white G at " << c.nits;
+        EXPECT_EQ(dst[2], 255) << "SDR white R at " << c.nits;
+        EXPECT_EQ(dst[4], 188) << "SDR mid-gray B at " << c.nits;
+        EXPECT_EQ(dst[5], 188) << "SDR mid-gray G at " << c.nits;
+        EXPECT_EQ(dst[6], 188) << "SDR mid-gray R at " << c.nits;
+    }
+
+    // 2. 高饱和 HDR (>1.0) 颜色保色相与单调高亮验证（以 240 nits -> scRGB scale = 3.0 为例）
+    EXPECT_FLOAT_EQ(halfFloatToFloat(0x4600), 6.0f);
+    EXPECT_FLOAT_EQ(halfFloatToFloat(0x4a00), 12.0f);
+    EXPECT_FLOAT_EQ(halfFloatToFloat(0x4880), 9.0f);
+    EXPECT_FLOAT_EQ(halfFloatToFloat(0x4c80), 18.0f);
+    EXPECT_FLOAT_EQ(halfFloatToFloat(0x4b80), 15.0f);
+    EXPECT_FLOAT_EQ(halfFloatToFloat(0x4780), 7.5f);
+
+    const std::uint16_t hdrColors[] = {
+        0x4200, 0x3e00, 0x0000, 0x3c00, // [0] SDR 1x 橙色 (1.0, 0.5, 0.0), Hue = 30 deg
+        0x4600, 0x4200, 0x0000, 0x3c00, // [1] HDR 2x 橙色 (2.0, 1.0, 0.0), Hue = 30 deg
+        0x4a00, 0x4600, 0x0000, 0x3c00, // [2] HDR 4x 橙色 (4.0, 2.0, 0.0), Hue = 30 deg
+        0x0000, 0x4880, 0x4c80, 0x3c00, // [3] HDR 6x 青蓝 (0.0, 3.0, 6.0), Hue = 210 deg
+        0x4b80, 0x0000, 0x4780, 0x3c00, // [4] HDR 5x 洋红 (5.0, 0.0, 2.5), Hue = 330 deg
+    };
+    std::array<std::uint8_t, 5 * 4> out{};
+    toneMapScRgbFp16RowToBgra8(hdrColors, out.data(), 5, 240.0f, true);
+
+    auto pixelLinearLuma = [&](std::size_t idx) -> double {
+        const double b = srgb8ToLinear(out[idx * 4 + 0]);
+        const double g = srgb8ToLinear(out[idx * 4 + 1]);
+        const double r = srgb8ToLinear(out[idx * 4 + 2]);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    auto pixelLinearHue = [&](std::size_t idx) -> double {
+        return linearHueDeg(
+            srgb8ToLinear(out[idx * 4 + 2]),
+            srgb8ToLinear(out[idx * 4 + 1]),
+            srgb8ToLinear(out[idx * 4 + 0]));
+    };
+
+    // SDR 橙色严格保持 (255, 188, 0)
+    EXPECT_EQ(out[0], 0);
+    EXPECT_EQ(out[1], 188);
+    EXPECT_EQ(out[2], 255);
+    // HDR 2x/4x 橙色亮度严格单调递增，且绝不逐通道裁成纯黄 (255, 255, 0)
+    EXPECT_LT(pixelLinearLuma(0), pixelLinearLuma(1));
+    EXPECT_LT(pixelLinearLuma(1), pixelLinearLuma(2));
+    EXPECT_LT(out[2 * 4 + 1], 255);
+    EXPECT_GT(out[2 * 4 + 0], 0);
+    EXPECT_LT(angularDiffDeg(pixelLinearHue(1), 30.0), 1.5);
+    EXPECT_LT(angularDiffDeg(pixelLinearHue(2), 30.0), 1.5);
+    EXPECT_LT(angularDiffDeg(pixelLinearHue(3), 210.0), 1.5);
+    EXPECT_LT(angularDiffDeg(pixelLinearHue(4), 330.0), 1.5);
+
+    // 3. HDR10 PQ10 (R10G10B10A2_UNORM) 路径验证：0 nits 黑、120 nits 中灰、240 nits SDR 白
+    const std::uint32_t pqBlack = 0u;
+    const std::uint32_t pq120 = nitsToPq10Code(120.0);
+    const std::uint32_t pq240 = nitsToPq10Code(240.0);
+    auto packRgb10A2 = [](std::uint32_t r, std::uint32_t g, std::uint32_t b) -> std::uint32_t {
+        return (r & 0x3FFu) | ((g & 0x3FFu) << 10u) | ((b & 0x3FFu) << 20u) | (3u << 30u);
+    };
+    const std::uint32_t pqSrc[] = {
+        packRgb10A2(pqBlack, pqBlack, pqBlack),
+        packRgb10A2(pq120, pq120, pq120),
+        packRgb10A2(pq240, pq240, pq240),
+    };
+    std::array<std::uint8_t, 12> pqOut{};
+    toneMapHdr10Pq10RowToBgra8(pqSrc, pqOut.data(), 3, 240.0f);
+    EXPECT_EQ(pqOut[0], 0);
+    EXPECT_EQ(pqOut[1], 0);
+    EXPECT_EQ(pqOut[2], 0);
+    EXPECT_NEAR(pqOut[4], 188, 1);
+    EXPECT_NEAR(pqOut[5], 188, 1);
+    EXPECT_NEAR(pqOut[6], 188, 1);
+    EXPECT_GE(pqOut[8], 254);
+    EXPECT_GE(pqOut[9], 254);
+    EXPECT_GE(pqOut[10], 254);
+    EXPECT_EQ(pqOut[11], 255);
 }
 
 TEST(CaptureBackendTest, Direct3DAndGdiSmoke) {
@@ -33608,4 +33755,908 @@ TEST(PinZoomAnchorPolicyTest, ThreeAnchorModesCoverWheelFineSetScaleFoldOutOfBou
         EXPECT_EQ(parsePinZoomAnchorMode(cfg.get<std::string>("/capture/pinZoomAnchorMode", "cursor")),
                   PinZoomAnchorMode::Cursor);
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// P0 Batch 1 专项回归防回退测试 (#506/#513/#514, #502, #512, #519)
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(CaptureMultiMonitorPacingRegressionTest, PureQpcPacingAndDirtyOnlyLatencyWait) {
+    namespace mp = tools3000::capture::multi_monitor_policy;
+
+    // 1. 纯 QPC 步调：在合并窗口内延后，一旦越过 pacingIntervalMs 立即直通（不再被闲置副屏信号量锁死）
+    const double pacing120 = mp::resolveFramePacingIntervalMs(120u); // ~4.58ms
+    EXPECT_GT(pacing120, 4.0);
+    EXPECT_LT(pacing120, 5.0);
+    EXPECT_TRUE(mp::shouldDeferInvalidateForPacing(1.0, pacing120, false));
+    EXPECT_FALSE(mp::shouldDeferInvalidateForPacing(pacing120, pacing120, false));
+    EXPECT_FALSE(mp::shouldDeferInvalidateForPacing(pacing120 + 0.5, pacing120, false));
+    EXPECT_FALSE(mp::shouldDeferInvalidateForPacing(0.2, pacing120, true));
+
+    // 2. 精确剩余尾帧定时器时长计算（绝不回退 16~32ms 粗粒度定时器）
+    EXPECT_EQ(mp::resolveRemainingPacingDelayMs(1.0, 4.58), 4u);
+    EXPECT_EQ(mp::resolveRemainingPacingDelayMs(4.2, 4.58), 1u);
+    EXPECT_EQ(mp::resolveRemainingPacingDelayMs(12.0, 4.58), 1u);
+
+    // 3. DXGI FrameLatencyWaitableObject 严格 1:1 脏视口配对守卫：
+    //    未标脏的闲置副屏绝对禁止 WaitForSingleObject，杜绝信号量耗尽归零
+    EXPECT_FALSE(mp::shouldWaitForFrameLatencyBeforePresent(true, false, true));
+    EXPECT_FALSE(mp::shouldWaitForFrameLatencyBeforePresent(false, true, true));
+    EXPECT_FALSE(mp::shouldWaitForFrameLatencyBeforePresent(true, true, false));
+    EXPECT_TRUE(mp::shouldWaitForFrameLatencyBeforePresent(true, true, true));
+}
+
+TEST(CaptureMultiMonitorRoutingRegressionTest, SecondaryViewportNonClientMessagesNeverRouteToPrimary) {
+    namespace mp = tools3000::capture::multi_monitor_policy;
+
+    // 1. 副屏视口非客户区与生命周期消息必须直走各自真实 HWND 的 DefWindowProcW，
+    //    严禁转发给 primaryHwnd 导致 WM_NCHITTEST 返回 HTNOWHERE 锁死跨屏交互 (#502)
+    constexpr std::array<UINT, 14> nonClientOrLifecycleMsgs = {
+        WM_NCHITTEST, WM_NCCREATE, WM_CREATE, WM_NCCALCSIZE,
+        WM_WINDOWPOSCHANGING, WM_WINDOWPOSCHANGED, WM_SHOWWINDOW,
+        WM_MOVE, WM_SIZE, WM_NCACTIVATE, WM_NCPAINT, WM_DESTROY,
+        WM_TIMER, mp::kCaptureElementRefinedMsg,
+    };
+    for (UINT msg : nonClientOrLifecycleMsgs) {
+        EXPECT_FALSE(mp::shouldRouteMessageToPrimaryInput(msg, false))
+            << "Secondary viewport must not forward msg=0x" << std::hex << msg;
+    }
+
+    // 主屏窗口允许继续接收自身定时器与异步元素精细化消息
+    EXPECT_TRUE(mp::shouldRouteMessageToPrimaryInput(WM_TIMER, true));
+    EXPECT_TRUE(mp::shouldRouteMessageToPrimaryInput(mp::kCaptureElementRefinedMsg, true));
+    EXPECT_FALSE(mp::shouldRouteMessageToPrimaryInput(WM_NCHITTEST, true));
+
+    // 2. 副屏上的鼠标移动/点击/拖拽/滚轮/键盘/光标消息必须完整路由至主输入状态机
+    constexpr std::array<UINT, 10> interactiveMsgs = {
+        WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK,
+        WM_RBUTTONDOWN, WM_SETCURSOR, WM_MOUSEWHEEL, WM_KEYDOWN,
+        WM_CAPTURECHANGED, WM_CANCELMODE,
+    };
+    for (UINT msg : interactiveMsgs) {
+        EXPECT_TRUE(mp::shouldRouteMessageToPrimaryInput(msg, false))
+            << "Secondary viewport must route interactive msg=0x" << std::hex << msg;
+    }
+
+    // 3. 复现 #502 真实异构三屏拓扑：左竖屏 1440x2560 + 中主屏 1920x1080 + 右副屏 1920x1080
+    const RECT virtualBounds{-1440, -700, 3840, 1860};
+    const std::vector<RECT> monitors = {
+        RECT{-1440, -700, 0, 1860},     // B: 竖屏 1440x2560
+        RECT{0, 0, 1920, 1080},         // A: 主屏 1920x1080
+        RECT{1920, 0, 3840, 1080},      // C: 右副屏 1920x1080
+    };
+    const std::vector<float> scales = {1.0f, 1.0f, 1.0f};
+
+    // 场景 A：光标在 A 屏起拍，移动到 B 屏开始点击/拖拽，并跨屏拖到 C 屏
+    const auto planStartA = mp::buildCaptureMonitorViewports(virtualBounds, monitors, POINT{960, 540}, scales);
+    ASSERT_TRUE(planStartA.usePerMonitorWindows);
+    ASSERT_EQ(planStartA.viewports.size(), 3u);
+    EXPECT_EQ(planStartA.primaryHostIndex, 1u); // A 屏为主宿主
+
+    const auto& vpB = planStartA.viewports[0];
+    const auto& vpA = planStartA.viewports[1];
+    const auto& vpC = planStartA.viewports[2];
+    const POINT logicalOnB = mp::translateViewportClientToLogical(POINT{300, 900}, vpB);
+    const POINT screenOnB = mp::translateLogicalToScreen(logicalOnB, planStartA.virtualOrigin);
+    EXPECT_EQ(screenOnB.x, -1140);
+    EXPECT_EQ(screenOnB.y, 200);
+
+    // SetCapture 挂在 A 屏主宿主期间，拖到 B 屏时 A 屏收到的客户端坐标为负值 (-1140, 200)，应无损映射回同一 B 屏坐标
+    const POINT capturedFromAtoB = mp::translateViewportClientToLogical(POINT{-1140, 200}, vpA);
+    EXPECT_EQ(capturedFromAtoB.x, logicalOnB.x);
+    EXPECT_EQ(capturedFromAtoB.y, logicalOnB.y);
+
+    // 拖到 C 屏时 C 屏客户端坐标 (400, 300) 与 A 屏 SetCapture 坐标 (2320, 300) 完全一致
+    const POINT logicalOnC = mp::translateViewportClientToLogical(POINT{400, 300}, vpC);
+    const POINT capturedFromAtoC = mp::translateViewportClientToLogical(POINT{2320, 300}, vpA);
+    EXPECT_EQ(logicalOnC.x, capturedFromAtoC.x);
+    EXPECT_EQ(logicalOnC.y, capturedFromAtoC.y);
+
+    // 场景 B：对称测试——光标在 B 屏起拍，移动到 A 屏点击/拖拽
+    const auto planStartB = mp::buildCaptureMonitorViewports(virtualBounds, monitors, POINT{-500, 300}, scales);
+    ASSERT_TRUE(planStartB.usePerMonitorWindows);
+    EXPECT_EQ(planStartB.primaryHostIndex, 0u); // B 屏为主宿主
+    const POINT logicalAFromBPlan = mp::translateViewportClientToLogical(POINT{500, 400}, planStartB.viewports[1]);
+    const POINT screenAFromBPlan = mp::translateLogicalToScreen(logicalAFromBPlan, planStartB.virtualOrigin);
+    EXPECT_EQ(screenAFromBPlan.x, 500);
+    EXPECT_EQ(screenAFromBPlan.y, 400);
+}
+
+TEST(LongCaptureStudioRegressionTest, FullDocumentUploadScrollAndManualScrollbarPause) {
+    namespace mp = tools3000::capture::multi_monitor_policy;
+    using tools3000::capture::CaptureMonitorViewportSpec;
+    using tools3000::capture::CaptureState;
+    using tools3000::capture::LongImageWheelRoute;
+    using tools3000::capture::ScrollCaptureOverlay;
+    using tools3000::capture::resolveLongImageWheelRoute;
+
+    // 1. 复现 #512 实测场景：1919x1710 长图打开在 1920x1079 单视口精修窗中，必须走完整文档上传，
+    //    禁止被 uploadMultiViewportBitmaps 裁成 1919x1079 导致下半屏黑屏！
+    CaptureMonitorViewportSpec workAreaVp{};
+    workAreaVp.screenRect = RECT{0, 0, 1920, 1079};
+    workAreaVp.logicalOffsetX = 0;
+    workAreaVp.logicalOffsetY = 0;
+    workAreaVp.width = 1920;
+    workAreaVp.height = 1079;
+    workAreaVp.isPrimaryHost = true;
+    const std::vector<CaptureMonitorViewportSpec> singleVp = {workAreaVp};
+
+    EXPECT_TRUE(mp::shouldUploadFullDocumentBitmap(1919, 1710, singleVp));
+    EXPECT_TRUE(mp::shouldUploadFullDocumentBitmap(1920, 24000, singleVp));
+    EXPECT_TRUE(mp::shouldUploadFullDocumentBitmap(3600, 900, singleVp));
+    EXPECT_FALSE(mp::shouldUploadFullDocumentBitmap(1920, 1079, singleVp));
+    EXPECT_FALSE(mp::shouldUploadFullDocumentBitmap(1280, 720, singleVp));
+
+    // 双 4K 桌面正常冻屏不误触发整图直传
+    CaptureMonitorViewportSpec vp4kL{};
+    vp4kL.width = 3840;
+    vp4kL.height = 2160;
+    CaptureMonitorViewportSpec vp4kR{};
+    vp4kR.logicalOffsetX = 3840;
+    vp4kR.width = 3840;
+    vp4kR.height = 2160;
+    EXPECT_FALSE(mp::shouldUploadFullDocumentBitmap(7680, 2160, {vp4kL, vp4kR}));
+
+    // 2. 长图精修舞台上下滚轮、横向滚轮与 Ctrl+滚轮缩放路由及边界钳制
+    CaptureState state{};
+    state.longCanvas.active = true;
+    state.longCanvas.docWidth = 1919;
+    state.longCanvas.docHeight = 1710;
+    state.longCanvas.zoom = 1.0f;
+    state.longCanvas.stageRect = D2D1::RectF(0.0f, 48.0f, 1780.0f, 990.0f);
+    state.scrollLongCanvasToDocRow(1710.0f, 0.9f);
+    EXPECT_GT(state.longCanvas.scrollY, 0.0f);
+    const auto bottomScreen = state.docRectToScreen(D2D1::RectF(0.0f, 1600.0f, 1919.0f, 1710.0f));
+    EXPECT_LE(bottomScreen.bottom, state.longCanvas.stageRect.bottom + 1.0f);
+
+    EXPECT_EQ(resolveLongImageWheelRoute(state, POINT{500, 400}, false, false, false),
+              LongImageWheelRoute::CanvasScrollVertical);
+    EXPECT_EQ(resolveLongImageWheelRoute(state, POINT{500, 400}, false, false, true),
+              LongImageWheelRoute::CanvasScrollHorizontal);
+    EXPECT_EQ(resolveLongImageWheelRoute(state, POINT{500, 400}, false, true, false),
+              LongImageWheelRoute::CanvasZoom);
+
+    // 3. 长截图运行中手动左键拖动底层应用滚动条 -> 立即让出自动滚动进入手动 30Hz 拼接态
+    EXPECT_TRUE(ScrollCaptureOverlay::shouldPauseAutoScrollOnManualPointerDown(false, false, false));
+    EXPECT_FALSE(ScrollCaptureOverlay::shouldPauseAutoScrollOnManualPointerDown(true, false, false));
+    EXPECT_FALSE(ScrollCaptureOverlay::shouldPauseAutoScrollOnManualPointerDown(false, true, false));
+    EXPECT_FALSE(ScrollCaptureOverlay::shouldPauseAutoScrollOnManualPointerDown(false, false, true));
+}
+
+TEST(CaptureShortcutHintsSsotTest, DisabledStatePersistsAcrossConfigReloadAndRegionBridge) {
+    auto& cfg = tools3000::core::ConfigManager::instance();
+    const std::filesystem::path prevConfigPath = cfg.configFilePath();
+    const std::filesystem::path tempDir =
+        std::filesystem::temp_directory_path() /
+        (L"tools3000_hint_ssot_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(GetTickCount64()));
+    std::error_code ec;
+    std::filesystem::create_directories(tempDir, ec);
+
+    struct RestoreConfigGuard {
+        std::filesystem::path prevPath;
+        std::filesystem::path tempDirPath;
+        ~RestoreConfigGuard() {
+            auto& c = tools3000::core::ConfigManager::instance();
+            c.shutdown();
+            if (!prevPath.empty()) {
+                (void)c.initialize(prevPath.parent_path(), prevPath.filename().string());
+            }
+            std::error_code rmEc;
+            std::filesystem::remove_all(tempDirPath, rmEc);
+        }
+    } guard{prevConfigPath, tempDir};
+
+    cfg.shutdown();
+    ASSERT_TRUE(cfg.initialize(tempDir, "config.json"));
+    ASSERT_TRUE(cfg.set<bool>("/capture/showShortcutHints", false));
+    ASSERT_TRUE(cfg.flush());
+
+    // 模拟进程重启 / 系统重启后重新加载 config.json
+    cfg.shutdown();
+    ASSERT_TRUE(cfg.initialize(tempDir, "config.json"));
+    EXPECT_FALSE(cfg.get<bool>("/capture/showShortcutHints", true));
+
+    // RegionWorkflowBridge 必须严格读取配置 SSOT，绝不再硬编码 true (#519)
+    const auto optsWhenDisabled =
+        tools3000::capture::region_workflow_detail::buildInteractiveRegionWorkflowCaptureOptions();
+    EXPECT_FALSE(optsWhenDisabled.showShortcutHints);
+
+    // 重新开启并重启加载后应同步恢复为 true
+    ASSERT_TRUE(cfg.set<bool>("/capture/showShortcutHints", true));
+    ASSERT_TRUE(cfg.flush());
+    cfg.shutdown();
+    ASSERT_TRUE(cfg.initialize(tempDir, "config.json"));
+    EXPECT_TRUE(cfg.get<bool>("/capture/showShortcutHints", false));
+    const auto optsWhenEnabled =
+        tools3000::capture::region_workflow_detail::buildInteractiveRegionWorkflowCaptureOptions();
+    EXPECT_TRUE(optsWhenEnabled.showShortcutHints);
+}
+
+TEST(CaptureGlassMaterialAndStandaloneShadowTest, VibrancyHaloTooltipBelowSelectionAndLayeredRecordingIndicator) {
+    using namespace tools3000::capture;
+
+    // 1. Tooltip 弹位优化：当主栏位于选区正下方且下方紧贴二级属性栏时，
+    //    若有下方空间则优先朝外跨过二级栏弹出（绝不侵入选区底边线或遮挡二级栏）；若下方空间不足则安全向上回退并保留呼吸间隙。
+    {
+        const float scale = 1.0f;
+        const D2D1_SIZE_F surface = D2D1::SizeF(1920.0f, 1080.0f);
+        const float tw = 120.0f;
+        const float th = 26.0f;
+        const D2D1_RECT_F selMid = D2D1::RectF(300.0f, 180.0f, 1100.0f, 600.0f);
+        const D2D1_RECT_F priMid = D2D1::RectF(500.0f, 608.0f, 1100.0f, 648.0f);
+        const D2D1_RECT_F secMid = D2D1::RectF(500.0f, 654.0f, 1050.0f, 690.0f);
+        const D2D1_RECT_F btnOnPri = D2D1::RectF(540.0f, 612.0f, 572.0f, 644.0f);
+
+        const D2D1_RECT_F tipOut = calculateTooltipRect(
+            btnOnPri, tw, th, scale, surface, selMid, secMid, priMid, false);
+        EXPECT_GE(tipOut.top, secMid.bottom + 6.0f * scale);
+        EXPECT_LE(tipOut.bottom, surface.height - 8.0f * scale);
+
+        // 下方已贴近屏幕底边时，自动安全向上翻回并相对主栏顶边保留呼吸间隙
+        const D2D1_RECT_F selBot = D2D1::RectF(300.0f, 500.0f, 1100.0f, 960.0f);
+        const D2D1_RECT_F priBot = D2D1::RectF(500.0f, 968.0f, 1100.0f, 1008.0f);
+        const D2D1_RECT_F secBot = D2D1::RectF(500.0f, 1014.0f, 1050.0f, 1050.0f);
+        const D2D1_RECT_F btnBot = D2D1::RectF(540.0f, 972.0f, 572.0f, 1004.0f);
+        const D2D1_RECT_F tipFlip = calculateTooltipRect(
+            btnBot, tw, th, scale, surface, selBot, secBot, priBot, false);
+        EXPECT_LE(tipFlip.bottom, priBot.top - 6.0f * scale);
+        EXPECT_GE(tipFlip.top, 8.0f * scale);
+    }
+
+    // 2. FloatingGlassBar 浅色画布内浮岛外微光环与 Vibrancy 通透度验证
+    {
+        const auto tempCfgDir = std::filesystem::temp_directory_path() /
+            (L"tools3000_glass_vibrancy_" + std::to_wstring(GetCurrentProcessId()));
+        std::error_code ec;
+        std::filesystem::remove_all(tempCfgDir, ec);
+        std::filesystem::create_directories(tempCfgDir, ec);
+
+        auto& cfg = tools3000::core::ConfigManager::instance();
+        const auto prevCfgPath = cfg.configFilePath();
+        struct CfgGuard {
+            std::filesystem::path prev;
+            std::filesystem::path tmp;
+            ~CfgGuard() {
+                auto& c = tools3000::core::ConfigManager::instance();
+                c.shutdown();
+                if (!prev.empty()) (void)c.initialize(prev.parent_path(), prev.filename().string());
+                std::error_code rmEc;
+                std::filesystem::remove_all(tmp, rmEc);
+            }
+        } guard{prevCfgPath, tempCfgDir};
+
+        cfg.shutdown();
+        ASSERT_TRUE(cfg.initialize(tempCfgDir, "config.json"));
+        cfg.set<std::string>("/general/theme", "light");
+        cfg.set<std::string>("/general/surfaceMaterial", "acrylic");
+
+        Microsoft::WRL::ComPtr<ID2D1Factory> factory;
+        ASSERT_EQ(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()), S_OK);
+        Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> dcRt;
+        const auto rtProps = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+            96.0f, 96.0f, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_FEATURE_LEVEL_DEFAULT);
+        ASSERT_EQ(factory->CreateDCRenderTarget(&rtProps, dcRt.GetAddressOf()), S_OK);
+
+        constexpr int kW = 360;
+        constexpr int kH = 140;
+        cv::Mat darkBackdrop(kH, kW, CV_8UC4, cv::Scalar(24, 20, 18, 255));
+        darkBackdrop(cv::Rect(0, 0, kW / 2, kH)).setTo(cv::Scalar(220, 140, 60, 255)); // 左侧鲜亮彩底
+        Microsoft::WRL::ComPtr<ID2D1Bitmap> blurBmp;
+        ASSERT_EQ(dcRt->CreateBitmap(
+            D2D1::SizeU(kW, kH), darkBackdrop.data, static_cast<UINT32>(darkBackdrop.step[0]),
+            D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)),
+            blurBmp.GetAddressOf()), S_OK);
+
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = kW;
+        bmi.bmiHeader.biHeight = -kH;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr;
+        HDC screenDc = GetDC(nullptr);
+        HDC memDc = CreateCompatibleDC(screenDc);
+        HBITMAP bmp = CreateDIBSection(screenDc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        ReleaseDC(nullptr, screenDc);
+        ASSERT_NE(memDc, nullptr);
+        ASSERT_NE(bmp, nullptr);
+        HGDIOBJ oldBmp = SelectObject(memDc, bmp);
+        RECT bindRc{0, 0, kW, kH};
+        ASSERT_EQ(dcRt->BindDC(memDc, &bindRc), S_OK);
+
+        dcRt->BeginDraw();
+        dcRt->Clear(D2D1::ColorF(18.0f / 255.0f, 20.0f / 255.0f, 24.0f / 255.0f, 1.0f));
+        const FloatingGlassBar::GlassBackdropContext ctx{
+            factory.Get(), blurBmp.Get(), D2D1::SizeF(static_cast<float>(kW), static_cast<float>(kH))};
+        const FloatingGlassBar::ScopedGlassBackdrop scope(&ctx);
+        const D2D1_RECT_F panelRc = D2D1::RectF(40.0f, 44.0f, 320.0f, 88.0f);
+        FloatingGlassBar::drawGlassPanel(dcRt.Get(), panelRc, 12.0f, /*isDark=*/false, 1.0f);
+        ASSERT_EQ(dcRt->EndDraw(), S_OK);
+        GdiFlush();
+
+        const cv::Mat out(kH, kW, CV_8UC4, bits);
+        // 浅色 acrylic 80%/76% 蒙版下，左侧彩底与右侧暗底在浮岛内部必须呈现显著透光色差
+        const cv::Vec4b leftGlass = out.at<cv::Vec4b>(66, 90);
+        const cv::Vec4b rightGlass = out.at<cv::Vec4b>(66, 260);
+        EXPECT_GE(std::abs(static_cast<int>(leftGlass[0]) - static_cast<int>(rightGlass[0])), 24);
+        // 面板顶边正外侧 1px 处（y=42, x=180）存在浅色模式柔白外微光环，亮于远处纯暗幕 (y=8, x=180)
+        const cv::Vec4b haloPx = out.at<cv::Vec4b>(42, 180);
+        const cv::Vec4b farDarkPx = out.at<cv::Vec4b>(8, 180);
+        EXPECT_GT(static_cast<int>(haloPx[0]) + haloPx[1] + haloPx[2],
+                  static_cast<int>(farDarkPx[0]) + farDarkPx[1] + farDarkPx[2] + 15);
+
+        SelectObject(memDc, oldBmp);
+        DeleteObject(bmp);
+        DeleteDC(memDc);
+    }
+
+    // 3. RecordingIndicator 预乘透明柔和阴影分层窗几何与 avoidanceRects 契约验证
+    {
+        auto& ind = RecordingIndicator::instance();
+        ind.shutdown();
+        ASSERT_TRUE(ind.initialize(GetModuleHandleW(nullptr)));
+        ind.setRecordingRegion(200, 160, 640, 420);
+        ind.show();
+
+        const auto rects = ind.avoidanceRects();
+        ASSERT_FALSE(rects.empty());
+        // 第一条（无倒计时时）即为控制条逻辑面板本体矩形，不包含外围透明阴影边距
+        const RECT panelRc = rects.front();
+        EXPECT_GT(panelRc.right - panelRc.left, 180);
+        EXPECT_GT(panelRc.bottom - panelRc.top, 30);
+
+        HWND indHwnd = FindWindowW(L"Tools3000_RecordingIndicator", nullptr);
+        ASSERT_NE(indHwnd, nullptr);
+        const LONG_PTR exStyle = GetWindowLongPtrW(indHwnd, GWL_EXSTYLE);
+        EXPECT_NE(exStyle & WS_EX_LAYERED, 0);
+        EXPECT_EQ(exStyle & WS_EX_TRANSPARENT, 0);
+        RECT winRc{};
+        ASSERT_TRUE(GetWindowRect(indHwnd, &winRc));
+        // 窗口实际物理尺寸必须大于逻辑面板尺寸（为外围预乘柔和投影留出透明缓冲带）
+        EXPECT_GT(winRc.right - winRc.left, panelRc.right - panelRc.left);
+        EXPECT_GT(winRc.bottom - winRc.top, panelRc.bottom - panelRc.top);
+
+        ind.hide();
+        ind.shutdown();
+    }
+}
+
+TEST(FloatingGlassThemePaletteTest, BackdropEngineFullSurfaceAndMaterialMatrixContract) {
+    using namespace tools3000::capture;
+
+    // 1. 验证 buildBlurredVibrancyBackdrop 对小尺寸局部条 (400x48) 与大尺寸全屏 (2560x1440) 的输出尺寸、通道数、平滑度与非空断言
+    {
+        cv::Mat smallStrip(48, 400, CV_8UC4, cv::Scalar(22, 24, 28, 0));
+        smallStrip(cv::Rect(0, 0, 200, 48)).setTo(cv::Scalar(230, 150, 50, 0));
+        // 在边界处加入高反差细竖条验证 ~5px 轻磨砂平滑效果（既不过锐也不过糊）
+        smallStrip(cv::Rect(198, 0, 4, 48)).setTo(cv::Scalar(255, 255, 255, 0));
+
+        const cv::Mat smallBlurred = FloatingGlassBar::buildBlurredVibrancyBackdrop(smallStrip, 1280);
+        ASSERT_FALSE(smallBlurred.empty());
+        EXPECT_EQ(smallBlurred.cols, 400);
+        EXPECT_EQ(smallBlurred.rows, 48);
+        EXPECT_EQ(smallBlurred.type(), CV_8UC4);
+        EXPECT_TRUE(smallBlurred.isContinuous());
+        EXPECT_EQ(smallBlurred.at<cv::Vec4b>(24, 100)[3], 255);
+        // 细白竖条中心必须被柔化（低于原始 255 尖峰），且左右两侧仍保留显著冷暖色区分
+        EXPECT_LT(smallBlurred.at<cv::Vec4b>(24, 200)[2], 240);
+        EXPECT_GT(smallBlurred.at<cv::Vec4b>(24, 60)[0], smallBlurred.at<cv::Vec4b>(24, 340)[0] + 100);
+
+        cv::Mat largeScreen(1440, 2560, CV_8UC4, cv::Scalar(30, 34, 40, 255));
+        largeScreen(cv::Rect(0, 0, 1280, 1440)).setTo(cv::Scalar(210, 165, 95, 255));
+        const cv::Mat largeBlurred = FloatingGlassBar::buildBlurredVibrancyBackdrop(largeScreen, 1280);
+        ASSERT_FALSE(largeBlurred.empty());
+        EXPECT_EQ(largeBlurred.cols, 1280);
+        EXPECT_EQ(largeBlurred.rows, 720);
+        EXPECT_EQ(largeBlurred.type(), CV_8UC4);
+        EXPECT_TRUE(largeBlurred.isContinuous());
+        EXPECT_EQ(largeBlurred.at<cv::Vec4b>(360, 320)[3], 255);
+        EXPECT_GT(largeBlurred.at<cv::Vec4b>(360, 320)[0], largeBlurred.at<cv::Vec4b>(360, 960)[0] + 100);
+
+        // 非法空图安全返回空矩阵
+        EXPECT_TRUE(FloatingGlassBar::buildBlurredVibrancyBackdrop(cv::Mat{}).empty());
+    }
+
+    // 2. 验证 fullSurfaceWindowMode == true (rect=(0,0,W,H)) + 四大材质矩阵 (warm / mica / acrylic / solid) 与 canvasOrigin 偏移对齐
+    const auto tempCfgDir = std::filesystem::temp_directory_path() /
+        (L"tools3000_glass_matrix_" + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    std::filesystem::remove_all(tempCfgDir, ec);
+    std::filesystem::create_directories(tempCfgDir, ec);
+
+    auto& cfg = tools3000::core::ConfigManager::instance();
+    const auto prevCfgPath = cfg.configFilePath();
+    struct CfgRestoreGuard {
+        std::filesystem::path prev;
+        std::filesystem::path tmp;
+        ~CfgRestoreGuard() {
+            auto& c = tools3000::core::ConfigManager::instance();
+            c.shutdown();
+            if (!prev.empty()) (void)c.initialize(prev.parent_path(), prev.filename().string());
+            std::error_code rmEc;
+            std::filesystem::remove_all(tmp, rmEc);
+        }
+    } guard{prevCfgPath, tempCfgDir};
+
+    cfg.shutdown();
+    ASSERT_TRUE(cfg.initialize(tempCfgDir, "config.json"));
+
+    Microsoft::WRL::ComPtr<ID2D1Factory> factory;
+    ASSERT_EQ(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()), S_OK);
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> dcRt;
+    const auto rtProps = D2D1::RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        96.0f, 96.0f, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_FEATURE_LEVEL_DEFAULT);
+    ASSERT_EQ(factory->CreateDCRenderTarget(&rtProps, dcRt.GetAddressOf()), S_OK);
+
+    constexpr int kW = 400;
+    constexpr int kH = 48;
+    // 左半鲜明冷蓝底（模拟 IDE 彩色代码区），右半深炭灰底
+    cv::Mat rawBackdrop(kH, kW, CV_8UC4, cv::Scalar(20, 22, 26, 255));
+    rawBackdrop(cv::Rect(0, 0, kW / 2, kH)).setTo(cv::Scalar(235, 165, 55, 255));
+    const cv::Mat blurredBackdrop = FloatingGlassBar::buildBlurredVibrancyBackdrop(rawBackdrop, 1280);
+    ASSERT_FALSE(blurredBackdrop.empty());
+
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> blurBmp;
+    ASSERT_TRUE(FloatingGlassBar::createBackdropBitmap(dcRt.Get(), blurredBackdrop, blurBmp.ReleaseAndGetAddressOf()));
+    ASSERT_NE(blurBmp, nullptr);
+
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = kW;
+    bmi.bmiHeader.biHeight = -kH;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HDC screenDc = GetDC(nullptr);
+    HDC memDc = CreateCompatibleDC(screenDc);
+    HBITMAP dib = CreateDIBSection(screenDc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    ReleaseDC(nullptr, screenDc);
+    ASSERT_NE(memDc, nullptr);
+    ASSERT_NE(dib, nullptr);
+    ASSERT_NE(bits, nullptr);
+    HGDIOBJ oldBmp = SelectObject(memDc, dib);
+    RECT bindRc{0, 0, kW, kH};
+    ASSERT_EQ(dcRt->BindDC(memDc, &bindRc), S_OK);
+
+    auto renderFullSurfaceWithMaterial = [&](const char* themeMode, const char* materialName) -> cv::Mat {
+        cfg.set<std::string>("/general/theme", themeMode);
+        cfg.set<std::string>("/general/surfaceMaterial", materialName);
+        const bool isDark = (std::string_view(themeMode) == "dark");
+        const FloatingGlassBar::GlassBackdropContext ctx{
+            factory.Get(), blurBmp.Get(),
+            D2D1::SizeF(static_cast<float>(kW), static_cast<float>(kH)),
+            D2D1::Point2F(0.0f, 0.0f)};
+        const FloatingGlassBar::ScopedGlassBackdrop scope(&ctx);
+        dcRt->BeginDraw();
+        // 显式触发 fullSurfaceWindowMode == true (rect.left == 0, rect.top == 0)
+        FloatingGlassBar::drawGlassPanel(
+            dcRt.Get(), D2D1::RectF(0.0f, 0.0f, static_cast<float>(kW), static_cast<float>(kH)),
+            12.0f, isDark, 1.0f);
+        EXPECT_EQ(dcRt->EndDraw(), S_OK);
+        GdiFlush();
+        return cv::Mat(kH, kW, CV_8UC4, bits).clone();
+    };
+
+    for (const char* themeMode : {"dark", "light"}) {
+        // solid 始终 100% 实底，左右背景绝不可透出
+        const cv::Mat solidImg = renderFullSurfaceWithMaterial(themeMode, "solid");
+        const cv::Vec4b solidL = solidImg.at<cv::Vec4b>(24, 60);
+        const cv::Vec4b solidR = solidImg.at<cv::Vec4b>(24, 340);
+        EXPECT_EQ(solidL[0], solidR[0]) << "theme=" << themeMode << " solid must remain opaque";
+        EXPECT_EQ(solidL[1], solidR[1]) << "theme=" << themeMode << " solid must remain opaque";
+        EXPECT_EQ(solidL[2], solidR[2]) << "theme=" << themeMode << " solid must remain opaque";
+
+        // warm / mica / acrylic 在 fullSurfaceWindowMode 下显式提供背板时必须全部真透光
+        for (const char* mat : {"warm", "mica", "acrylic"}) {
+            const cv::Mat matImg = renderFullSurfaceWithMaterial(themeMode, mat);
+            const cv::Vec4b pxL = matImg.at<cv::Vec4b>(24, 60);
+            const cv::Vec4b pxR = matImg.at<cv::Vec4b>(24, 340);
+            const int blueDiff = std::abs(static_cast<int>(pxL[0]) - static_cast<int>(pxR[0]));
+            EXPECT_GE(blueDiff, 20)
+                << "theme=" << themeMode << " material=" << mat
+                << " expected live frosted refraction in fullSurfaceWindowMode";
+            // 圆角外极限像素 (0, 0) 必须保持透明，不漏出矩形模糊底图尖角
+            EXPECT_LT(matImg.at<cv::Vec4b>(0, 0)[3], 16)
+                << "theme=" << themeMode << " material=" << mat << " expected rounded clip";
+        }
+    }
+
+    // 3. 验证深色 warm 材质：在右侧暗底上保持暖纸/深浓缩咖啡暖调 (R > B)，在左侧冷蓝底上显著透出蓝光
+    {
+        const cv::Mat darkWarm = renderFullSurfaceWithMaterial("dark", "warm");
+        const cv::Vec4b warmDarkSide = darkWarm.at<cv::Vec4b>(24, 340);
+        const cv::Vec4b warmCoolSide = darkWarm.at<cv::Vec4b>(24, 60);
+        EXPECT_GT(warmDarkSide[2], warmDarkSide[0]);
+        EXPECT_GT(warmCoolSide[0], warmDarkSide[0] + 25);
+    }
+
+    // 4. 验证 canvasOrigin 偏移精确映射 + BackdropCache solid 零分配与防自拍契约
+    {
+        cfg.set<std::string>("/general/theme", "dark");
+        cfg.set<std::string>("/general/surfaceMaterial", "warm");
+        const D2D1_RECT_F offsetPanel = D2D1::RectF(40.0f, 8.0f, 360.0f, 40.0f);
+        const FloatingGlassBar::GlassBackdropContext offsetCtx{
+            factory.Get(), blurBmp.Get(),
+            D2D1::SizeF(offsetPanel.right - offsetPanel.left, offsetPanel.bottom - offsetPanel.top),
+            D2D1::Point2F(offsetPanel.left, offsetPanel.top)};
+        const FloatingGlassBar::ScopedGlassBackdrop scope(&offsetCtx);
+        dcRt->BeginDraw();
+        dcRt->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+        FloatingGlassBar::drawGlassPanel(dcRt.Get(), offsetPanel, 10.0f, true, 1.0f);
+        ASSERT_EQ(dcRt->EndDraw(), S_OK);
+        GdiFlush();
+        const cv::Mat offsetImg(kH, kW, CV_8UC4, bits);
+        // 偏移面板左半 (x=100) 与右半 (x=300) 精准命中各自半区的冷蓝/暗灰背板
+        EXPECT_GT(offsetImg.at<cv::Vec4b>(24, 100)[0], offsetImg.at<cv::Vec4b>(24, 300)[0] + 25);
+
+        // BackdropCache: solid 材质跳过分配；窗口可见且覆盖目标区域时不自拍
+        FloatingGlassBar::BackdropCache cache;
+        cfg.set<std::string>("/general/surfaceMaterial", "solid");
+        EXPECT_FALSE(cache.ensureForScreenRect(dcRt.Get(), RECT{0, 0, 120, 32}, /*windowVisible=*/false));
+        EXPECT_FALSE(cache.valid);
+        EXPECT_EQ(cache.bitmap, nullptr);
+
+        cfg.set<std::string>("/general/surfaceMaterial", "mica");
+        const RECT visibleSelfRc{10, 10, 130, 42};
+        EXPECT_FALSE(cache.ensureForScreenRect(dcRt.Get(), visibleSelfRc, /*windowVisible=*/true, &visibleSelfRc));
+        EXPECT_FALSE(cache.valid);
+    }
+
+    SelectObject(memDc, oldBmp);
+    DeleteObject(dib);
+    DeleteDC(memDc);
+}
+
+TEST(CaptureIssue551RegressionTest, PerToolFillIsolationAndCrossSessionPersistence) {
+    using namespace tools3000::capture;
+
+    // 1. 默认初始值：序号默认实心填充 (true)，矩形 / 椭圆默认空心描边 (false)
+    CaptureState state{};
+    EXPECT_FALSE(state.fillModeForTool(MarkupTool::Rectangle));
+    EXPECT_FALSE(state.fillModeForTool(MarkupTool::Ellipse));
+    EXPECT_TRUE(state.fillModeForTool(MarkupTool::Number));
+    EXPECT_FALSE(state.currentFillMode);
+
+    // 2. 切到序号工具自动同步为实心填充；关闭或再开启序号填充绝不污染矩形与椭圆
+    state.switchToolFamily(state.currentTool, MarkupTool::Number);
+    state.currentTool = MarkupTool::Number;
+    EXPECT_TRUE(state.currentFillMode);
+
+    state.currentFillMode = false;
+    state.saveFillStyleForTool(MarkupTool::Number);
+    EXPECT_FALSE(state.fillModeForTool(MarkupTool::Number));
+    EXPECT_FALSE(state.fillModeForTool(MarkupTool::Rectangle));
+    EXPECT_FALSE(state.fillModeForTool(MarkupTool::Ellipse));
+
+    state.currentFillMode = true;
+    state.saveFillStyleForTool(MarkupTool::Number);
+    state.switchToolFamily(state.currentTool, MarkupTool::Rectangle);
+    state.currentTool = MarkupTool::Rectangle;
+    EXPECT_FALSE(state.currentFillMode);
+    EXPECT_TRUE(state.fillModeForTool(MarkupTool::Number));
+
+    state.switchToolFamily(state.currentTool, MarkupTool::Ellipse);
+    state.currentTool = MarkupTool::Ellipse;
+    EXPECT_FALSE(state.currentFillMode);
+
+    // 3. 在矩形开启填充、修改填充色并关闭边框（防双关隐形），完全不影响椭圆与序号
+    state.switchToolFamily(state.currentTool, MarkupTool::Rectangle);
+    state.currentTool = MarkupTool::Rectangle;
+    state.currentFillMode = true;
+    state.currentShapeBorderEnabled = false;
+    state.currentShapeFillColor = MarkupColor::Blue();
+    state.saveFillStyleForTool(MarkupTool::Rectangle);
+
+    EXPECT_TRUE(state.fillModeForTool(MarkupTool::Rectangle));
+    EXPECT_FALSE(state.shapeBorderEnabledForTool(MarkupTool::Rectangle));
+    EXPECT_EQ(state.shapeFillColorForTool(MarkupTool::Rectangle), MarkupColor::Blue());
+    EXPECT_FALSE(state.fillModeForTool(MarkupTool::Ellipse));
+    EXPECT_TRUE(state.shapeBorderEnabledForTool(MarkupTool::Ellipse));
+    EXPECT_TRUE(state.fillModeForTool(MarkupTool::Number));
+
+    // 通过 StylePopover 选中已有矩形图元关闭填充：仅改矩形槽位并自动保底开启边框防隐形，不污染椭圆与序号
+    cv::Mat baseImg(320, 480, CV_8UC3, cv::Scalar(240, 240, 240));
+    state.markup.setBaseImage(baseImg);
+    auto* rectElem = state.markup.drawRectangle(cv::Point(40, 40), cv::Point(180, 120), MarkupColor::Blue(), 4.0f);
+    ASSERT_NE(rectElem, nullptr);
+    rectElem->fill = true;
+    rectElem->hasCustomOutline = true;
+    rectElem->outlineThickness = 0.0f;
+    rectElem->isActive = true;
+    state.activeElement = rectElem;
+    openStylePopover(state, StylePopoverType::ShapeFill, D2D1::RectF(100, 100, 140, 128), false);
+    layoutStylePopover(state, D2D1::SizeF(1920, 1080), 1.0f);
+    int fillSwitchIdx = -1;
+    for (int i = 0; i < static_cast<int>(state.stylePopover.hitItems.size()); ++i) {
+        if (state.stylePopover.hitItems[static_cast<size_t>(i)].kind == StylePopoverHitKind::EnableSwitch) {
+            fillSwitchIdx = i;
+            break;
+        }
+    }
+    ASSERT_GE(fillSwitchIdx, 0);
+    bool dirty = false;
+    EXPECT_EQ(applyStylePopoverItem(state, fillSwitchIdx, dirty), StylePopoverCommitResult::Applied);
+    EXPECT_FALSE(state.fillModeForTool(MarkupTool::Rectangle));
+    EXPECT_TRUE(state.shapeBorderEnabledForTool(MarkupTool::Rectangle)); // 防双关隐形自动开启边框
+    EXPECT_FALSE(state.fillModeForTool(MarkupTool::Ellipse));
+    EXPECT_TRUE(state.fillModeForTool(MarkupTool::Number));
+
+    // 4. 跨会话持久化：Rectangle=true, Ellipse=false, Number=false 完整落盘与恢复 + 旧配置兼容回退
+    const auto tempCfgDir = std::filesystem::temp_directory_path() /
+        (L"Tools3000Issue551Prefs_" + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    std::filesystem::remove_all(tempCfgDir, ec);
+    struct TempDirCleanup {
+        std::filesystem::path dir;
+        ~TempDirCleanup() {
+            tools3000::core::ConfigManager::instance().shutdown();
+            std::error_code rmEc;
+            std::filesystem::remove_all(dir, rmEc);
+        }
+    } guard{tempCfgDir};
+
+    auto& cfg = tools3000::core::ConfigManager::instance();
+    ASSERT_TRUE(cfg.initialize(tempCfgDir));
+
+    CaptureState saved{};
+    saved.rectangleFillStyle.fillMode = true;
+    saved.rectangleFillStyle.shapeBorderEnabled = false;
+    saved.rectangleFillStyle.shapeFillColor = MarkupColor::Green();
+    saved.ellipseFillStyle.fillMode = false;
+    saved.ellipseFillStyle.shapeBorderEnabled = true;
+    saved.numberFillStyle.fillMode = false;
+    saved.currentTool = MarkupTool::Ellipse;
+    saved.loadFillStyleForTool(saved.currentTool);
+    saveUserMarkupPreferences(saved);
+    ASSERT_TRUE(cfg.flush());
+
+    cfg.shutdown();
+    ASSERT_TRUE(cfg.initialize(tempCfgDir));
+
+    CaptureState reloaded{};
+    loadUserMarkupPreferencesFromConfig(reloaded);
+    EXPECT_TRUE(reloaded.fillModeForTool(MarkupTool::Rectangle));
+    EXPECT_FALSE(reloaded.shapeBorderEnabledForTool(MarkupTool::Rectangle));
+    EXPECT_EQ(reloaded.shapeFillColorForTool(MarkupTool::Rectangle), MarkupColor::Green());
+    EXPECT_FALSE(reloaded.fillModeForTool(MarkupTool::Ellipse));
+    EXPECT_TRUE(reloaded.shapeBorderEnabledForTool(MarkupTool::Ellipse));
+    EXPECT_FALSE(reloaded.fillModeForTool(MarkupTool::Number));
+    // 默认工具为 Rectangle，加载后 currentFillMode 精确对齐 Rectangle 槽位
+    EXPECT_TRUE(reloaded.currentFillMode);
+
+    // 切到 Ellipse / Number 验证独立状态无串台
+    reloaded.switchToolFamily(reloaded.currentTool, MarkupTool::Ellipse);
+    reloaded.currentTool = MarkupTool::Ellipse;
+    EXPECT_FALSE(reloaded.currentFillMode);
+    reloaded.switchToolFamily(reloaded.currentTool, MarkupTool::Number);
+    reloaded.currentTool = MarkupTool::Number;
+    EXPECT_FALSE(reloaded.currentFillMode);
+
+    // 5. 老配置向后兼容（仅存在旧 /capture/markup/fillMode=false，无 toolStyles）：
+    //    Rectangle/Ellipse 回退读取旧 fillMode，Number 保持默认 true
+    const auto legacyCfgDir = std::filesystem::temp_directory_path() /
+        (L"Tools3000Issue551Legacy_" + std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::remove_all(legacyCfgDir, ec);
+    struct LegacyCleanup {
+        std::filesystem::path dir;
+        ~LegacyCleanup() {
+            std::error_code rmEc;
+            std::filesystem::remove_all(dir, rmEc);
+        }
+    } legacyGuard{legacyCfgDir};
+    cfg.shutdown();
+    ASSERT_TRUE(cfg.initialize(legacyCfgDir));
+    ASSERT_TRUE(cfg.set<bool>("/capture/markup/fillMode", false));
+    ASSERT_TRUE(cfg.flush());
+
+    CaptureState fromLegacy{};
+    loadUserMarkupPreferencesFromConfig(fromLegacy);
+    EXPECT_FALSE(fromLegacy.fillModeForTool(MarkupTool::Rectangle));
+    EXPECT_FALSE(fromLegacy.fillModeForTool(MarkupTool::Ellipse));
+    EXPECT_TRUE(fromLegacy.fillModeForTool(MarkupTool::Number));
+
+    // 6. 端到端 ToggleFill 槽位切换与工具栏按钮高亮验证（Number / Rectangle / Ellipse 彻底独立隔离）
+    {
+        CaptureState cmdState{};
+        cmdState.mode = OverlayMode::Screenshot;
+        cmdState.state = OverlayState::Selected;
+        cmdState.isMarkupToolActive = true;
+        cmdState.dragStart = {10, 10};
+        cmdState.dragEnd = {600, 400};
+        const D2D1_RECT_F sel = D2D1::RectF(10.0f, 10.0f, 600.0f, 400.0f);
+        const D2D1_SIZE_F surf = D2D1::SizeF(1920.0f, 1080.0f);
+
+        auto switchTool = [&](MarkupTool tool) {
+            cmdState.switchToolFamily(cmdState.currentTool, tool);
+            cmdState.currentTool = tool;
+        };
+
+        // 切至序号：默认实心填充 (true)，工具栏 ToggleFill 按钮高亮
+        switchTool(MarkupTool::Number);
+        EXPECT_TRUE(cmdState.currentFillMode);
+        cmdState.toolbarLayoutValid = false;
+        rebuildCaptureToolbar(cmdState, sel, surf);
+        bool sawNumberToggleFillSelected = false;
+        for (const auto& btn : cmdState.secondaryToolbarButtons) {
+            if (btn.command == ToolbarCommand::ToggleFill && btn.tool == MarkupTool::Number) {
+                sawNumberToggleFillSelected = isToolbarButtonSelected(btn, cmdState);
+            }
+        }
+        EXPECT_TRUE(sawNumberToggleFillSelected);
+
+        // 关闭再开启序号填充 -> 仅影响序号，完全不污染矩形与椭圆
+        MarkupTool targetTool = MarkupTool::Rectangle;
+        EXPECT_FALSE(cmdState.toggleFillModeForTool(MarkupTool::Number, &targetTool));
+        EXPECT_EQ(targetTool, MarkupTool::Number);
+        EXPECT_FALSE(cmdState.currentFillMode);
+        EXPECT_FALSE(cmdState.fillModeForTool(MarkupTool::Number));
+        EXPECT_FALSE(cmdState.fillModeForTool(MarkupTool::Rectangle));
+        EXPECT_FALSE(cmdState.fillModeForTool(MarkupTool::Ellipse));
+
+        EXPECT_TRUE(cmdState.toggleFillModeForTool(MarkupTool::Number, &targetTool));
+        EXPECT_TRUE(cmdState.currentFillMode);
+        EXPECT_TRUE(cmdState.fillModeForTool(MarkupTool::Number));
+
+        // 切到矩形并开启填充 -> 椭圆保持 false，序号保持 true
+        switchTool(MarkupTool::Rectangle);
+        EXPECT_FALSE(cmdState.currentFillMode);
+        EXPECT_TRUE(cmdState.toggleFillModeForTool(MarkupTool::Rectangle, &targetTool));
+        EXPECT_EQ(targetTool, MarkupTool::Rectangle);
+        EXPECT_TRUE(cmdState.currentFillMode);
+        EXPECT_TRUE(cmdState.fillModeForTool(MarkupTool::Rectangle));
+        EXPECT_FALSE(cmdState.fillModeForTool(MarkupTool::Ellipse));
+        EXPECT_TRUE(cmdState.fillModeForTool(MarkupTool::Number));
+
+        // 切到椭圆 -> 保持空心 false，且矩形/序号槽位原封不动
+        switchTool(MarkupTool::Ellipse);
+        EXPECT_FALSE(cmdState.currentFillMode);
+        EXPECT_TRUE(cmdState.fillModeForTool(MarkupTool::Rectangle));
+        EXPECT_FALSE(cmdState.fillModeForTool(MarkupTool::Ellipse));
+        EXPECT_TRUE(cmdState.fillModeForTool(MarkupTool::Number));
+    }
+}
+
+TEST(CaptureIssue554RegressionTest, ArrowCtrlArrowContinuousNudgeModifierHealAndModalFocusRecovery) {
+    using namespace tools3000::capture;
+
+    // 1. 无选区 (Selecting) 阶段：Arrow -> Ctrl+Arrow -> Arrow 连续微调全链路（1px -> 10px -> 1px）
+    CaptureKeyContext selectingCtx{};
+    selectingCtx.mode = OverlayMode::Screenshot;
+    selectingCtx.overlayState = OverlayState::Selecting;
+
+    const auto selStep1 = CaptureShortcutPolicy::resolveKeyDown(selectingCtx, VK_RIGHT, false, false, false);
+    EXPECT_EQ(selStep1.action, CaptureShortcutAction::MoveCursorPixels);
+    EXPECT_EQ(selStep1.dx, 1);
+    EXPECT_EQ(selStep1.dy, 0);
+
+    const auto selCtrlStep = CaptureShortcutPolicy::resolveKeyDown(selectingCtx, VK_RIGHT, true, false, false);
+    EXPECT_EQ(selCtrlStep.action, CaptureShortcutAction::MoveCursorPixels);
+    EXPECT_EQ(selCtrlStep.dx, 10);
+    EXPECT_EQ(selCtrlStep.dy, 0);
+
+    const auto selStep2 = CaptureShortcutPolicy::resolveKeyDown(selectingCtx, VK_DOWN, false, false, false);
+    EXPECT_EQ(selStep2.action, CaptureShortcutAction::MoveCursorPixels);
+    EXPECT_EQ(selStep2.dx, 0);
+    EXPECT_EQ(selStep2.dy, 1);
+
+    // 2. 已选区 (Selected) 阶段：Arrow -> Ctrl+Arrow -> Arrow 连续微调选区并校验真实矩形几何增量
+    CaptureKeyContext selectedCtx{};
+    selectedCtx.mode = OverlayMode::Screenshot;
+    selectedCtx.overlayState = OverlayState::Selected;
+
+    RECT rect{100, 100, 400, 300};
+    auto applyNudge = [&](WPARAM vk, bool ctrl) {
+        const auto d = CaptureShortcutPolicy::resolveKeyDown(selectedCtx, vk, ctrl, false, false);
+        ASSERT_EQ(d.action, CaptureShortcutAction::NudgeSelectionOrElement);
+        rect = resolveAdjustedSelectionRect(rect, HitArea::Body, d.dx, d.dy, AspectRatioPreset::Free, 1920.0f, 1080.0f, 8.0f);
+    };
+    applyNudge(VK_RIGHT, false); // +1
+    EXPECT_EQ(rect.left, 101);
+    applyNudge(VK_RIGHT, true);  // +10
+    EXPECT_EQ(rect.left, 111);
+    applyNudge(VK_LEFT, false);  // -1
+    EXPECT_EQ(rect.left, 110);
+    applyNudge(VK_DOWN, true);   // +10
+    EXPECT_EQ(rect.top, 110);
+    applyNudge(VK_UP, false);    // -1
+    EXPECT_EQ(rect.top, 109);
+
+    // 3. 修饰键防粘滞纯策略校验：
+    //    3a) 失焦/钩子丢 KEYUP 导致 GetKeyState(VK_CONTROL / VK_MENU / VK_LWIN) 卡死为 true，但实时物理键已松开且队列无 KEYUP -> 立即清零并上报自愈
+    {
+        CaptureRawModifierState staleCtrlAndAlt{};
+        staleCtrlAndAlt.ctrlThreadDown = true;
+        staleCtrlAndAlt.ctrlAsyncDown = false;
+        staleCtrlAndAlt.altThreadDown = true;
+        staleCtrlAndAlt.altAsyncDown = false;
+        staleCtrlAndAlt.hasPendingKeyUpInQueue = false;
+        const auto norm = CaptureShortcutPolicy::resolveLiveModifierKeys(staleCtrlAndAlt);
+        EXPECT_FALSE(norm.ctrl);
+        EXPECT_FALSE(norm.alt);
+        EXPECT_TRUE(norm.staleCtrlDetected);
+        EXPECT_TRUE(norm.staleAltDetected);
+        EXPECT_TRUE(norm.anyStaleDetected());
+
+        // 归一化后单按方向键与 WASD 100% 恢复为 1px 精细微调（不会被残留 Ctrl+Alt 静默吞掉）
+        const auto recoveredArrow = CaptureShortcutPolicy::resolveKeyDown(selectedCtx, VK_RIGHT, norm.ctrl, norm.shift, norm.alt, CaptureActionShortcuts::defaults(), norm.win);
+        EXPECT_EQ(recoveredArrow.action, CaptureShortcutAction::NudgeSelectionOrElement);
+        EXPECT_EQ(recoveredArrow.dx, 1);
+        const auto recoveredWasd = CaptureShortcutPolicy::resolveKeyDown(selectedCtx, 'D', norm.ctrl, norm.shift, norm.alt, CaptureActionShortcuts::defaults(), norm.win);
+        EXPECT_EQ(recoveredWasd.action, CaptureShortcutAction::NudgeSelectionOrElement);
+        EXPECT_EQ(recoveredWasd.dx, 1);
+    }
+
+    //    3b) 极速连按 Ctrl+Arrow（物理 Ctrl 提前 2ms 松开，但 WM_KEYUP 仍在线程队列排队）-> 保留本次组合键语义不丢键
+    {
+        CaptureRawModifierState fastCombo{};
+        fastCombo.ctrlThreadDown = true;
+        fastCombo.ctrlAsyncDown = false;
+        fastCombo.hasPendingKeyUpInQueue = true;
+        const auto norm = CaptureShortcutPolicy::resolveLiveModifierKeys(fastCombo);
+        EXPECT_TRUE(norm.ctrl);
+        EXPECT_FALSE(norm.staleCtrlDetected);
+    }
+
+    //    3c) WM_SYSKEYDOWN 但 Alt 上下文位为 0（如 F10）不误判为 Alt 按下
+    {
+        CaptureRawModifierState sysF10{};
+        sysF10.isSysKeyMessage = true;
+        sysF10.sysKeyAltContextBit = false;
+        const auto norm = CaptureShortcutPolicy::resolveLiveModifierKeys(sysF10);
+        EXPECT_FALSE(norm.alt);
+    }
+
+    // 4. 模态截图意外失焦恢复策略校验：仅在纯模态截屏态意外失焦时拉回焦点，绝不与合法弹窗/非模态贴图编辑/文字编辑抢焦
+    using Ctx = CaptureOverlayFocusPolicy::ModalFocusRecoveryContext;
+    EXPECT_TRUE(CaptureOverlayFocusPolicy::shouldReclaimModalFocusOnDeactivate(
+        Ctx{true, false, false, false, false, false}));
+    EXPECT_FALSE(CaptureOverlayFocusPolicy::shouldReclaimModalFocusOnDeactivate(
+        Ctx{false, false, false, false, false, false})); // Idle
+    EXPECT_FALSE(CaptureOverlayFocusPolicy::shouldReclaimModalFocusOnDeactivate(
+        Ctx{true, true, false, false, false, false}));  // 非模态贴图编辑
+    EXPECT_FALSE(CaptureOverlayFocusPolicy::shouldReclaimModalFocusOnDeactivate(
+        Ctx{true, false, true, false, false, false}));  // 系统颜色框/保存框活跃
+    EXPECT_FALSE(CaptureOverlayFocusPolicy::shouldReclaimModalFocusOnDeactivate(
+        Ctx{true, false, false, true, false, false}));  // 快捷键编辑浮窗活跃
+    EXPECT_FALSE(CaptureOverlayFocusPolicy::shouldReclaimModalFocusOnDeactivate(
+        Ctx{true, false, false, false, true, false}));  // 文字编辑（允许剪贴板插字）
+    EXPECT_FALSE(CaptureOverlayFocusPolicy::shouldReclaimModalFocusOnDeactivate(
+        Ctx{true, false, false, false, false, true}));  // 激活本覆盖层自有子窗
+}
+
+TEST(CaptureIssue552RegressionTest, ScrollCaptureToolbarTooltipRemovesObsoleteHoverHint) {
+    using namespace tools3000::capture;
+
+    const auto tempCfgDir = std::filesystem::temp_directory_path() /
+        (L"Tools3000Issue552Tip_" + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    std::filesystem::remove_all(tempCfgDir, ec);
+    struct TempDirCleanup {
+        std::filesystem::path dir;
+        ~TempDirCleanup() {
+            tools3000::core::ConfigManager::instance().shutdown();
+            std::error_code rmEc;
+            std::filesystem::remove_all(dir, rmEc);
+        }
+    } guard{tempCfgDir};
+
+    ASSERT_TRUE(tools3000::core::ConfigManager::instance().initialize(tempCfgDir));
+
+    ToolbarButton scrollBtn{};
+    scrollBtn.command = ToolbarCommand::ScrollCapture;
+
+    const std::wstring zhTip = tooltipForButton(scrollBtn, true);
+    const std::wstring enTip = tooltipForButton(scrollBtn, false);
+
+    EXPECT_EQ(zhTip, L"长截图 (Ctrl+L)");
+    EXPECT_EQ(enTip, L"Scrolling Capture (Ctrl+L)");
+    EXPECT_EQ(zhTip.find(L"悬停可选"), std::wstring::npos);
+    EXPECT_EQ(zhTip.find(L"纵向"), std::wstring::npos);
+    EXPECT_EQ(enTip.find(L"Hover for vertical"), std::wstring::npos);
 }

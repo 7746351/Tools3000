@@ -63,6 +63,7 @@ mod query_guards;
 mod query_pipeline;
 mod render;
 mod render_overlays;
+pub(crate) mod seasonal_decorations;
 mod viewport_store;
 
 pub use calculator::{eval_quick_calculator, CalcKind, CalcResult};
@@ -117,10 +118,14 @@ pub(in self) use query_pipeline::{
     notify_search_window_shown_only, parse_hit_from_json, parse_pinned_searches_from_value,
     request_search_service_warmup, should_defer_initial_empty_search,
     should_warmup_service_on_window_show, is_service_standby_state,
-    should_show_prefs_first_run_hint,
+    resolve_default_launch_scope,
+    should_apply_default_launch_scope, should_show_prefs_first_run_hint,
     sort_hits, strip_leading_category_prefix, tokenize_quote_aware,
-    LiveWatchRefreshGuard, SettingsFetchSingleflight,
+    LiveWatchRefreshGuard, ResolvedDefaultLaunchScope, SettingsFetchSingleflight,
+    DEFAULT_LAUNCH_CATEGORY_IDS,
 };
+#[cfg(test)]
+use query_guards::resolved_pinned_search_category;
 
 pub(in self) use search_column_modals::{ColumnManagerModalState, PropertyPickerModalState};
 pub(in self) use search_overlays::{
@@ -158,12 +163,16 @@ pub(in self) use crate::typography::{
     current_ui_scale_factor, fpx, parse_ui_scale_shortcut_delta, scale_dim, spx, TYPE_BODY,
     TYPE_CAPTION, TYPE_DISPLAY, TYPE_TITLE,
 };
+pub(in self) use crate::floating_dropdown::{
+    compute_floating_dropdown_layout, exact_rows_heights, render_floating_menu_scroll_body,
+    FloatingDropdownInput, SCROLLBAR_GUTTER_PX,
+};
 pub(in self) use crate::ui_primitives::{
     clear_search_capsule, desktop_status_bar, flat_divider, floating_shadows, kbd_cap_compact,
     kbd_combo_compact, menu_shortcut_hint, svg_squircle, t3k_btn_icon, t3k_button, t3k_input,
     t3k_input_bare, t3k_textarea, titlebar_clickable, titlebar_safe_content_row,
     tools3000_brand_logo, BTN_H_COMPACT, BTN_H_STANDARD, R_CARD, R_CHIP, R_CONTROL, R_OVERLAY,
-    TITLEBAR_H,
+    STATUSBAR_H, TITLEBAR_H,
 };
 pub(in self) use crate::window_shell::{
     find_own_window_by_title, hide_own_window_by_title, is_foreground_exempt_from_search_blur,
@@ -284,6 +293,7 @@ enum AsyncUiUpdate {
         not_found: bool,
     },
     MicroGuidesLoaded(crate::views::micro_guide::MicroGuideStore),
+    GeneralSeasonalLoaded(Value),
 }
 
 #[derive(Debug, Clone)]
@@ -370,6 +380,9 @@ pub struct SearchAppView {
     uipi_drop_bridge_installed: bool,
     context_menu: Option<ContextMenuState>,
     context_menu_active_idx: usize,
+    context_menu_scroll_handle: ScrollHandle,
+    context_menu_scroll_key: std::cell::RefCell<Option<(String, i32, i32)>>,
+    last_viewport_size: (f32, f32),
     inline_rename: Option<InlineRename>,
     restore_query_focus: bool,
     results_focus: gpui_kit::FocusHandle,
@@ -451,6 +464,9 @@ pub struct SearchAppView {
     region: tools3000_settings_model::region::RegionProfile,
     settings: SearchUserSettings,
     initial_settings_loaded: bool,
+    pending_apply_default_scope_on_settings_sync: bool,
+    last_applied_launch_scope: Option<ResolvedDefaultLaunchScope>,
+    pending_sync_query_input_and_placeholder: bool,
     local_empty_query_override: Option<(bool, Instant)>,
     settings_fetch_singleflight: SettingsFetchSingleflight,
     db_stats: DbStatsInfo,
@@ -472,6 +488,13 @@ pub struct SearchAppView {
     micro_guides: crate::views::micro_guide::MicroGuideStore,
     search_home_guide_visible: bool,
     search_home_guide_counted: bool,
+
+    // 离线节日点缀状态与极低频动效控制
+    seasonal_region_code: String,
+    seasonal_reduced_motion: bool,
+    seasonal_entrance_epoch: u64,
+    seasonal_snow_tick: u64,
+    seasonal_snow_loop_active: bool,
 
     // 异步回包队列
     async_queue: Arc<Mutex<VecDeque<AsyncUiUpdate>>>,
@@ -643,6 +666,8 @@ impl SearchAppView {
 
         // 2. 窗口拖拽/缩放实时记忆（220ms 防抖异步落盘，0 掉帧且绝不漏记任何拖拽与尺寸修改）
         subs.push(cx.observe_window_bounds(window, |this, window, cx| {
+            let vp = window.viewport_size();
+            this.last_viewport_size = (f32::from(vp.width), f32::from(vp.height));
             let color_changed =
                 crate::window_shell::sync_color_profile_for_window_title(SEARCH_WINDOW_TITLE);
             let scale_changed = sync_ui_scale_for_window_title(SEARCH_WINDOW_TITLE);
@@ -823,6 +848,8 @@ impl SearchAppView {
                 InputEvent::Change => {
                     let next = state.read(cx).value().to_string();
                     if next != this.query {
+                        this.pending_apply_default_scope_on_settings_sync = false;
+                        this.last_applied_launch_scope = None;
                         // 空框直接键入 `?` / `？` 时，立即丝滑呼出语法速查浮层并保持搜索框干净
                         if this.query.is_empty()
                             && (next == "?" || next == "？")
@@ -1042,6 +1069,7 @@ impl SearchAppView {
 
         let calc_initial = eval_quick_calculator(&init_q);
         let init_highlights = extract_highlight_keywords(&init_q);
+        let has_explicit_launch_args = !init_q.trim().is_empty() || init_scope.is_some();
         let mut view = Self {
             dark,
             accent,
@@ -1097,6 +1125,12 @@ impl SearchAppView {
             uipi_drop_bridge_installed: false,
             context_menu: None,
             context_menu_active_idx: 0,
+            context_menu_scroll_handle: ScrollHandle::new(),
+            context_menu_scroll_key: std::cell::RefCell::new(None),
+            last_viewport_size: {
+                let vp = window.viewport_size();
+                (f32::from(vp.width), f32::from(vp.height))
+            },
             inline_rename: None,
             restore_query_focus: false,
             results_focus: cx.focus_handle(),
@@ -1166,6 +1200,9 @@ impl SearchAppView {
             region: tools3000_settings_model::region::RegionProfile::Global,
             settings: SearchUserSettings::default(),
             initial_settings_loaded: false,
+            pending_apply_default_scope_on_settings_sync: !has_explicit_launch_args,
+            last_applied_launch_scope: None,
+            pending_sync_query_input_and_placeholder: false,
             local_empty_query_override: None,
             settings_fetch_singleflight: SettingsFetchSingleflight::default(),
             db_stats: DbStatsInfo::default(),
@@ -1183,6 +1220,11 @@ impl SearchAppView {
             micro_guides: crate::views::micro_guide::MicroGuideStore::default(),
             search_home_guide_visible: !is_ipc_connected(),
             search_home_guide_counted: false,
+            seasonal_region_code: "global".to_string(),
+            seasonal_reduced_motion: seasonal_decorations::system_prefers_reduced_motion(),
+            seasonal_entrance_epoch: 1,
+            seasonal_snow_tick: 0,
+            seasonal_snow_loop_active: false,
             async_queue,
             pump_active: false,
             query_input,
@@ -1218,6 +1260,8 @@ impl SearchAppView {
         view.fetch_db_stats(cx);
         view.fetch_system_drives(cx);
         view.fetch_micro_guides(cx);
+        view.fetch_general_seasonal_settings(cx);
+        view.sync_seasonal_motion_loop(cx);
         view.start_live_watch_loop(cx);
         // Issue #318：联机冷启且当前为空输入无目录作用域时，等待首次 search.getSettings 回包后再决定
         // 展示「快捷启动页」还是「全部文件」，彻底杜绝本地默认值 empty_query_show_all=true 抢跑拉全盘列表！
@@ -1274,6 +1318,8 @@ impl SearchAppView {
     }
 
     pub fn refocus_query_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let vp = window.viewport_size();
+        self.last_viewport_size = (f32::from(vp.width), f32::from(vp.height));
         let should_select_all = !self.query.is_empty();
         self.query_input.update(cx, |st, cx| {
             st.focus(window, cx);
@@ -1308,11 +1354,16 @@ impl SearchAppView {
         cx: &mut Context<Self>,
     ) {
         self.window_visible = true;
+        let vp = window.viewport_size();
+        self.last_viewport_size = (f32::from(vp.width), f32::from(vp.height));
         self.shown_at = Instant::now();
         self.hidden_at = None;
         self.warm_trimmed_after_hide = false;
         self.selected_idx = None;
         self.context_menu = None;
+        *self.context_menu_scroll_key.borrow_mut() = None;
+        self.context_menu_scroll_handle
+            .set_offset(gpui_kit::point(px(0.0), px(0.0)));
         self.column_menu = None;
         self.column_resize_drag = None;
         self.column_reorder_drag = None;
@@ -1333,11 +1384,64 @@ impl SearchAppView {
         self.pinned_popover_open = false;
         self.ensure_elevated_uipi_drop_bridge();
         notify_search_window_shown_only();
-        let next_q_preview = initial_query.as_deref().unwrap_or(self.query.as_str());
+
+        let explicit_initial_query = initial_query.filter(|q| !q.is_empty());
+        let had_non_empty_initial_query = explicit_initial_query.is_some();
+        let mut applied_pinned_launch_scope = false;
+        let mut launch_scope_triggered = false;
+        let mut cleared_by_setting = false;
+
+        if let Some(q) = explicit_initial_query {
+            self.pending_apply_default_scope_on_settings_sync = false;
+            self.last_applied_launch_scope = None;
+            self.query = q.clone();
+            self.query_input.update(cx, |st, cx| {
+                st.set_value(q, window, cx);
+            });
+        } else {
+            if self.settings.clear_query_on_show && !self.query.is_empty() {
+                self.query.clear();
+                self.query_input.update(cx, |st, cx| {
+                    st.set_value(String::new(), window, cx);
+                });
+                cleared_by_setting = true;
+            }
+            if should_apply_default_launch_scope(
+                false,
+                self.folder_scope.is_some(),
+                &self.query,
+                self.folder_scope.as_deref(),
+                self.active_web_engine_id.is_some(),
+            ) {
+                if self.initial_settings_loaded {
+                    let resolved = resolve_default_launch_scope(&self.settings);
+                    applied_pinned_launch_scope =
+                        matches!(resolved, ResolvedDefaultLaunchScope::PinnedSearch(_));
+                    launch_scope_triggered =
+                        self.apply_resolved_default_launch_scope_state(&resolved);
+                    self.pending_sync_query_input_and_placeholder = false;
+                    let synced_q = self.query.clone();
+                    self.query_input.update(cx, |st, cx| {
+                        if st.value().to_string() != synced_q {
+                            st.set_value(synced_q, window, cx);
+                        }
+                    });
+                    self.last_applied_launch_scope = Some(resolved);
+                    self.pending_apply_default_scope_on_settings_sync = true;
+                } else {
+                    self.last_applied_launch_scope = None;
+                    self.pending_apply_default_scope_on_settings_sync = true;
+                }
+            } else {
+                self.pending_apply_default_scope_on_settings_sync = false;
+                self.last_applied_launch_scope = None;
+            }
+        }
+
         if self.initial_settings_loaded
             && should_warmup_service_on_window_show(
                 &self.settings,
-                next_q_preview,
+                &self.query,
                 self.folder_scope.is_some(),
                 self.category,
                 self.search_mode,
@@ -1351,23 +1455,32 @@ impl SearchAppView {
         self.fetch_search_history(cx);
         self.search_home_guide_counted = false;
         self.fetch_micro_guides(cx);
+        self.seasonal_reduced_motion = seasonal_decorations::system_prefers_reduced_motion();
+        self.seasonal_entrance_epoch = self.seasonal_entrance_epoch.wrapping_add(1);
+        self.fetch_general_seasonal_settings(cx);
+        self.sync_seasonal_motion_loop(cx);
 
-        let mut had_non_empty_initial_query = false;
-        if let Some(q) = initial_query {
-            if !q.is_empty() {
-                had_non_empty_initial_query = true;
-                self.query = q.clone();
-                self.query_input.update(cx, |st, cx| {
-                    st.set_value(q, window, cx);
-                });
+        if had_non_empty_initial_query {
+            self.trigger_search(cx);
+        } else if launch_scope_triggered || cleared_by_setting {
+            let is_bare_empty_quick_launch = self.category == "all"
+                && self.query.trim().is_empty()
+                && self.folder_scope.is_none()
+                && !self.settings.empty_query_show_all;
+            if is_bare_empty_quick_launch {
+                self.query_seq = self.query_seq.wrapping_add(1);
+                self.close_active_viewport_session();
+                self.results.clear();
+                self.elapsed_ms = 0;
+                self.searching = false;
+                self.service_initializing = false;
+                self.error_banner = None;
+                self.selected_idx = None;
+                self.vscroll_row_pos = 0.0;
+                self.var_vscroll_px = 0.0;
+            } else {
                 self.trigger_search(cx);
             }
-        } else if self.settings.clear_query_on_show && !self.query.is_empty() {
-            self.query.clear();
-            self.query_input.update(cx, |st, cx| {
-                st.set_value(String::new(), window, cx);
-            });
-            self.trigger_search(cx);
         } else if !scope_already_triggered
             && !self.has_any_rows()
             && !should_defer_initial_empty_search(
@@ -1378,7 +1491,8 @@ impl SearchAppView {
             )
             && (self.settings.empty_query_show_all
                 || !self.query.trim().is_empty()
-                || self.folder_scope.is_some())
+                || self.folder_scope.is_some()
+                || self.category != "all")
         {
             // 隐藏释放会话缓冲后，再次呼出搜索无缝恢复全量/当前检索视图
             self.trigger_search(cx);
@@ -1393,7 +1507,9 @@ impl SearchAppView {
             }
         }
         self.sync_input_placeholder(window, cx);
-        let should_select_all = !had_non_empty_initial_query && !self.query.is_empty();
+        let should_select_all = !had_non_empty_initial_query
+            && !applied_pinned_launch_scope
+            && !self.query.is_empty();
         self.query_input.update(cx, |st, cx| {
             st.focus(window, cx);
             if should_select_all {
@@ -1416,6 +1532,8 @@ impl SearchAppView {
         if self.folder_scope == normalized {
             return false;
         }
+        self.pending_apply_default_scope_on_settings_sync = false;
+        self.last_applied_launch_scope = None;
         self.folder_scope = normalized;
         if self.folder_scope.is_some()
             && (self.category == "app" || self.category == "bookmark" || self.category == "system")
@@ -1498,6 +1616,9 @@ impl SearchAppView {
         self.hidden_at = Some(Instant::now());
         self.warm_trimmed_after_hide = false;
         self.context_menu = None;
+        *self.context_menu_scroll_key.borrow_mut() = None;
+        self.context_menu_scroll_handle
+            .set_offset(gpui_kit::point(px(0.0), px(0.0)));
         self.column_menu = None;
         self.column_resize_drag = None;
         self.column_reorder_drag = None;
@@ -1724,8 +1845,10 @@ impl SearchAppView {
             "appearance:changed" => {
                 if let Some(sc) = payload.get("uiScale").and_then(Value::as_str) {
                     apply_appearance_ui_scale_update(sc, Some(window), cx);
-                    cx.notify();
                 }
+                self.apply_general_seasonal_payload(payload, cx);
+                self.fetch_general_seasonal_settings(cx);
+                cx.notify();
             }
             "search:settingsChanged" => {
                 if let Some(ps) = payload.get("previewShortcut").and_then(Value::as_str) {
@@ -1819,3 +1942,239 @@ impl SearchAppView {
 
 #[cfg(test)]
 mod tests;
+
+const CTX_MENU_ROW_H: f32 = 27.0;
+const CTX_MENU_ROW_GAP: f32 = 2.0;
+const CTX_MENU_LIST_PAD_Y_EACH: f32 = 4.0;
+const CTX_MENU_HEADER_H: f32 = 26.0;
+const CTX_MENU_MIN_W: f32 = 276.0;
+const CTX_MENU_MAX_W: f32 = 356.0;
+const CTX_MENU_EDGE_MARGIN: f32 = 8.0;
+const CTX_MENU_SAFE_PAD_Y: f32 = 6.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
+struct SearchContextMenuLayout {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub panel_h: f32,
+    pub list_h: f32,
+    pub header_h: f32,
+    pub visible_rows: usize,
+    pub scrollable: bool,
+    pub opened_above: bool,
+}
+
+/// 求解搜索右键菜单的精确浮层几何：
+/// - 垂直方向严格夹紧于 `[top_safe_inset, viewport_h - bottom_safe_inset]`；
+/// - 窗口安全区放得下全量菜单时优先向下展开，底部空间不足自动向上翻转或贴安全边上移且免滚动条；
+/// - 非全屏/矮窗口本身矮于全量菜单时，复用 `floating_dropdown` SSOT 收缩为精确整数可见行并启用常驻滚动条。
+#[allow(clippy::too_many_arguments)]
+fn compute_search_context_menu_layout(
+    anchor_x: f32,
+    anchor_y: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+    item_count: usize,
+    row_h: f32,
+    row_gap: f32,
+    list_pad_y: f32,
+    header_row_h: f32,
+    top_safe_inset: f32,
+    bottom_safe_inset: f32,
+    min_w: f32,
+    max_w: f32,
+    edge_margin: f32,
+    rtl: bool,
+) -> SearchContextMenuLayout {
+    let count = item_count.max(1);
+    let border_y = 2.0_f32;
+    let header_chrome_h = header_row_h + 1.0;
+    let margin = edge_margin.max(4.0);
+    let total_safe_h = (viewport_h - top_safe_inset - bottom_safe_inset).max(0.0);
+
+    let (full_body_h, full_list_h) = exact_rows_heights(count, row_h, row_gap, list_pad_y, border_y);
+    let full_panel_h = full_body_h + header_chrome_h;
+
+    let (y, panel_h, list_h, visible_rows, scrollable, opened_above) =
+        if full_panel_h <= total_safe_h + 0.5 {
+            let avail_below = (viewport_h - bottom_safe_inset - anchor_y).max(0.0);
+            let avail_above = (anchor_y - top_safe_inset).max(0.0);
+            let (raw_y, above) = if avail_below >= full_panel_h - 0.5 {
+                (anchor_y, false)
+            } else if avail_above >= full_panel_h - 0.5 {
+                (anchor_y - full_panel_h, true)
+            } else {
+                (
+                    viewport_h - bottom_safe_inset - full_panel_h,
+                    avail_above > avail_below,
+                )
+            };
+            let max_y = (viewport_h - bottom_safe_inset - full_panel_h).max(top_safe_inset);
+            (
+                raw_y.clamp(top_safe_inset, max_y).round(),
+                full_panel_h,
+                full_list_h,
+                count,
+                false,
+                above,
+            )
+        } else {
+            let dd = compute_floating_dropdown_layout(&FloatingDropdownInput {
+                trigger_x: anchor_x,
+                trigger_y: top_safe_inset,
+                trigger_w: 0.0,
+                trigger_h: 0.0,
+                viewport_w,
+                viewport_h,
+                top_safe_inset,
+                bottom_safe_inset: bottom_safe_inset + header_chrome_h,
+                edge_margin: margin,
+                trigger_gap: 0.0,
+                min_panel_w: min_w,
+                max_panel_w: max_w,
+                item_count: count,
+                row_h,
+                row_gap,
+                list_pad_y,
+                border_y,
+                max_visible_rows: count,
+                rtl,
+            });
+            let clamped_panel_h = dd.panel_h + header_chrome_h;
+            let avail_below = (viewport_h - bottom_safe_inset - anchor_y).max(0.0);
+            let avail_above = (anchor_y - top_safe_inset).max(0.0);
+            let above = avail_below < clamped_panel_h && avail_above > avail_below;
+            let raw_y = if above {
+                anchor_y - clamped_panel_h
+            } else {
+                anchor_y
+            };
+            let max_y = (viewport_h - bottom_safe_inset - clamped_panel_h).max(top_safe_inset);
+            (
+                raw_y.clamp(top_safe_inset, max_y).round(),
+                clamped_panel_h,
+                dd.list_h,
+                dd.visible_rows,
+                dd.scrollable,
+                above,
+            )
+        };
+
+    let avail_w = (viewport_w - margin * 2.0).max(160.0);
+    let desired_w = min_w + if scrollable { SCROLLBAR_GUTTER_PX } else { 0.0 };
+    let width = desired_w.min(max_w).min(avail_w).round();
+    let raw_x = if rtl { anchor_x - width } else { anchor_x };
+    let max_x = (viewport_w - margin - width).max(margin);
+    let x = raw_x.clamp(margin, max_x).round();
+
+    SearchContextMenuLayout {
+        x,
+        y,
+        width,
+        panel_h,
+        list_h,
+        header_h: header_row_h,
+        visible_rows,
+        scrollable,
+        opened_above,
+    }
+}
+
+#[cfg(test)]
+mod context_menu_layout_tests {
+    use super::*;
+
+    fn solve(
+        anchor_x: f32,
+        anchor_y: f32,
+        vp_w: f32,
+        vp_h: f32,
+        item_count: usize,
+        rtl: bool,
+    ) -> SearchContextMenuLayout {
+        compute_search_context_menu_layout(
+            anchor_x,
+            anchor_y,
+            vp_w,
+            vp_h,
+            item_count,
+            CTX_MENU_ROW_H,
+            CTX_MENU_ROW_GAP,
+            CTX_MENU_LIST_PAD_Y_EACH * 2.0,
+            CTX_MENU_HEADER_H,
+            TITLEBAR_H + CTX_MENU_SAFE_PAD_Y,
+            STATUSBAR_H + CTX_MENU_SAFE_PAD_Y,
+            CTX_MENU_MIN_W,
+            CTX_MENU_MAX_W,
+            CTX_MENU_EDGE_MARGIN,
+            rtl,
+        )
+    }
+
+    #[test]
+    fn context_menu_clamps_and_scrolls_with_integer_rows_across_480_560_720_1080() {
+        let top_safe = TITLEBAR_H + CTX_MENU_SAFE_PAD_Y;
+        let bottom_safe = STATUSBAR_H + CTX_MENU_SAFE_PAD_Y;
+
+        for rtl in [false, true] {
+            // 480px 与 560px 矮窗：16 项菜单自动激活整行对齐滚动且绝不越界
+            for (vp_h, expected_rows) in [(480.0_f32, 12usize), (560.0_f32, 15usize)] {
+                for anchor_y in [120.0_f32, vp_h * 0.5, vp_h - 60.0] {
+                    let lay = solve(320.0, anchor_y, 820.0, vp_h, 16, rtl);
+                    assert!(lay.scrollable, "vp_h={vp_h} rtl={rtl} should scroll");
+                    assert_eq!(lay.visible_rows, expected_rows);
+                    assert!(lay.y >= top_safe, "top overlap at vp_h={vp_h}");
+                    assert!(
+                        lay.y + lay.panel_h <= vp_h - bottom_safe + 0.5,
+                        "bottom clipped at vp_h={vp_h}: y={} panel_h={}",
+                        lay.y,
+                        lay.panel_h
+                    );
+                    let (_, exact_list_h) = exact_rows_heights(
+                        lay.visible_rows,
+                        CTX_MENU_ROW_H,
+                        CTX_MENU_ROW_GAP,
+                        CTX_MENU_LIST_PAD_Y_EACH * 2.0,
+                        2.0,
+                    );
+                    assert!((lay.list_h - exact_list_h).abs() < 0.01);
+                    assert!((lay.width - (CTX_MENU_MIN_W + SCROLLBAR_GUTTER_PX)).abs() < 0.5);
+                }
+            }
+
+            // 720px 与 1080px 充裕窗口：16 项全量展示免滚，靠底点击自动向上翻转
+            for vp_h in [720.0_f32, 1080.0_f32] {
+                let top_click = solve(260.0, 140.0, 960.0, vp_h, 16, rtl);
+                assert!(!top_click.scrollable);
+                assert!(!top_click.opened_above);
+                assert_eq!(top_click.visible_rows, 16);
+                assert!((top_click.y - 140.0).abs() < 0.5);
+                assert!(top_click.y + top_click.panel_h <= vp_h - bottom_safe + 0.5);
+
+                let bottom_click = solve(260.0, vp_h - 80.0, 960.0, vp_h, 16, rtl);
+                assert!(!bottom_click.scrollable);
+                assert!(bottom_click.opened_above, "should flip above at vp_h={vp_h}");
+                assert_eq!(bottom_click.visible_rows, 16);
+                assert!(bottom_click.y >= top_safe);
+                assert!(bottom_click.y + bottom_click.panel_h <= vp_h - bottom_safe + 0.5);
+            }
+        }
+    }
+
+    #[test]
+    fn context_menu_horizontal_alignment_respects_ltr_rtl_and_viewport_edges() {
+        let ltr_mid = solve(220.0, 160.0, 900.0, 720.0, 16, false);
+        assert!((ltr_mid.x - 220.0).abs() < 0.5);
+
+        let ltr_right_edge = solve(860.0, 160.0, 900.0, 720.0, 16, false);
+        assert!(ltr_right_edge.x + ltr_right_edge.width <= 900.0 - CTX_MENU_EDGE_MARGIN + 0.5);
+
+        let rtl_mid = solve(700.0, 160.0, 900.0, 720.0, 16, true);
+        assert!((rtl_mid.x - (700.0 - rtl_mid.width)).abs() < 0.5);
+
+        let rtl_left_edge = solve(60.0, 160.0, 900.0, 720.0, 16, true);
+        assert!((rtl_left_edge.x - CTX_MENU_EDGE_MARGIN).abs() < 0.5);
+    }
+}

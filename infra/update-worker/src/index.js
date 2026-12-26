@@ -11,6 +11,116 @@
 //   identifying cross-slot dimensions and are immediately decomposed into single-dimension counts.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import {
+  MAX_IMAGE_DIM,
+  MAX_IMAGE_PIXELS,
+  MAX_ANIM_DIM,
+  MAX_ANIM_PIXELS,
+  MAX_JPEG_ICC_BYTES,
+  MAX_MP4_METADATA_BYTES,
+  WEBM_TAIL_SCAN_BYTES,
+  containsArchiveMagic,
+  validateAndSanitizeFeedbackMedia,
+} from './media_security.js';
+
+import {
+  DEFAULT_OWNER,
+  DEFAULT_REPO,
+  DEFAULT_CACHE_TTL_SEC,
+  POLICY_EDGE_CACHE_TTL_SEC,
+  ROLLOUT_POLICY_SCHEMA_VERSION,
+  MAX_PLAUSIBLE_MAJOR_VERSION,
+  MAX_RELEASE_BODY_CHARS,
+  MAX_HALT_REASON_CHARS,
+  RELEASE_CACHE_KEY,
+  BETA_RELEASE_CACHE_KEY,
+  ROLLOUT_POLICY_CACHE_KEY,
+  PUBLIC_STATS_CACHE_URL,
+  ALLOWED_R2_PUBLIC_ORIGINS,
+  SEMVER_RE,
+  PRERELEASE_SUFFIX_RE,
+  ALLOWED_UPDATE_CHANNELS,
+  ALLOWED_UPDATE_CAPS,
+  ALLOWED_POLICY_CHANNELS,
+  ALLOWED_ROLLOUT_ADMIN_ACTIONS,
+  resolveTrustedR2PublicOrigin,
+  isSafeReleasePathSegment,
+  parsePlausibleSemVer,
+  isPreReleaseSemVer,
+  normalizeReleaseTag,
+  isTrustedReleaseUrl,
+  sanitizeReleasePayload,
+  enrichReleaseAssetsWithMirror,
+  validateReleaseAssetsComplete,
+  parseTagFromReleaseRedirect,
+  buildReleasePayloadFromChecksums,
+  parseLatestRequestMode,
+  getReleaseEdgeCacheUrl,
+  getAllReleaseEdgeCacheUrls,
+  purgeAllReleaseEdgeCaches,
+  sanitizeHaltReason,
+  parseRolloutPolicyRow,
+  parseBetaPolicyRow,
+  summarizeRolloutPolicy,
+  summarizeBetaPolicy,
+  composeLatestPolicyResponse,
+  shouldTagFeedbackAsBeta,
+  readCacheRowFromD1,
+  readPolicyStateFromD1,
+  resolveBetaPolicyWithCache,
+  refreshBetaReleaseInD1,
+  handleAdminRollout,
+} from './rollout_policy.js';
+
+export {
+  MAX_IMAGE_DIM,
+  MAX_IMAGE_PIXELS,
+  MAX_ANIM_DIM,
+  MAX_ANIM_PIXELS,
+  MAX_JPEG_ICC_BYTES,
+  MAX_MP4_METADATA_BYTES,
+  WEBM_TAIL_SCAN_BYTES,
+  containsArchiveMagic,
+  validateAndSanitizeFeedbackMedia,
+  RELEASE_CACHE_KEY,
+  BETA_RELEASE_CACHE_KEY,
+  ROLLOUT_POLICY_CACHE_KEY,
+  POLICY_EDGE_CACHE_TTL_SEC,
+  ROLLOUT_POLICY_SCHEMA_VERSION,
+  ALLOWED_R2_PUBLIC_ORIGINS,
+  SEMVER_RE,
+  PRERELEASE_SUFFIX_RE,
+  ALLOWED_UPDATE_CHANNELS,
+  ALLOWED_UPDATE_CAPS,
+  ALLOWED_POLICY_CHANNELS,
+  ALLOWED_ROLLOUT_ADMIN_ACTIONS,
+  resolveTrustedR2PublicOrigin,
+  parsePlausibleSemVer,
+  isPreReleaseSemVer,
+  normalizeReleaseTag,
+  isTrustedReleaseUrl,
+  sanitizeReleasePayload,
+  enrichReleaseAssetsWithMirror,
+  validateReleaseAssetsComplete,
+  parseTagFromReleaseRedirect,
+  buildReleasePayloadFromChecksums,
+  parseLatestRequestMode,
+  getReleaseEdgeCacheUrl,
+  getAllReleaseEdgeCacheUrls,
+  purgeAllReleaseEdgeCaches,
+  sanitizeHaltReason,
+  parseRolloutPolicyRow,
+  parseBetaPolicyRow,
+  summarizeRolloutPolicy,
+  summarizeBetaPolicy,
+  composeLatestPolicyResponse,
+  shouldTagFeedbackAsBeta,
+  readPolicyStateFromD1,
+  resolveBetaPolicyWithCache,
+  refreshBetaReleaseInD1,
+  handleAdminRollout,
+};
+
 export const ALLOWED_ARCH = new Set(['x64', 'arm64']);
 export const ALLOWED_OS = new Set(['w10', 'w11', 'ws']);
 const FUTURE_OS_RE = /^(w(1[0-9]|2[0-9])|ws)$/;
@@ -125,8 +235,6 @@ export const ALLOWED_PREF_REGION = new Set([
   'br', 'es', 'it', 'pl', 'tr', 'vn', 'id', 'in', 'ca', 'au', 'other',
 ]);
 
-// Cloudflare 官方加速下载域名白名单（严禁透传任意未授权第三方镜像源）
-export const ALLOWED_R2_PUBLIC_ORIGINS = new Set(['https://dl.tools3000.org']);
 export const DOWNLOAD_MIRROR_HOST = 'dl.tools3000.org';
 const MIRROR_TAG_RE = /^v\d{1,2}\.\d{1,3}\.\d{1,3}(?:-[A-Za-z0-9._-]{1,32})?$/;
 const MIRROR_ASSET_NAME_RE = /^(?:Tools3000-[A-Za-z0-9._-]{1,96}\.(?:exe|zip)|SHA256SUMS\.txt(?:\.sig)?)$/;
@@ -245,40 +353,13 @@ export async function handleReleaseAssetMirror(request, pathname, env, ctx, fetc
   });
 }
 
-/**
- * 校验并标准化可信的 R2 公开加速镜像源（仅放行白名单官方域 https://dl.tools3000.org）。
- */
-export function resolveTrustedR2PublicOrigin(rawOrEnv) {
-  const raw = typeof rawOrEnv === 'string'
-    ? rawOrEnv
-    : (rawOrEnv && typeof rawOrEnv === 'object' ? rawOrEnv.R2_PUBLIC_ORIGIN : '');
-  const normalized = String(raw || '').trim().replace(/\/+$/, '').toLowerCase();
-  if (!normalized || !ALLOWED_R2_PUBLIC_ORIGINS.has(normalized)) {
-    return '';
-  }
-  return normalized;
-}
-
-const SEMVER_RE = /^\d{1,2}\.\d{1,3}\.\d{1,3}$/;
-const MAX_PLAUSIBLE_MAJOR_VERSION = 20;
-const DEFAULT_OWNER = 'yuan278501381';
-const DEFAULT_REPO = 'Tools3000';
-const DEFAULT_CACHE_TTL_SEC = 300;
 const PUBLIC_STATS_CACHE_TTL_SEC = 300;
-const RELEASE_CACHE_KEY = 'latest_release_v1';
-const PUBLIC_STATS_CACHE_URL = 'https://api.tools3000.org/__internal/public-stats-v3';
-const MAX_RELEASE_BODY_CHARS = 8192;
 
 function getReleaseCacheTtlSec(env) {
   return Math.max(
     60,
     Number.parseInt((env && env.CACHE_TTL_SECONDS) || String(DEFAULT_CACHE_TTL_SEC), 10) || DEFAULT_CACHE_TTL_SEC
   );
-}
-
-function getReleaseEdgeCacheUrls(owner, repo) {
-  const base = `https://api.tools3000.org/__internal/release-cache/${owner}/${repo}`;
-  return [base, `${base}/r2`];
 }
 
 function pad2(n) {
@@ -306,21 +387,6 @@ export function getUtcCalendarBuckets(now = new Date()) {
   const weekStr = `${isoYear}-W${pad2(weekNo)}`;
 
   return { day: dayStr, week: weekStr, month: monthStr };
-}
-
-/**
- * 校验并标准化可信 SemVer 版本号（拦截爬虫脏包与离谱大版本号）。
- */
-function parsePlausibleSemVer(raw) {
-  const cleaned = String(raw || '').trim().replace(/^v/i, '');
-  if (!SEMVER_RE.test(cleaned)) {
-    return '';
-  }
-  const majorNum = Number.parseInt(cleaned.split('.')[0], 10);
-  if (!Number.isFinite(majorNum) || majorNum < 0 || majorNum > MAX_PLAUSIBLE_MAJOR_VERSION) {
-    return '';
-  }
-  return cleaned;
 }
 
 /**
@@ -578,161 +644,6 @@ export function extractPrefIncrements(searchParams, now = new Date()) {
     return [];
   }
   return [`pref_sample:${month}`, ...dimKeys];
-}
-
-/**
- * 校验 Release tag 路径段是否安全（杜绝路径穿越与异常控制字符）。
- */
-function isSafeReleasePathSegment(seg) {
-  if (typeof seg !== 'string') return false;
-  const trimmed = seg.trim();
-  if (!trimmed || trimmed.length > 160) return false;
-  if (trimmed.includes('..') || trimmed.includes('/') || trimmed.includes('\\')) return false;
-  for (let i = 0; i < trimmed.length; i++) {
-    const code = trimmed.charCodeAt(i);
-    if (code <= 0x20 || code === 0x7f || trimmed[i] === '?' || trimmed[i] === '#') {
-      return false;
-    }
-  }
-  return true;
-}
-
-/**
- * Strictly sanitize GitHub Release JSON: keep only trusted fields & official download URLs.
- * When a whitelisted r2PublicOrigin (https://dl.tools3000.org) is provided, also attach
- * mirror_download_url per trusted asset and top-level mirror_origin while keeping
- * browser_download_url permanently pinned to official GitHub Releases.
- */
-export function sanitizeReleasePayload(raw, owner = DEFAULT_OWNER, repo = DEFAULT_REPO, r2PublicOrigin = '') {
-  if (!raw || typeof raw !== 'object') return null;
-  const tagName = typeof raw.tag_name === 'string' ? raw.tag_name.trim() : '';
-  if (!tagName) return null;
-
-  const expectedDownloadPrefix = `https://github.com/${owner}/${repo}/releases/download/`.toLowerCase();
-  const expectedHtmlPrefix = `https://github.com/${owner}/${repo}/releases`.toLowerCase();
-  const trustedMirrorOrigin = resolveTrustedR2PublicOrigin(r2PublicOrigin);
-  const canBuildMirrorUrls = Boolean(trustedMirrorOrigin) && isSafeReleasePathSegment(tagName);
-
-  let htmlUrl = typeof raw.html_url === 'string' ? raw.html_url.trim() : '';
-  if (!htmlUrl.toLowerCase().startsWith(expectedHtmlPrefix)) {
-    htmlUrl = `https://github.com/${owner}/${repo}/releases/tag/${encodeURIComponent(tagName)}`;
-  }
-
-  const bodyRaw = typeof raw.body === 'string' ? raw.body : '';
-  const body = bodyRaw.length > MAX_RELEASE_BODY_CHARS
-    ? bodyRaw.slice(0, MAX_RELEASE_BODY_CHARS)
-    : bodyRaw;
-
-  const assets = [];
-  if (Array.isArray(raw.assets)) {
-    for (const a of raw.assets) {
-      if (!a || typeof a !== 'object') continue;
-      const name = typeof a.name === 'string' ? a.name.trim() : '';
-      const dlUrl = typeof a.browser_download_url === 'string' ? a.browser_download_url.trim() : '';
-      const size = Number.isFinite(a.size) && a.size >= 0 ? Math.floor(a.size) : 0;
-      if (!isSafeReleasePathSegment(name)) {
-        continue;
-      }
-      if (!dlUrl.toLowerCase().startsWith(expectedDownloadPrefix)) {
-        continue;
-      }
-      const assetObj = { name, size, browser_download_url: dlUrl };
-      if (canBuildMirrorUrls) {
-        assetObj.mirror_download_url = `${trustedMirrorOrigin}/releases/${tagName}/${name}`;
-      }
-      assets.push(assetObj);
-    }
-  }
-
-  const sanitized = {
-    tag_name: tagName,
-    name: typeof raw.name === 'string' ? raw.name.trim() : tagName,
-    html_url: htmlUrl,
-    body,
-    published_at: typeof raw.published_at === 'string' ? raw.published_at : '',
-    assets,
-    gateway: 'tools3000-api',
-  };
-  if (canBuildMirrorUrls) {
-    sanitized.mirror_origin = trustedMirrorOrigin;
-  }
-  return sanitized;
-}
-
-/**
- * Parse release tag from GitHub /releases/latest 302 Location header (immune to API 403 rate limits).
- */
-export function parseTagFromReleaseRedirect(location) {
-  if (typeof location !== 'string' || !location) return '';
-  const m = location.match(/\/releases\/tag\/([^/?#]+)/i);
-  if (!m) return '';
-  const tag = decodeURIComponent(m[1]).trim();
-  const ver = tag.replace(/^v/i, '');
-  return SEMVER_RE.test(ver) ? `v${ver}` : '';
-}
-
-/**
- * Build trusted official release payload from a release tag + SHA256SUMS.txt manifest (zero GitHub API quota cost).
- */
-export function buildReleasePayloadFromChecksums(
-  tagName,
-  sha256SumsText,
-  owner = DEFAULT_OWNER,
-  repo = DEFAULT_REPO,
-  r2PublicOrigin = ''
-) {
-  const ver = String(tagName || '').trim().replace(/^v/i, '');
-  if (!SEMVER_RE.test(ver)) return null;
-  const tag = `v${ver}`;
-  const baseDownload = `https://github.com/${owner}/${repo}/releases/download/${tag}`;
-  const seen = new Set();
-  const assets = [];
-
-  if (typeof sha256SumsText === 'string' && sha256SumsText.trim()) {
-    for (const rawLine of sha256SumsText.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      // 格式: <64-hex>  <filename> 或 <64-hex> *<filename>
-      const m = line.match(/^[0-9a-fA-F]{64}\s+\*?(.+)$/);
-      if (!m) continue;
-      const name = m[1].trim();
-      if (!isSafeReleasePathSegment(name)) continue;
-      if (seen.has(name)) continue;
-      seen.add(name);
-      assets.push({
-        name,
-        size: 0,
-        browser_download_url: `${baseDownload}/${name}`,
-      });
-    }
-  }
-
-  // 兜底补齐标准安装包、便携包与官方 SHA256SUMS.txt / SHA256SUMS.txt.sig 校验清单
-  const standardFallbackNames = [
-    `Tools3000-${tag}-Setup.exe`,
-    `Tools3000-${tag}-win-x64-portable.zip`,
-    'SHA256SUMS.txt',
-    'SHA256SUMS.txt.sig',
-  ];
-  for (const name of standardFallbackNames) {
-    if (!seen.has(name)) {
-      seen.add(name);
-      assets.push({
-        name,
-        size: 0,
-        browser_download_url: `${baseDownload}/${name}`,
-      });
-    }
-  }
-
-  return sanitizeReleasePayload({
-    tag_name: tag,
-    name: `Tools3000 ${tag}`,
-    html_url: `https://github.com/${owner}/${repo}/releases/tag/${tag}`,
-    body: '',
-    published_at: '',
-    assets,
-  }, owner, repo, r2PublicOrigin);
 }
 
 /**
@@ -1296,6 +1207,58 @@ function renderModuleAdoptionCard(title, items, sampleDenominator, moduleMeta = 
   return `<section class="card"><h3>${escapeHtml(title)}</h3>${subHtml}${topHtml}${wmSubHtml}${usageSubHtml}</section>`;
 }
 
+function renderReleasePolicyCard(releasePolicy) {
+  if (!releasePolicy || typeof releasePolicy !== 'object') {
+    return '';
+  }
+  const stableTag = releasePolicy.stableTag ? escapeHtml(releasePolicy.stableTag) : '(未缓存)';
+  const rollout = releasePolicy.rollout || null;
+  const beta = releasePolicy.beta || null;
+
+  let rolloutHtml = '<span class="policy-muted">[INFO] 无活跃灰度策略（全量走稳定基线）</span>';
+  if (rollout && rollout.targetTag) {
+    const tagEsc = escapeHtml(rollout.targetTag);
+    const pct = Number.isFinite(Number(rollout.percent)) ? Math.max(0, Math.min(100, Number(rollout.percent))) : 0;
+    const statusBadge = rollout.halted
+      ? '<span class="badge badge-warn">[WARN] HALTED</span>'
+      : '<span class="badge badge-ok">[OK] ACTIVE</span>';
+    const reasonHtml = rollout.halted && rollout.haltReason
+      ? ` · 原因: ${escapeHtml(rollout.haltReason)}`
+      : '';
+    rolloutHtml = `<span class="bd-lbl">${tagEsc}</span> · 灰度比例 <span class="bd-lbl">${pct}%</span> ${statusBadge}${reasonHtml}`;
+  }
+
+  let betaHtml = '<span class="policy-muted">[INFO] 暂无活跃预发布版本</span>';
+  if (beta && beta.targetTag) {
+    const betaTagEsc = escapeHtml(beta.targetTag);
+    const betaBadge = beta.halted
+      ? '<span class="badge badge-warn">[WARN] HALTED</span>'
+      : '<span class="badge badge-ok">[OK] READY</span>';
+    const betaReason = beta.halted && beta.haltReason
+      ? ` · 原因: ${escapeHtml(beta.haltReason)}`
+      : '';
+    betaHtml = `<span class="bd-lbl">${betaTagEsc}</span> ${betaBadge}${betaReason}`;
+  }
+
+  return `<section class="card">
+      <h2>发布策略与灰度通道状态</h2>
+      <div class="policy-grid">
+        <div class="policy-item">
+          <div class="kpi-label">稳定版基线 (latest_release_v1)</div>
+          <div class="policy-val"><span class="bd-lbl">${stableTag}</span></div>
+        </div>
+        <div class="policy-item">
+          <div class="kpi-label">正式版分阶段灰度 (rollout_policy_v1)</div>
+          <div class="policy-val">${rolloutHtml}</div>
+        </div>
+        <div class="policy-item">
+          <div class="kpi-label">Beta 预发布通道 (beta_release_v1)</div>
+          <div class="policy-val">${betaHtml}</div>
+        </div>
+      </div>
+    </section>`;
+}
+
 /**
  * Render self-contained, zero-CDN, zero-Emoji private HTML dashboard for /stats.
  */
@@ -1448,6 +1411,13 @@ export function renderDashboardHtml(stats) {
     .bd-subgroup--sep { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
     .bd-subhead { font-size: 0.78rem; font-weight: 650; color: var(--muted); margin-bottom: 8px; letter-spacing: 0.02em; }
     .empty { margin: 0; font-size: 0.84rem; color: var(--muted); }
+    .policy-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 700px) { .policy-grid { grid-template-columns: 1fr; } }
+    .policy-item { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+    .policy-val { margin-top: 6px; font-size: 0.86rem; line-height: 1.45; }
+    .policy-muted { color: var(--muted); font-size: 0.82rem; }
+    .badge-ok { background: rgba(16, 185, 129, 0.16); color: #10b981; }
+    .badge-warn { background: rgba(245, 158, 11, 0.18); color: #f59e0b; }
   </style>
 </head>
 <body>
@@ -1476,6 +1446,8 @@ export function renderDashboardHtml(stats) {
         <div class="kpi-sub">上月: ${s.mauLastMonth}</div>
       </article>
     </section>
+
+    ${renderReleasePolicyCard(stats.releasePolicy)}
 
     <section class="card">
       <h2>近 30 天 DAU 趋势</h2>
@@ -1775,13 +1747,7 @@ export async function resolveLatestReleasePayload(env, ctx, options = {}) {
   }
   if (edgeCache) {
     if (forceRefresh) {
-      const purgeTargets = [
-        ...getReleaseEdgeCacheUrls(owner, repo),
-        PUBLIC_STATS_CACHE_URL,
-      ];
-      await Promise.all(
-        purgeTargets.map((targetUrl) => edgeCache.delete(new Request(targetUrl)).catch(() => false))
-      );
+      await purgeAllReleaseEdgeCaches(edgeCache, owner, repo, { includePublicStats: true });
     } else {
       waitUntil(
         edgeCache.put(
@@ -1796,8 +1762,91 @@ export async function resolveLatestReleasePayload(env, ctx, options = {}) {
   return payloadText;
 }
 
-async function fetchLatestReleaseWithCache(env, ctx) {
-  return await resolveLatestReleasePayload(env, ctx, { forceRefresh: false });
+/**
+ * 解析 GET /v1/latest 完整响应（100% 兼容存量老客户端 + 按通道独立 Edge Cache 的双轨策略分发）：
+ * - 老客户端（无 cap=rollout1 且无 ch=beta）：严格返回纯稳定版 JSON，绝不暴露灰度或 Beta；
+ * - 新客户端（携带 cap=rollout1 或 ch=beta）：顶层保留稳定版字段并附加 t3k_policy（独立短 TTL Edge Cache，5 秒内全球熔断生效）。
+ */
+export async function resolveLatestResponseWithPolicy(searchParams, env, ctx, options = {}) {
+  const { fetchImpl = fetch } = options || {};
+  const mode = parseLatestRequestMode(searchParams);
+  if (!mode.wantsPolicy) {
+    return await resolveLatestReleasePayload(env, ctx, { forceRefresh: false, fetchImpl });
+  }
+
+  const owner = (env && env.GITHUB_OWNER) || DEFAULT_OWNER;
+  const repo = (env && env.GITHUB_REPO) || DEFAULT_REPO;
+  const r2PublicOrigin = resolveTrustedR2PublicOrigin(env);
+  const ttlSec = getReleaseCacheTtlSec(env);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const waitUntil = (promise) => {
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(promise);
+    }
+  };
+
+  const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
+  const policyCacheReq = new Request(
+    getReleaseEdgeCacheUrl(owner, repo, mode.variant, Boolean(r2PublicOrigin))
+  );
+  if (edgeCache) {
+    const hit = await edgeCache.match(policyCacheReq);
+    if (hit) {
+      return await hit.text();
+    }
+  }
+
+  const stableText = await resolveLatestReleasePayload(env, ctx, { forceRefresh: false, fetchImpl });
+  if (!stableText) {
+    return null;
+  }
+
+  let stableObj;
+  try {
+    stableObj = JSON.parse(stableText);
+  } catch {
+    return stableText;
+  }
+
+  const policyState = await readPolicyStateFromD1(env && env.STATS_DB, owner, repo, r2PublicOrigin);
+  const betaRecord = await resolveBetaPolicyWithCache(env, ctx, {
+    ttlSec,
+    fetchImpl,
+    nowSec,
+    existingBetaState: policyState.betaState,
+  });
+
+  const composed = composeLatestPolicyResponse(
+    stableObj,
+    {
+      channel: mode.channel,
+      rollout: policyState.rollout,
+      beta: betaRecord,
+    },
+    owner,
+    repo,
+    r2PublicOrigin
+  );
+  if (!composed) {
+    return stableText;
+  }
+
+  const composedText = JSON.stringify(composed);
+  if (edgeCache) {
+    const policyEdgeTtl = Math.max(1, Math.min(ttlSec, POLICY_EDGE_CACHE_TTL_SEC));
+    waitUntil(
+      edgeCache.put(
+        policyCacheReq,
+        new Response(composedText, {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': `public, max-age=${policyEdgeTtl}`,
+          },
+        })
+      ).catch(() => undefined)
+    );
+  }
+  return composedText;
 }
 
 export async function handleAdminRefreshRelease(request, url, env, ctx, fetchImpl = fetch) {
@@ -1817,6 +1866,34 @@ export async function handleAdminRefreshRelease(request, url, env, ctx, fetchImp
   if (!payloadText) {
     return jsonResponse({ ok: false, error: 'upstream_unavailable' }, 502);
   }
+
+  const owner = (env && env.GITHUB_OWNER) || DEFAULT_OWNER;
+  const repo = (env && env.GITHUB_REPO) || DEFAULT_REPO;
+  const r2PublicOrigin = resolveTrustedR2PublicOrigin(env);
+  const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
+
+  // 若 D1 中已存在 beta_release_v1，同步刷新并清理全部扩展 Edge Cache Key
+  let betaTag = '';
+  if (env && env.STATS_DB) {
+    try {
+      const existingBetaRow = await readCacheRowFromD1(env.STATS_DB, BETA_RELEASE_CACHE_KEY);
+      const parsedBeta = parseBetaPolicyRow(existingBetaRow, owner, repo, r2PublicOrigin);
+      if (parsedBeta.valid) {
+        const betaRefresh = await refreshBetaReleaseInD1(env, {
+          fetchImpl,
+          existingBetaState: parsedBeta,
+          requireCompleteAssets: false,
+        });
+        if (betaRefresh.ok && betaRefresh.record) {
+          betaTag = betaRefresh.record.targetTag;
+        }
+        await purgeAllReleaseEdgeCaches(edgeCache, owner, repo, { includePublicStats: true });
+      }
+    } catch {
+      // Beta 刷新失败不阻断正式版主刷新返回
+    }
+  }
+
   let latestVersion = '';
   try {
     const parsed = JSON.parse(payloadText);
@@ -1827,6 +1904,7 @@ export async function handleAdminRefreshRelease(request, url, env, ctx, fetchImp
   return jsonResponse({
     ok: true,
     latestVersion,
+    ...(betaTag ? { betaTag } : {}),
     refreshedAtUtc: new Date().toISOString(),
   }, 200);
 }
@@ -1888,6 +1966,11 @@ export const FEEDBACK_MAX_ISSUE_BODY_CHARS = 62000;
 const FEEDBACK_CHALLENGE_RE = /^t3k-(\d{10,12})$/;
 const FEEDBACK_NONCE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const FEEDBACK_ASSET_ID_RE = /^[a-f0-9]{32}$/;
+const FEEDBACK_SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+const FEEDBACK_WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
+const FEEDBACK_PURGE_MAX_ASSET_IDS = 100;
+const FEEDBACK_WEBHOOK_PURGE_LABELS = new Set(['spam', 'malicious', 'abuse']);
+const FEEDBACK_WEBHOOK_BLOCK_LABELS = new Set(['malicious', 'abuse']);
 const FEEDBACK_DATA_URI_RE = /^data:(image\/(?:png|jpeg|webp|gif)|video\/(?:mp4|webm));base64,([A-Za-z0-9+/=\s]+)$/i;
 export const ALLOWED_FEEDBACK_MEDIA_MIMES = new Set([
   'image/png',
@@ -1905,15 +1988,123 @@ const FEEDBACK_TYPE_META = Object.freeze({
   other: { tag: 'General Feedback', label: 'feedback' },
 });
 
-export async function sha256HexUtf8(text) {
-  const data = new TextEncoder().encode(String(text));
-  const digestBuf = await crypto.subtle.digest('SHA-256', data);
-  const bytes = new Uint8Array(digestBuf);
+/**
+ * 校验并标准化独立反馈附件沙箱 Origin（仅接受纯 https://host[:port]，拒绝路径/查询/凭据）。
+ */
+export function resolveFeedbackAssetOrigin(rawOrEnv) {
+  const raw = typeof rawOrEnv === 'string'
+    ? rawOrEnv
+    : (rawOrEnv && typeof rawOrEnv === 'object' ? rawOrEnv.FEEDBACK_ASSET_ORIGIN : '');
+  const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return null;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    !parsed.hostname ||
+    parsed.username ||
+    parsed.password ||
+    (parsed.pathname && parsed.pathname !== '/') ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    return null;
+  }
+  return {
+    origin: parsed.origin.toLowerCase(),
+    hostname: parsed.hostname.toLowerCase(),
+  };
+}
+
+function resolvePrimaryFeedbackOrigin(env) {
+  const raw = String((env && env.FEEDBACK_PUBLIC_ORIGIN) || 'https://api.tools3000.org')
+    .trim()
+    .replace(/\/+$/, '');
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' && parsed.hostname) {
+      return {
+        origin: parsed.origin.toLowerCase(),
+        hostname: parsed.hostname.toLowerCase(),
+      };
+    }
+  } catch {
+    // fallback below
+  }
+  return {
+    origin: 'https://api.tools3000.org',
+    hostname: 'api.tools3000.org',
+  };
+}
+
+/**
+ * 返回独立于主 API Host 的有效沙箱 Origin 配置；未配置或与主 API 同 Host 时返回 null（优雅回退同域）。
+ */
+function resolveDistinctAssetSandboxOrigin(env) {
+  const asset = resolveFeedbackAssetOrigin(env);
+  if (!asset) return null;
+  const primary = resolvePrimaryFeedbackOrigin(env);
+  if (asset.hostname === primary.hostname || asset.hostname === DOWNLOAD_MIRROR_HOST) {
+    return null;
+  }
+  return asset;
+}
+
+export function getFeedbackMediaBaseOrigin(env) {
+  const asset = resolveFeedbackAssetOrigin(env);
+  if (asset) return asset.origin;
+  return resolvePrimaryFeedbackOrigin(env).origin;
+}
+
+export async function sha256HexBytes(bytes) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const digestBuf = await crypto.subtle.digest('SHA-256', view);
+  const out = new Uint8Array(digestBuf);
   let hex = '';
-  for (let i = 0; i < bytes.length; i++) {
-    hex += bytes[i].toString(16).padStart(2, '0');
+  for (let i = 0; i < out.length; i++) {
+    hex += out[i].toString(16).padStart(2, '0');
   }
   return hex;
+}
+
+export async function sha256HexUtf8(text) {
+  const data = new TextEncoder().encode(String(text));
+  return await sha256HexBytes(data);
+}
+
+/**
+ * 使用 WebCrypto HMAC-SHA256 与常量时间比对严格验证 GitHub Webhook X-Hub-Signature-256。
+ */
+export async function verifyGitHubWebhookSignature(secret, rawBytes, signatureHeader) {
+  if (typeof secret !== 'string' || !secret) return false;
+  if (typeof signatureHeader !== 'string') return false;
+  const trimmed = signatureHeader.trim();
+  const match = /^sha256=([a-f0-9]{64})$/i.exec(trimmed);
+  if (!match) return false;
+
+  const secretBytes = new TextEncoder().encode(secret);
+  const payloadView = rawBytes instanceof Uint8Array
+    ? rawBytes
+    : new Uint8Array(rawBytes);
+
+  const key = await crypto.subtle.importKey(
+    'raw',
+    secretBytes,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sigBuf = await crypto.subtle.sign('HMAC', key, payloadView);
+  const sigBytes = new Uint8Array(sigBuf);
+  let expectedHex = '';
+  for (let i = 0; i < sigBytes.length; i++) {
+    expectedHex += sigBytes[i].toString(16).padStart(2, '0');
+  }
+  return timingSafeEqualStr(expectedHex, match[1].toLowerCase());
 }
 
 export async function verifyFeedbackPow(challenge, nonce, nowSec = Math.floor(Date.now() / 1000)) {
@@ -2240,13 +2431,21 @@ function validateAndNormalizeFeedbackPayload(rawBodyObj) {
     if (!decoded || decoded.bytes.length === 0) {
       return { ok: false, status: 400, error: 'invalid_screenshot_base64' };
     }
+    const maxSingleAllowed = Math.max(FEEDBACK_MAX_SINGLE_IMAGE_BYTES, FEEDBACK_MAX_SINGLE_CLIP_BYTES);
+    if (decoded.bytes.length > maxSingleAllowed) {
+      return { ok: false, status: 400, error: 'screenshot_too_large' };
+    }
+    const sanitized = validateAndSanitizeFeedbackMedia(mimeType, decoded.bytes);
+    if (!sanitized.ok || !sanitized.bytes) {
+      return { ok: false, status: 400, error: sanitized.error || 'invalid_media_structure' };
+    }
     const explicitKind = (item && typeof item === 'object' && typeof item.kind === 'string')
       ? item.kind.trim().toLowerCase()
       : '';
     const isClip = isFeedbackVideoMime(mimeType) ||
       mimeType === 'image/gif' ||
       explicitKind === 'clip' ||
-      (mimeType === 'image/webp' && isAnimatedWebpBytes(decoded.bytes));
+      (mimeType === 'image/webp' && sanitized.isAnimated);
     const kind = isClip ? 'clip' : 'image';
     if (isClip) {
       clipCount += 1;
@@ -2260,15 +2459,12 @@ function validateAndNormalizeFeedbackPayload(rawBodyObj) {
       }
     }
     const singleLimit = isClip ? FEEDBACK_MAX_SINGLE_CLIP_BYTES : FEEDBACK_MAX_SINGLE_IMAGE_BYTES;
-    if (decoded.bytes.length > singleLimit) {
+    if (sanitized.bytes.byteLength > singleLimit) {
       return { ok: false, status: 400, error: 'screenshot_too_large' };
     }
-    totalMediaBytes += decoded.bytes.length;
+    totalMediaBytes += sanitized.bytes.byteLength;
     if (totalMediaBytes > FEEDBACK_MAX_TOTAL_MEDIA_BYTES) {
       return { ok: false, status: 400, error: 'screenshots_total_too_large' };
-    }
-    if (!matchesImageMagicBytes(mimeType, decoded.bytes)) {
-      return { ok: false, status: 400, error: 'invalid_screenshot_magic' };
     }
     const fallbackName = isClip ? `clip_${clipCount}.${feedbackMediaExtensionForMime(mimeType)}` : `screenshot_${imageCount}`;
     const rawName = (item && typeof item === 'object') ? (item.name || item.originalName || fallbackName) : fallbackName;
@@ -2280,8 +2476,10 @@ function validateAndNormalizeFeedbackPayload(rawBodyObj) {
       mimeType,
       kind,
       durationSec: rawDuration,
-      byteSize: decoded.bytes.length,
-      cleanB64: decoded.cleanB64,
+      byteSize: sanitized.bytes.byteLength,
+      bytes: sanitized.bytes,
+      cleanB64: encodeBytesToBase64(sanitized.bytes),
+      strippedChunks: sanitized.strippedChunks,
     });
   }
 
@@ -2298,6 +2496,7 @@ function validateAndNormalizeFeedbackPayload(rawBodyObj) {
       stepsToReproduce: redactFeedbackTextServerFallback(rawSteps).trim(),
       contact: redactFeedbackTextServerFallback(rawContact).replace(/[\r\n]+/g, ' ').trim(),
       environmentJson: envObj ? redactFeedbackTextServerFallback(JSON.stringify(envObj, null, 2)).slice(0, 4000) : '',
+      isBetaFeedback: shouldTagFeedbackAsBeta(rawBodyObj),
       redactedMainLog: typeof rawBodyObj.redactedMainLog === 'string'
         ? redactFeedbackTextServerFallback(rawBodyObj.redactedMainLog)
         : '',
@@ -2541,11 +2740,12 @@ export function buildFeedbackIssueMarkdown(normalized, hostedAssets = [], hosted
   return body;
 }
 
-async function storeFeedbackTextAssetInD1(db, fullLogText, nowSec, publicOrigin) {
+async function storeFeedbackTextAssetInD1(db, fullLogText, nowSec, assetOrigin) {
   if (!db || !fullLogText || !fullLogText.trim()) return null;
   const bytes = new TextEncoder().encode(fullLogText);
   if (bytes.byteLength === 0) return null;
   const cleanB64 = encodeBytesToBase64(bytes);
+  const sha256 = await sha256HexBytes(bytes);
   const assetId = generateAssetIdHex();
   const expiresAt = nowSec + FEEDBACK_ASSET_TTL_SEC;
   const mimeType = 'text/plain; charset=utf-8';
@@ -2571,11 +2771,12 @@ async function storeFeedbackTextAssetInD1(db, fullLogText, nowSec, publicOrigin)
     mimeType,
     byteSize: bytes.byteLength,
     chunkCount: chunks.length,
-    url: `${publicOrigin}/v1/feedback/asset/${assetId}`,
+    sha256,
+    url: `${assetOrigin}/v1/feedback/asset/${assetId}`,
   };
 }
 
-async function storeFeedbackAssetsInD1(db, screenshots, nowSec, publicOrigin) {
+async function storeFeedbackAssetsInD1(db, screenshots, nowSec, assetOrigin) {
   const hosted = [];
   if (!screenshots || screenshots.length === 0) return hosted;
 
@@ -2606,13 +2807,194 @@ async function storeFeedbackAssetsInD1(db, screenshots, nowSec, publicOrigin) {
       durationSec: Number(shot.durationSec) || 0,
       byteSize: shot.byteSize,
       chunkCount: chunks.length,
-      url: `${publicOrigin}/v1/feedback/asset/${assetId}`,
-      watchUrl: `${publicOrigin}/v1/feedback/watch/${assetId}`,
+      sha256: shot.sha256 || '',
+      url: `${assetOrigin}/v1/feedback/asset/${assetId}`,
+      watchUrl: `${assetOrigin}/v1/feedback/watch/${assetId}`,
     });
   }
 
   await db.batch(statements);
   return hosted;
+}
+
+/**
+ * 查询 D1 恶意哈希黑名单；若旧库尚未执行 0003 迁移则安全降级不崩溃。
+ */
+async function hasAnyBlockedAssetHash(db, sha256List) {
+  if (!db || !Array.isArray(sha256List) || sha256List.length === 0) return false;
+  const unique = [...new Set(sha256List.filter((h) => typeof h === 'string' && FEEDBACK_SHA256_HEX_RE.test(h)))];
+  if (unique.length === 0) return false;
+  try {
+    const stmt = db.prepare('SELECT sha256 FROM feedback_blocked_hashes WHERE sha256 = ?1');
+    for (const hash of unique) {
+      const row = await stmt.bind(hash.toLowerCase()).first();
+      if (row && row.sha256) {
+        return true;
+      }
+    }
+  } catch {
+    // 兼容未跑 0003_feedback_security_guard.sql 迁移的旧库实例，优雅降级不阻断正常提交
+    return false;
+  }
+  return false;
+}
+
+/**
+ * 记录 GitHub Issue 与托管附件（含诊断日志）的关联索引；旧库未迁移时静默降级不破坏建单回包。
+ */
+async function recordFeedbackIssueAssets(db, issueNumber, assets, nowSec) {
+  if (!db || !Number.isSafeInteger(issueNumber) || issueNumber <= 0 || !Array.isArray(assets) || assets.length === 0) {
+    return;
+  }
+  try {
+    const stmt = db.prepare(
+      'INSERT OR IGNORE INTO feedback_issue_assets (issue_number, asset_id, sha256, created_at) VALUES (?1, ?2, ?3, ?4)'
+    );
+    const batchStmts = assets
+      .filter((a) => a && FEEDBACK_ASSET_ID_RE.test(String(a.assetId || '')))
+      .map((a) => stmt.bind(issueNumber, a.assetId, String(a.sha256 || '').toLowerCase(), nowSec));
+    if (batchStmts.length > 0) {
+      await db.batch(batchStmts);
+    }
+  } catch {
+    // 兼容旧库未执行 0003 迁移
+  }
+}
+
+async function computeStoredAssetSha256(db, assetId) {
+  try {
+    const chunkRows = await db
+      .prepare('SELECT seq, data_b64 FROM feedback_asset_chunks WHERE asset_id = ?1 ORDER BY seq ASC')
+      .bind(assetId)
+      .all();
+    const rows = chunkRows?.results || [];
+    if (rows.length === 0) return '';
+    let joined = '';
+    for (let i = 0; i < rows.length; i++) {
+      if (Number(rows[i].seq) !== i || typeof rows[i].data_b64 !== 'string') {
+        return '';
+      }
+      joined += rows[i].data_b64;
+    }
+    const decoded = decodeBase64Strict(joined);
+    if (!decoded) return '';
+    return await sha256HexBytes(decoded.bytes);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 按 Issue 编号或 assetIds 物理清空反馈附件、关联映射，并按需拉黑内容 SHA-256。
+ */
+async function purgeFeedbackAssets(db, {
+  issueNumber = 0,
+  assetIds = [],
+  hashes = [],
+  blockHashes = false,
+  reason = 'admin_purge',
+  nowSec = Math.floor(Date.now() / 1000),
+}) {
+  const targetAssetIds = new Set();
+  const targetHashes = new Set();
+
+  for (const id of assetIds) {
+    const cleanId = String(id || '').trim().toLowerCase();
+    if (FEEDBACK_ASSET_ID_RE.test(cleanId)) {
+      targetAssetIds.add(cleanId);
+    }
+  }
+  for (const h of hashes) {
+    const cleanHash = String(h || '').trim().toLowerCase();
+    if (FEEDBACK_SHA256_HEX_RE.test(cleanHash)) {
+      targetHashes.add(cleanHash);
+    }
+  }
+
+  if (Number.isSafeInteger(issueNumber) && issueNumber > 0) {
+    try {
+      const linked = await db
+        .prepare('SELECT asset_id, sha256 FROM feedback_issue_assets WHERE issue_number = ?1')
+        .bind(issueNumber)
+        .all();
+      for (const row of linked?.results || []) {
+        if (row && FEEDBACK_ASSET_ID_RE.test(String(row.asset_id || ''))) {
+          targetAssetIds.add(String(row.asset_id).toLowerCase());
+        }
+        if (blockHashes && row && FEEDBACK_SHA256_HEX_RE.test(String(row.sha256 || ''))) {
+          targetHashes.add(String(row.sha256).toLowerCase());
+        }
+      }
+    } catch {
+      // 若旧库无 feedback_issue_assets 表则忽略
+    }
+  }
+
+  if (blockHashes && targetAssetIds.size > 0) {
+    for (const id of targetAssetIds) {
+      let foundHash = '';
+      try {
+        const row = await db
+          .prepare('SELECT sha256 FROM feedback_issue_assets WHERE asset_id = ?1')
+          .bind(id)
+          .first();
+        if (row && FEEDBACK_SHA256_HEX_RE.test(String(row.sha256 || ''))) {
+          foundHash = String(row.sha256).toLowerCase();
+        }
+      } catch {
+        // fallback below
+      }
+      if (!foundHash) {
+        foundHash = await computeStoredAssetSha256(db, id);
+      }
+      if (foundHash) {
+        targetHashes.add(foundHash);
+      }
+    }
+  }
+
+  const assetIdList = [...targetAssetIds];
+  if (assetIdList.length > 0) {
+    await cleanupFeedbackAssetsByIds(db, assetIdList);
+  }
+
+  try {
+    const cleanupLinkStmts = [];
+    if (Number.isSafeInteger(issueNumber) && issueNumber > 0) {
+      cleanupLinkStmts.push(
+        db.prepare('DELETE FROM feedback_issue_assets WHERE issue_number = ?1').bind(issueNumber)
+      );
+    }
+    if (assetIdList.length > 0) {
+      const delLinkByAsset = db.prepare('DELETE FROM feedback_issue_assets WHERE asset_id = ?1');
+      for (const id of assetIdList) {
+        cleanupLinkStmts.push(delLinkByAsset.bind(id));
+      }
+    }
+    if (cleanupLinkStmts.length > 0) {
+      await db.batch(cleanupLinkStmts);
+    }
+  } catch {
+    // 若旧库无 feedback_issue_assets 表则跳过
+  }
+
+  const hashList = [...targetHashes];
+  let blockedCount = 0;
+  if (blockHashes && hashList.length > 0) {
+    const cleanReason = String(reason || 'admin_purge').replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
+    const blockStmt = db.prepare(
+      'INSERT OR REPLACE INTO feedback_blocked_hashes (sha256, reason, created_at) VALUES (?1, ?2, ?3)'
+    );
+    await db.batch(hashList.map((h) => blockStmt.bind(h, cleanReason, nowSec)));
+    blockedCount = hashList.length;
+  }
+
+  return {
+    deletedAssets: assetIdList.length,
+    blockedHashes: blockedCount,
+    assetIds: assetIdList,
+    hashes: blockHashes ? hashList : [],
+  };
 }
 
 async function cleanupFeedbackAssetsByIds(db, assetIds) {
@@ -2747,6 +3129,20 @@ async function handleFeedbackSubmit(request, env, ctx) {
   }
   const normalized = validated.data;
 
+  // 4.5 Compute SHA-256 on sanitized media bytes & check D1 blocked-hash blacklist
+  if (normalized.screenshots.length > 0) {
+    const mediaHashes = [];
+    for (const shot of normalized.screenshots) {
+      const hashHex = await sha256HexBytes(shot.bytes);
+      shot.sha256 = hashHex;
+      mediaHashes.push(hashHex);
+    }
+    const isBlocked = await hasAnyBlockedAssetHash(env.STATS_DB, mediaHashes);
+    if (isBlocked) {
+      return jsonResponse({ ok: false, error: 'asset_hash_blocked' }, 403);
+    }
+  }
+
   // 5. Increment global hour/day rate buckets after payload passes validation
   try {
     const incRateStmt = env.STATS_DB.prepare(
@@ -2760,13 +3156,13 @@ async function handleFeedbackSubmit(request, env, ctx) {
     return jsonResponse({ ok: false, error: 'storage_error' }, 503);
   }
 
-  // 6. Store validated screenshots + full sanitized diagnostic log in D1 with 512 KiB chunks
-  const publicOrigin = String(env.FEEDBACK_PUBLIC_ORIGIN || 'https://api.tools3000.org').replace(/\/+$/, '');
+  // 6. Store sanitized screenshots + full sanitized diagnostic log in D1 with 512 KiB chunks
+  const assetOrigin = getFeedbackMediaBaseOrigin(env);
   let hostedAssets = [];
   let hostedLogAsset = null;
   if (normalized.screenshots.length > 0) {
     try {
-      hostedAssets = await storeFeedbackAssetsInD1(env.STATS_DB, normalized.screenshots, nowSec, publicOrigin);
+      hostedAssets = await storeFeedbackAssetsInD1(env.STATS_DB, normalized.screenshots, nowSec, assetOrigin);
     } catch {
       return jsonResponse({ ok: false, error: 'asset_storage_failed' }, 503);
     }
@@ -2774,16 +3170,17 @@ async function handleFeedbackSubmit(request, env, ctx) {
   const fullDiagnosticLogText = buildFullDiagnosticLogText(normalized);
   if (fullDiagnosticLogText) {
     try {
-      hostedLogAsset = await storeFeedbackTextAssetInD1(env.STATS_DB, fullDiagnosticLogText, nowSec, publicOrigin);
+      hostedLogAsset = await storeFeedbackTextAssetInD1(env.STATS_DB, fullDiagnosticLogText, nowSec, assetOrigin);
     } catch {
       // 日志附件落库失败不阻断提交，正文独立配额折叠块仍完整保留尾部日志
       hostedLogAsset = null;
     }
   }
-  const allHostedAssetIds = [
-    ...hostedAssets.map((a) => a.assetId),
-    ...(hostedLogAsset ? [hostedLogAsset.assetId] : []),
+  const allHostedAssetRecords = [
+    ...hostedAssets,
+    ...(hostedLogAsset ? [hostedLogAsset] : []),
   ];
+  const allHostedAssetIds = allHostedAssetRecords.map((a) => a.assetId);
   if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(cleanupExpiredFeedbackAssets(env.STATS_DB, nowSec).catch(() => undefined));
   }
@@ -2795,7 +3192,11 @@ async function handleFeedbackSubmit(request, env, ctx) {
     : `[${typeMeta.tag}] ${normalized.title}`
   ).slice(0, 240);
   const issueBody = buildFeedbackIssueMarkdown(normalized, hostedAssets, hostedLogAsset);
-  const labels = ['via-in-app', typeMeta.label];
+  const labelSet = new Set(['via-in-app', typeMeta.label]);
+  if (normalized.isBetaFeedback) {
+    labelSet.add('beta');
+  }
+  const labels = [...labelSet];
 
   const owner = env.GITHUB_OWNER || DEFAULT_OWNER;
   const repo = env.GITHUB_REPO || DEFAULT_REPO;
@@ -2805,6 +3206,7 @@ async function handleFeedbackSubmit(request, env, ctx) {
 
   if (isDryRun && !githubToken) {
     const simulatedNumber = 99999;
+    await recordFeedbackIssueAssets(env.STATS_DB, simulatedNumber, allHostedAssetRecords, nowSec);
     const dryBody = {
       ok: true,
       dryRun: true,
@@ -2861,6 +3263,7 @@ async function handleFeedbackSubmit(request, env, ctx) {
   }
 
   const issueNumber = Number(created?.number || 0);
+  await recordFeedbackIssueAssets(env.STATS_DB, issueNumber, allHostedAssetRecords, nowSec);
   const issueUrl = (typeof created?.html_url === 'string' && created.html_url.startsWith('https://github.com/'))
     ? created.html_url
     : `https://github.com/${owner}/${repo}/issues/${issueNumber}`;
@@ -2876,6 +3279,201 @@ async function handleFeedbackSubmit(request, env, ctx) {
     respPayload.attachedClips = attachedClipsCount;
   }
   return jsonResponse(respPayload, 201);
+}
+
+/**
+ * 应急一键清理入口（POST /v1/feedback/admin/purge）：
+ * 需严格携带 Authorization: Bearer <FEEDBACK_ADMIN_TOKEN>（常量时间比对），未配置 Secret 默认 503 禁用。
+ */
+async function handleFeedbackAdminPurge(request, env) {
+  const adminToken = String((env && env.FEEDBACK_ADMIN_TOKEN) || '').trim();
+  if (!adminToken) {
+    return jsonResponse({ ok: false, error: 'admin_purge_not_configured' }, 503);
+  }
+  const authHeader = request.headers.get('authorization') || '';
+  const provided = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!timingSafeEqualStr(provided, adminToken)) {
+    return jsonResponse({ ok: false, error: 'unauthorized' }, 401);
+  }
+  if (!env.STATS_DB) {
+    return jsonResponse({ ok: false, error: 'storage_unavailable' }, 503);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ ok: false, error: 'invalid_json' }, 400);
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return jsonResponse({ ok: false, error: 'invalid_json' }, 400);
+  }
+
+  const issueNumber = body.issueNumber !== undefined && body.issueNumber !== null
+    ? Number(body.issueNumber)
+    : 0;
+  const hasValidIssue = Number.isSafeInteger(issueNumber) && issueNumber > 0;
+  if (body.issueNumber !== undefined && body.issueNumber !== null && !hasValidIssue) {
+    return jsonResponse({ ok: false, error: 'invalid_purge_target' }, 400);
+  }
+
+  const rawAssetIds = Array.isArray(body.assetIds) ? body.assetIds : [];
+  if (body.assetIds !== undefined && !Array.isArray(body.assetIds)) {
+    return jsonResponse({ ok: false, error: 'invalid_purge_target' }, 400);
+  }
+  if (rawAssetIds.length > FEEDBACK_PURGE_MAX_ASSET_IDS) {
+    return jsonResponse({ ok: false, error: 'too_many_asset_ids' }, 400);
+  }
+  const validAssetIds = [];
+  for (const id of rawAssetIds) {
+    const s = String(id || '').trim().toLowerCase();
+    if (!FEEDBACK_ASSET_ID_RE.test(s)) {
+      return jsonResponse({ ok: false, error: 'invalid_purge_target' }, 400);
+    }
+    validAssetIds.push(s);
+  }
+
+  const rawHashes = Array.isArray(body.hashes) ? body.hashes : [];
+  if (body.hashes !== undefined && !Array.isArray(body.hashes)) {
+    return jsonResponse({ ok: false, error: 'invalid_purge_target' }, 400);
+  }
+  if (rawHashes.length > FEEDBACK_PURGE_MAX_ASSET_IDS) {
+    return jsonResponse({ ok: false, error: 'too_many_hashes' }, 400);
+  }
+  const validHashes = [];
+  for (const h of rawHashes) {
+    const s = String(h || '').trim().toLowerCase();
+    if (!FEEDBACK_SHA256_HEX_RE.test(s)) {
+      return jsonResponse({ ok: false, error: 'invalid_purge_target' }, 400);
+    }
+    validHashes.push(s);
+  }
+
+  if (!hasValidIssue && validAssetIds.length === 0 && validHashes.length === 0) {
+    return jsonResponse({ ok: false, error: 'invalid_purge_target' }, 400);
+  }
+
+  const blockHashes = body.blockHashes === true || (validHashes.length > 0 && body.blockHashes !== false);
+  const reason = typeof body.reason === 'string' && body.reason.trim()
+    ? body.reason.trim()
+    : 'admin_purge';
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  try {
+    const result = await purgeFeedbackAssets(env.STATS_DB, {
+      issueNumber: hasValidIssue ? issueNumber : 0,
+      assetIds: validAssetIds,
+      hashes: validHashes,
+      blockHashes,
+      reason,
+      nowSec,
+    });
+    return jsonResponse({ ok: true, ...result }, 200);
+  } catch {
+    return jsonResponse({ ok: false, error: 'storage_error' }, 503);
+  }
+}
+
+/**
+ * GitHub Issues Webhook 联动清理入口（POST /v1/feedback/webhook/github）：
+ * 严格使用 WebCrypto HMAC-SHA256 校验 X-Hub-Signature-256；
+ * 当 Issue 被删除或打上 spam / malicious / abuse 标签时自动物理清空关联附件（malicious / abuse 同时拉黑哈希）。
+ */
+async function handleFeedbackGitHubWebhook(request, env) {
+  const webhookSecret = String((env && env.FEEDBACK_GITHUB_WEBHOOK_SECRET) || '').trim();
+  if (!webhookSecret) {
+    return jsonResponse({ ok: false, error: 'webhook_not_configured' }, 503);
+  }
+  if (!env.STATS_DB) {
+    return jsonResponse({ ok: false, error: 'storage_unavailable' }, 503);
+  }
+
+  const contentLen = Number.parseInt(request.headers.get('content-length') || '', 10);
+  if (Number.isFinite(contentLen) && contentLen > FEEDBACK_WEBHOOK_MAX_BODY_BYTES) {
+    return jsonResponse({ ok: false, error: 'payload_too_large' }, 413);
+  }
+
+  let rawBytes;
+  try {
+    const buf = await request.arrayBuffer();
+    if (buf.byteLength > FEEDBACK_WEBHOOK_MAX_BODY_BYTES) {
+      return jsonResponse({ ok: false, error: 'payload_too_large' }, 413);
+    }
+    rawBytes = new Uint8Array(buf);
+  } catch {
+    return jsonResponse({ ok: false, error: 'invalid_body' }, 400);
+  }
+
+  const sigHeader = request.headers.get('x-hub-signature-256') || '';
+  const sigOk = await verifyGitHubWebhookSignature(webhookSecret, rawBytes, sigHeader);
+  if (!sigOk) {
+    return jsonResponse({ ok: false, error: 'invalid_signature' }, 401);
+  }
+
+  const eventName = (request.headers.get('x-github-event') || '').trim().toLowerCase();
+  if (eventName === 'ping') {
+    return jsonResponse({ ok: true, event: 'ping', action: 'pong' }, 200);
+  }
+  if (eventName !== 'issues') {
+    return jsonResponse({ ok: true, ignored: true, reason: 'unsupported_event' }, 200);
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(new TextDecoder('utf-8').decode(rawBytes));
+  } catch {
+    return jsonResponse({ ok: false, error: 'invalid_json' }, 400);
+  }
+
+  const expectedFullRepo = `${(env.GITHUB_OWNER || DEFAULT_OWNER)}/${(env.GITHUB_REPO || DEFAULT_REPO)}`.toLowerCase();
+  const payloadRepo = String(payload?.repository?.full_name || '').trim().toLowerCase();
+  if (payloadRepo && payloadRepo !== expectedFullRepo) {
+    return jsonResponse({ ok: true, ignored: true, reason: 'repository_mismatch' }, 200);
+  }
+
+  const action = String(payload?.action || '').trim().toLowerCase();
+  const issueNumber = Number(payload?.issue?.number || 0);
+  let shouldPurge = false;
+  let blockHashes = false;
+  let reason = '';
+
+  if (action === 'deleted') {
+    shouldPurge = true;
+    blockHashes = false;
+    reason = 'github_issue_deleted';
+  } else if (action === 'labeled') {
+    const labelName = String(payload?.label?.name || '').trim().toLowerCase();
+    if (FEEDBACK_WEBHOOK_PURGE_LABELS.has(labelName)) {
+      shouldPurge = true;
+      blockHashes = FEEDBACK_WEBHOOK_BLOCK_LABELS.has(labelName);
+      reason = `github_label_${labelName}`;
+    }
+  }
+
+  if (!shouldPurge) {
+    return jsonResponse({ ok: true, ignored: true, reason: 'event_not_actionable' }, 200);
+  }
+  if (!Number.isSafeInteger(issueNumber) || issueNumber <= 0) {
+    return jsonResponse({ ok: false, error: 'invalid_issue_number' }, 400);
+  }
+
+  try {
+    const result = await purgeFeedbackAssets(env.STATS_DB, {
+      issueNumber,
+      blockHashes,
+      reason,
+      nowSec: Math.floor(Date.now() / 1000),
+    });
+    return jsonResponse({
+      ok: true,
+      action,
+      issueNumber,
+      reason,
+      ...result,
+    }, 200);
+  } catch {
+    return jsonResponse({ ok: false, error: 'storage_error' }, 503);
+  }
 }
 
 async function handleFeedbackAssetGet(request, pathname, env, ctx) {
@@ -2946,6 +3544,8 @@ async function handleFeedbackAssetGet(request, pathname, env, ctx) {
     'accept-ranges': 'bytes',
     'cache-control': 'public, max-age=86400, immutable',
     'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'cross-origin-resource-policy': 'cross-origin',
     'content-security-policy': "default-src 'none'",
     'x-tools3000-zero-pii': 'true',
   };
@@ -3588,11 +4188,43 @@ export default {
       return jsonResponse({ ok: false, error: 'not_found' }, 404);
     }
 
+    // 独立反馈附件沙箱子域双向物理隔离（Blast-Radius Isolation）
+    const sandboxOrigin = resolveDistinctAssetSandboxOrigin(env);
+    if (sandboxOrigin && hostname === sandboxOrigin.hostname) {
+      if (pathname.startsWith('/v1/feedback/asset/')) {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          return jsonResponse({ ok: false, error: 'method_not_allowed' }, 405, { allow: 'GET, HEAD, OPTIONS' });
+        }
+        return await handleFeedbackAssetGet(request, pathname, env, ctx);
+      }
+      if (pathname.startsWith('/v1/feedback/watch/')) {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          return jsonResponse({ ok: false, error: 'method_not_allowed' }, 405, { allow: 'GET, HEAD, OPTIONS' });
+        }
+        return await handleFeedbackWatchGet(request, pathname, env, ctx);
+      }
+      return jsonResponse({ ok: false, error: 'not_found' }, 404);
+    }
+
     if (pathname === '/v1/feedback') {
       if (request.method !== 'POST') {
         return jsonResponse({ ok: false, error: 'method_not_allowed' }, 405, { allow: 'POST, OPTIONS' });
       }
       return await handleFeedbackSubmit(request, env, ctx);
+    }
+
+    if (pathname === '/v1/feedback/admin/purge') {
+      if (request.method !== 'POST') {
+        return jsonResponse({ ok: false, error: 'method_not_allowed' }, 405, { allow: 'POST, OPTIONS' });
+      }
+      return await handleFeedbackAdminPurge(request, env);
+    }
+
+    if (pathname === '/v1/feedback/webhook/github') {
+      if (request.method !== 'POST') {
+        return jsonResponse({ ok: false, error: 'method_not_allowed' }, 405, { allow: 'POST, OPTIONS' });
+      }
+      return await handleFeedbackGitHubWebhook(request, env);
     }
 
     if (pathname === '/v1/feedback/status') {
@@ -3602,16 +4234,25 @@ export default {
       return await handleFeedbackStatusGet(request, url, env, ctx);
     }
 
-    if (pathname.startsWith('/v1/feedback/asset/')) {
+    if (pathname.startsWith('/v1/feedback/asset/') || pathname.startsWith('/v1/feedback/watch/')) {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return jsonResponse({ ok: false, error: 'method_not_allowed' }, 405, { allow: 'GET, HEAD, OPTIONS' });
       }
-      return await handleFeedbackAssetGet(request, pathname, env, ctx);
-    }
-
-    if (pathname.startsWith('/v1/feedback/watch/')) {
-      if (request.method !== 'GET' && request.method !== 'HEAD') {
-        return jsonResponse({ ok: false, error: 'method_not_allowed' }, 405, { allow: 'GET, HEAD, OPTIONS' });
+      if (sandboxOrigin) {
+        const redirectTarget = `${sandboxOrigin.origin}${pathname}${url.search}`;
+        return new Response(null, {
+          status: 308,
+          headers: {
+            location: redirectTarget,
+            'referrer-policy': 'no-referrer',
+            'x-content-type-options': 'nosniff',
+            'cache-control': 'public, max-age=3600',
+            'x-tools3000-zero-pii': 'true',
+          },
+        });
+      }
+      if (pathname.startsWith('/v1/feedback/asset/')) {
+        return await handleFeedbackAssetGet(request, pathname, env, ctx);
       }
       return await handleFeedbackWatchGet(request, pathname, env, ctx);
     }
@@ -3621,6 +4262,10 @@ export default {
         return jsonResponse({ ok: false, error: 'method_not_allowed' }, 405, { allow: 'POST, OPTIONS' });
       }
       return await handleAdminRefreshRelease(request, url, env, ctx);
+    }
+
+    if (pathname === '/v1/admin/rollout') {
+      return await handleAdminRollout(request, url, env, ctx, isAuthorizedStatsRequest);
     }
 
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -3647,7 +4292,7 @@ export default {
         ctx.waitUntil(applyStatMutationsInD1(env.STATS_DB, mutations).catch(() => undefined));
       }
 
-      const payloadText = await fetchLatestReleaseWithCache(env, ctx);
+      const payloadText = await resolveLatestResponseWithPolicy(url.searchParams, env, ctx);
       if (!payloadText) {
         return jsonResponse({ error: 'upstream_unavailable' }, 502);
       }
@@ -3763,16 +4408,26 @@ export default {
       }
       const releaseTtlSec = getReleaseCacheTtlSec(env);
       const nowSec = Math.floor(Date.now() / 1000);
-      const [{ results }, releaseState] = await Promise.all([
+      const owner = env.GITHUB_OWNER || DEFAULT_OWNER;
+      const repo = env.GITHUB_REPO || DEFAULT_REPO;
+      const r2PublicOrigin = resolveTrustedR2PublicOrigin(env);
+      const [{ results }, releaseState, policyState] = await Promise.all([
         env.STATS_DB.prepare('SELECT bucket_key, count FROM stat_counters').all(),
         readOfficialLatestReleaseFromD1(env.STATS_DB, releaseTtlSec, nowSec),
+        readPolicyStateFromD1(env.STATS_DB, owner, repo, r2PublicOrigin),
       ]);
       const officialLatestVersion = releaseState.version;
       if (releaseState.stale && ctx && typeof ctx.waitUntil === 'function') {
         ctx.waitUntil(resolveLatestReleasePayload(env, ctx).catch(() => undefined));
       }
+      const releasePolicy = {
+        stableTag: policyState.stableTag || (officialLatestVersion ? `v${officialLatestVersion}` : ''),
+        rollout: summarizeRolloutPolicy(policyState.rollout),
+        beta: summarizeBetaPolicy(policyState.beta),
+      };
       const summary = {
         ...(officialLatestVersion ? { officialLatestVersion } : {}),
+        releasePolicy,
         ...aggregateStatsRows(results, new Date()),
       };
       if (pathname === '/v1/stats') {

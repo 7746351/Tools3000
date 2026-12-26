@@ -33,6 +33,8 @@
 #include "capture/CaptureHudPalette.h"
 #include "capture/MarkupBaseHelper.h"
 #include "capture/CaptureModelessPinHelper.h"
+#include "capture/ModelessCanvasExpandHelper.h"
+#include "core/utils/ThemeUtils.h"
 #include "capture/MarkupTransform2D.h"
 #include "capture/WatermarkRenderer.h"
 #include "capture/TextAnnotationHelper.h"
@@ -205,8 +207,12 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
             if (!this) break;
             m_state->firstClickMarkupArtifact.reset();
             CaptureShortcutPolicy::cancelShiftTapCandidate(m_state->shiftTapCandidate);
-            SetForegroundWindow(hwnd);
-            SetFocus(hwnd);
+            if (GetForegroundWindow() != hwnd) {
+                SetForegroundWindow(hwnd);
+            }
+            if (GetFocus() != hwnd) {
+                SetFocus(hwnd);
+            }
             POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
 
             if ((int)m_state->state.load() == (int)OverlayState::Selected || (int)m_state->state.load() == (int)OverlayState::Marking) {
@@ -1095,6 +1101,7 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                         m_state->saveCurrentToToolFamily(m_state->currentTool);
                         m_state->isMarkupToolActive = true;
                         m_state->currentTool = hit.element->tool;
+                        m_state->loadFillStyleForTool(hit.element->tool);
                         if (hit.element->tool == MarkupTool::Mosaic ||
                             hit.element->tool == MarkupTool::Blur ||
                             hit.element->tool == MarkupTool::Inpaint) {
@@ -1658,13 +1665,14 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
             if (m_state->isDraggingToolbar) {
                 if ((wParam & MK_LBUTTON) == 0) {
                     m_state->isDraggingToolbar = false;
+                    m_renderer->invalidate(true);
                 } else {
                     m_state->hasCustomToolbarPos = true;
                     m_state->customToolbarOrigin = D2D1::Point2F(
                         static_cast<float>(m_state->currentCursor.x) - m_state->toolbarDragOffset.x,
                         static_cast<float>(m_state->currentCursor.y) - m_state->toolbarDragOffset.y);
                     m_state->toolbarLayoutValid = false;
-                    m_renderer->invalidate();
+                    m_renderer->invalidate(false);
                     m_state->lastMousePos = m_state->currentCursor;
                     updateHoverCursor(m_state->currentCursor);
                     return 0;
@@ -1794,13 +1802,30 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                         CornerRadiusTarget::Selection, m_state->cornerRadius, isZh);
                 }
                 m_state->loupeToastUntil = GetTickCount() + 1200;
-                m_renderer->invalidate();
+                m_renderer->invalidate(false);
                 return 0;
             } else if (m_state->isAdjustingSelection) {
                 const auto curDoc = m_state->screenToDoc(
                     static_cast<float>(m_state->currentCursor.x),
                     static_cast<float>(m_state->currentCursor.y));
-                if (m_state->hasSelAdjustStart) {
+                if (m_state->modelessPinEdit && !m_state->pinEditBaseImage.empty()) {
+                    const auto surfSz = m_renderer ? m_renderer->logicalCanvasSize() : D2D1::SizeF(1.0e6f, 1.0e6f);
+                    const RECT clampRc = modeless_canvas_expand::computeWorkAreaClampInCanvas(hwnd, surfSz.width, surfSz.height);
+                    const RECT startRc = m_state->hasSelAdjustStart ? m_state->selAdjustStartRect : RECT{
+                        (std::min)(m_state->dragStart.x, m_state->dragEnd.x), (std::min)(m_state->dragStart.y, m_state->dragEnd.y),
+                        (std::max)(m_state->dragStart.x, m_state->dragEnd.x), (std::max)(m_state->dragStart.y, m_state->dragEnd.y)};
+                    const int ddx = m_state->hasSelAdjustStart ? static_cast<int>(std::lround(curDoc.x - m_state->selAdjustStartDocPt.x)) : (m_state->currentCursor.x - m_state->selAdjustLast.x);
+                    const int ddy = m_state->hasSelAdjustStart ? static_cast<int>(std::lround(curDoc.y - m_state->selAdjustStartDocPt.y)) : (m_state->currentCursor.y - m_state->selAdjustLast.y);
+                    if (modeless_canvas_expand::adjustModelessSelectionExpandable(*m_state, startRc, m_state->selAdjustHandle, ddx, ddy, clampRc)) {
+                        // 拖拽调整选区热路径绝不执行 CPU 棋盘格底图重建（syncModelessPreviewMarkupBase / buildCheckerboardPreviewBase）：
+                        // - 已有标注由渲染层按原 markupBaseRect 世界坐标零开销裁剪叠加已有 GPU 缓存瓦片；
+                        // - 松手 WM_LBUTTONUP 时执行唯一 1 次 syncModelessPreviewMarkupBase + markMarkupDirty()！
+                        if (!m_state->markup.hasAnyMarkup()) {
+                            m_state->markupBaseReady = false;
+                            m_state->markupBaseRect = {0, 0, 0, 0};
+                        }
+                    }
+                } else if (m_state->hasSelAdjustStart) {
                     const int totalDx = static_cast<int>(std::lround(curDoc.x - m_state->selAdjustStartDocPt.x));
                     const int totalDy = static_cast<int>(std::lround(curDoc.y - m_state->selAdjustStartDocPt.y));
                     adjustSelectionFromSnapshot(m_state->selAdjustStartRect, m_state->selAdjustHandle, totalDx, totalDy);
@@ -1829,7 +1854,7 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                     }
                 }
                 m_state->selAdjustLast = m_state->currentCursor;
-                m_renderer->invalidate();
+                m_renderer->invalidate(false);
             } else if (m_state->isManipulating && m_state->activeElement) {
                 if (m_state->dragHandle == HitArea::Rotate && m_state->activeElement->supportsRotation()) {
                     const auto selRectF = currentSelectionRect();
@@ -1857,7 +1882,7 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                     SetTimer(hwnd, RENDER_TIMER_ID, 16, nullptr);
                     m_state->lastMousePos = m_state->currentCursor;
                     m_renderer->markMarkupDirty();
-                    m_renderer->invalidate();
+                    m_renderer->invalidate(false);
                 } else if (m_state->dragHandle == HitArea::CornerRadius &&
                            m_state->activeElement->supportsCornerRadiusHandles()) {
                     const float zoom = m_state->isLongImageMode() ? (std::max)(0.05f, m_state->longCanvas.zoom) : 1.0f;
@@ -1900,7 +1925,7 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                     m_state->loupeToastUntil = GetTickCount() + 1200;
                     m_state->lastMousePos = m_state->currentCursor;
                     m_renderer->markMarkupDirty();
-                    m_renderer->invalidate();
+                    m_renderer->invalidate(false);
                 } else {
                     const auto curDoc = m_state->screenToDoc(
                         static_cast<float>(m_state->currentCursor.x),
@@ -1965,10 +1990,10 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                             // GPU 硬件直通 120FPS 平移快路径：仅更新平移量与重绘，0 CPU 克隆、0 cvtColor、0 整图上传
                             m_renderer->updateElementDragSpriteOffset(
                                 static_cast<float>(totalDx), static_cast<float>(totalDy));
-                            m_renderer->invalidate();
+                            m_renderer->invalidate(false);
                         } else {
                             m_renderer->markMarkupDirty();
-                            m_renderer->invalidate();
+                            m_renderer->invalidate(false);
                         }
                     } else {
                         int dx = m_state->currentCursor.x - m_state->lastMousePos.x;
@@ -1989,12 +2014,12 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                         }
                         m_state->lastMousePos = m_state->currentCursor;
                         m_renderer->markMarkupDirty();   // 元素几何变了，合成缓存失效
-                        m_renderer->invalidate();        // 立即触发 Direct2D 实时重绘
+                        m_renderer->invalidate(false);   // 按高刷 QPC 节拍流畅重绘
                     }
                 }
             } else if (m_state->isMarking) {
                 updateMarkup(m_state->currentCursor);
-                m_renderer->invalidate();        // 拖拽预览走 D2D，合成图不变
+                m_renderer->invalidate(false);   // 拖拽预览走 D2D QPC 节拍，避免 1000Hz 鼠标塞爆渲染队列
             } else if (m_state->dragging) {
                 // 拖拽框选过程中立即隐藏快捷键提示层，把全屏视野还给用户
                 ShortcutHintOverlay::instance().hide();
@@ -2216,7 +2241,7 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
 
             if (m_state->isDraggingToolbar) {
                 m_state->isDraggingToolbar = false;
-                m_renderer->invalidate();
+                m_renderer->invalidate(true);
                 updateHoverCursor(m_state->currentCursor);
                 return 0;
             }
@@ -2297,7 +2322,16 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                 m_state->hasSelAdjustStart = false;
                 m_state->selAdjustHandle = HitArea::None;
                 syncDpiToCurrentSelectionMonitor(hwnd, false);
-                prepareMarkupBase();
+                if (m_state->modelessPinEdit && !m_state->pinEditBaseImage.empty()) {
+                    const cv::Rect selCv(
+                        (std::min)(m_state->dragStart.x, m_state->dragEnd.x), (std::min)(m_state->dragStart.y, m_state->dragEnd.y),
+                        std::abs(m_state->dragEnd.x - m_state->dragStart.x), std::abs(m_state->dragEnd.y - m_state->dragStart.y));
+                    if (modeless_canvas_expand::syncModelessPreviewMarkupBase(*m_state, selCv, tools3000::core::NativeThemePalette::isEffectiveDarkMode())) {
+                        m_renderer->markMarkupDirty();
+                    }
+                } else {
+                    prepareMarkupBase();
+                }
                 m_state->hasLockedToolbarAnchor = false;
                 m_state->toolbarLayoutValid = false;
                 m_renderer->invalidate();
@@ -2480,8 +2514,9 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
 
             auto showSelectedShortcutHints = [&]() {
                 if (!m_state->options.showShortcutHints || m_state->state.load() == OverlayState::Idle) return;
-                const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-                const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                const POINT org = m_state->resolveLogicalOrigin(hwnd);
+                const int vx = static_cast<int>(org.x);
+                const int vy = static_cast<int>(org.y);
                 RECT sel = {
                     std::min(m_state->dragStart.x, m_state->dragEnd.x) + vx,
                     std::min(m_state->dragStart.y, m_state->dragEnd.y) + vy,
@@ -2528,8 +2563,9 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                     rawAltDown, m_state->altHeldAtDragStart, isDirectRegionAction);
                 bool effectiveAutoConfirmCustom = allowAutoConfirmCustomCallback;
                 if (fromClickSnap && isDirectRegionAction) {
-                    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-                    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                    const POINT org = m_state->resolveLogicalOrigin(hwnd);
+                    const int vx = static_cast<int>(org.x);
+                    const int vy = static_cast<int>(org.y);
                     RECT selScreen{
                         (std::min)(m_state->dragStart.x, m_state->dragEnd.x) + vx,
                         (std::min)(m_state->dragStart.y, m_state->dragEnd.y) + vy,
@@ -2945,8 +2981,10 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                             }
                             m_state->activeElement = hit.element;
                             m_state->activeElement->isActive = true;
+                            m_state->saveCurrentToToolFamily(m_state->currentTool);
                             m_state->isMarkupToolActive = true;
                             m_state->currentTool = hit.element->tool;
+                            m_state->loadFillStyleForTool(hit.element->tool);
                             m_state->currentStrokeWidth = static_cast<int>(std::round(hit.element->thickness));
                             m_state->currentLineStyle = hit.element->lineStyle;
                             m_state->currentArrowStyle = hit.element->arrowStyle;
@@ -3026,16 +3064,24 @@ LRESULT CaptureInput::handleMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
                                     if (hit.element->hasCustomOutline && !hit.element->textOutlineColor.isAuto()) {
                                         m_state->currentArrowOutlineColor = hit.element->textOutlineColor;
                                     }
-                                } else if ((hit.element->tool == MarkupTool::Rectangle || hit.element->tool == MarkupTool::Ellipse) &&
-                                           hit.element->hasCustomOutline) {
-                                    m_state->currentShapeBorderWidth = std::clamp(static_cast<int>(std::round(hit.element->outlineThickness)), 0, 12);
-                                    m_state->currentShapeBorderColor = hit.element->textOutlineColor;
+                                } else if (hit.element->tool == MarkupTool::Rectangle || hit.element->tool == MarkupTool::Ellipse) {
+                                    m_state->currentFillMode = hit.element->fill;
+                                    if (hit.element->fill) {
+                                        m_state->currentShapeFillColor = hit.element->color;
+                                        const bool hasBorder = !(hit.element->hasCustomOutline && hit.element->outlineThickness <= 0.05f);
+                                        m_state->currentShapeBorderEnabled = hasBorder;
+                                        if (hasBorder) m_state->currentColor = hit.element->textOutlineColor.isAuto() ? hit.element->color : hit.element->textOutlineColor;
+                                    } else {
+                                        m_state->currentShapeBorderEnabled = true;
+                                        m_state->currentColor = hit.element->color;
+                                    }
                                 } else if (hit.element->hasCustomOutline) {
                                     m_state->currentOutlineWidth = static_cast<int>(std::round(hit.element->outlineThickness));
                                     m_state->currentTextOutlineColor = hit.element->textOutlineColor;
                                 }
                                 m_state->activeElement->isEditing = false;
                             }
+                            m_state->saveCurrentToToolFamily(m_state->currentTool);
                             m_state->toolbarLayoutValid = false;
                             m_renderer->markMarkupDirty();
                             m_renderer->invalidate();

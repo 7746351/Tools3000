@@ -99,6 +99,14 @@ struct HotkeyConflictInfo {
     std::string conflictWith;           // 冲突的插件或提示说明
 };
 
+/// 期望状态对账（Reconciliation）执行摘要
+struct HotkeyReconcileSummary {
+    size_t attempted = 0;        // 本轮尝试向 OS 补绑的条目数
+    size_t recovered = 0;        // 成功补绑恢复的条目数
+    size_t failed = 0;           // 本轮绑定失败（仍被外部占用或系统错误）的条目数
+    bool retryScheduled = false; // 是否已排程下一轮有界退避定时器
+};
+
 /// 已注册的快捷键信息
 struct HotkeyEntry {
     int id = 0;                 // RegisterHotKey 的 ID
@@ -113,11 +121,13 @@ struct HotkeyEntry {
     std::string conflictWith;   // 冲突关联说明
     bool useHook = false;       // 是否由底层键盘钩子接管
     bool preferHook = false;    // 是否强制优先走底层键盘钩子（用于支持物理修饰键连射，如粘贴队列 Alt+Q）
+    bool forceHook = false;     // 是否由用户显式开启底层键盘钩子强制接管（持久化于 /hotkeys/forceHookHotkeys）
     bool suspendedByFullscreen = false; // 是否因全屏游戏防打扰临时挂起卸下
     bool suspendedByRemote = false;     // 是否因远控窗口前台激活临时挂起让位
     bool suspendedByPause = false;      // 是否因快捷键静默录制模式临时卸下
     bool suspendedByApp = false;        // 是否因当前前台应用命中避让规则临时卸下让位
     bool suspendedByCaptureModal = false; // 是否因截图模态遮罩激活临时挂起让位（保障截图内任意自定义键零劫持）
+    bool pendingAutoRebind = false;     // 挂起恢复期遭遇瞬时 OS 占用，正处于有界退避自动重试窗口
     bool fullscreenExempt = false;      // 实时有效全屏豁免态（含插件/capture/autoBypassFullscreen 与用户单条豁免）
     bool userFullscreenExempt = false;  // 用户显式单条全屏豁免态（持久化于 /hotkeys/fullscreenExempt）
     std::string scope = "global";       // 作用域语义: "global" | "recording" | "dialog"
@@ -126,6 +136,9 @@ struct HotkeyEntry {
 
 class TOOLS3000CORE_API HotkeyManager {
 public:
+    /// 复用主消息窗口的瞬时恢复冲突有界退避定时器 ID（零新增后台线程，稳态 0 定时唤醒）
+    static constexpr UINT_PTR TIMER_ID_RECONCILE_RETRY = 0x455C;
+
     static HotkeyManager& instance();
 
     /// 判断快捷键是否可由底层键盘钩子接管
@@ -185,8 +198,18 @@ public:
     HotkeyConflictInfo checkConflict(const HotkeyDef& def, const std::string& currentName = "",
                                      bool allowDangerousCommon = false) const;
 
+    /// 实机探测指定组合键当前是否被外部程序或系统通过 RegisterHotKey 占用（纯探测不修改已注册热键）
+    bool probeExternalHotkeyOccupied(const HotkeyDef& def) const;
+
     /// 处理 WM_HOTKEY 消息（在消息循环中调用）
     void handleHotkeyMessage(WPARAM wParam);
+
+    /// 处理 WM_TIMER (TIMER_ID_RECONCILE_RETRY) 有界退避自愈定时器回调（在消息循环中调用）
+    HotkeyReconcileSummary handleReconcileTimer();
+
+    /// 显式执行期望状态对账：对所有“理应绑定但尚未持有 OS 绑定”的热键重新尝试注册。
+    /// 典型场景：用户点击设置页「重新检测冲突」，或在关闭冲突软件后主动夺回已释放的全局热键。
+    HotkeyReconcileSummary reconcileHotkeys(const char* reason = "manual", bool scheduleRetryOnFailure = false);
 
     /// 获取所有已注册快捷键（用于 UI 显示，附带冲突分析）
     std::vector<HotkeyEntry> getAllHotkeys() const;
@@ -221,6 +244,16 @@ public:
     std::unordered_set<std::string> getUserFullscreenExemptHotkeys() const;
     /// 从 ConfigManager 读取并同步 /hotkeys/fullscreenExempt
     void syncUserFullscreenExemptFromConfig();
+
+    /// 用户显式单条「强制钩子接管」集合（持久化于 /hotkeys/forceHookHotkeys）：
+    /// 开启后符合安全基线与非挂起条件的热键优先走底层 KeyboardHook(highPriority=true) 抢占，
+    /// 绕过外部三方软件 RegisterHotKey 1409 冲突；仍 100% 遵守全屏避让、远控/录制暂停与应用黑名单。
+    void setForceHookHotkeys(std::unordered_set<std::string> names);
+    bool setForceHookHotkey(const std::string& name, bool enabled);
+    bool isForceHookHotkey(const std::string& name) const;
+    std::unordered_set<std::string> getForceHookHotkeys() const;
+    /// 从 ConfigManager 读取并同步 /hotkeys/forceHookHotkeys
+    void syncForceHookHotkeysFromConfig();
 
     /// 截图/录屏/贴图族热键名单单一事实源
     static const std::vector<std::string>& captureFamilyHotkeyNames();
@@ -304,6 +337,7 @@ private:
         const std::string& name,
         const HotkeyCallback& callback,
         bool preferHook,
+        bool forceHook,
         bool& outUseHook);
     bool shouldSuspendForAppLocked(const std::string& name) const;
     bool shouldSuspendForFullscreenLocked(const std::string& name, const HotkeyDef& def) const noexcept;
@@ -311,6 +345,14 @@ private:
     void syncFullscreenSuspensionLocked();
     void syncAppExclusionsLocked();
     void syncCaptureModalSuspensionLocked();
+    void unbindEntryOsHotkeyLocked(HotkeyEntry& entry);
+    void cancelReconcileTimerLocked();
+    bool scheduleNextReconcileTimerLocked();
+    HotkeyReconcileSummary reconcileAllEntriesLocked(
+        const char* reason,
+        bool scheduleRetryOnFailure,
+        bool resetBackoff,
+        bool logAllFailures);
     bool applyHotkeyFeatureEnabledLocked(const std::string& name, bool enabled);
     std::string checkExternalDoubleTapConflictLocked(const HotkeyDef& def) const;
     HotkeyConflictInfo checkInternalConflictLocked(const HotkeyDef& def, const std::string& currentName) const;
@@ -324,6 +366,7 @@ private:
     std::unordered_set<std::string> m_disabledFeatureHotkeys; // 主功能关闭态热键集合（先声明后注册亦生效）
     std::unordered_set<std::string> m_fullscreenExemptHotkeys; // 插件/策略级全屏免打扰豁免集合（如关闭 autoBypassFullscreen）
     std::unordered_set<std::string> m_userFullscreenExemptHotkeys; // 用户显式单条全屏豁免集合（/hotkeys/fullscreenExempt）
+    std::unordered_set<std::string> m_forceHookHotkeys; // 用户显式单条强制钩子接管集合（/hotkeys/forceHookHotkeys）
     std::vector<std::string> m_globalExcludedApps;
     std::unordered_map<std::string, std::vector<std::string>> m_perHotkeyExcludedApps;
     std::string m_activeForegroundProcessLower;
@@ -340,6 +383,8 @@ private:
     std::atomic<bool> m_remoteSuspended{false};
     std::atomic<bool> m_captureModalSuspended{false};
     std::atomic<bool> m_captureTextEditingActive{false};
+    uint32_t m_reconcileRetryAttempt = 0;
+    bool m_reconcileTimerArmed = false;
 };
 
 }  // namespace tools3000::core

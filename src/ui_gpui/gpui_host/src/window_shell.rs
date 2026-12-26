@@ -10,6 +10,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use gpui_kit::component::TitleBar;
@@ -24,8 +25,10 @@ use tools3000_win32_shell::{
     apply_dwm_surface_backdrop, apply_dwm_surface_backdrop_force, apply_window_rect_two_stage,
     cleanup_dwm_backdrop_cache, force_foreground_window, force_hide_hwnd,
     install_gpui_maximize_backdrop_guard, is_any_mouse_button_down, is_cursor_outside_hwnd,
-    is_hwnd_flagged_full_monitor, probe_windows_gpu_environment, set_window_topmost,
-    window_dpi_scale, DwmBackdropMode, GpuAdapterClass, GpuEnvironmentReport, RenderFallbackPolicy,
+    is_hwnd_flagged_full_monitor, is_window_maximized, probe_windows_gpu_environment,
+    record_external_dwm_backdrop_mode, set_window_topmost, update_window_normal_placement_silently,
+    window_dpi_scale, DwmBackdropMode, GpuAdapterClass, GpuEnvironmentReport, PhysicalRect,
+    RenderFallbackPolicy,
 };
 use crate::theme_bridge::{
     current_surface_material, desired_gpui_background_appearance,
@@ -261,6 +264,7 @@ pub fn sync_own_window_backdrop_by_title(
     material: SurfaceMaterial,
 ) -> bool {
     if let Some(hwnd) = find_own_window_by_title(expected_title) {
+        let _ = poll_and_apply_runtime_env_changes(hwnd);
         let _ = install_gpui_maximize_backdrop_guard(hwnd);
         return apply_dwm_surface_backdrop(hwnd, dark, material.dwm_mode());
     }
@@ -274,6 +278,7 @@ pub fn sync_own_window_backdrop_by_title_force(
     material: SurfaceMaterial,
 ) -> bool {
     if let Some(hwnd) = find_own_window_by_title(expected_title) {
+        let _ = poll_and_apply_runtime_env_changes(hwnd);
         let _ = install_gpui_maximize_backdrop_guard(hwnd);
         return apply_dwm_surface_backdrop_force(hwnd, dark, material.dwm_mode());
     }
@@ -322,12 +327,96 @@ pub fn sync_all_app_windows_backdrop(dark: bool, material: SurfaceMaterial) {
     }
 }
 
-/// 按窗口标题单向同步显示器 ICC 色彩空间（维护 `color_management <- window_shell` 单向 DAG，零反依赖）
+/// 当 GPUI 主窗跨「Opaque <-> Translucent」边界直接写入 Win32 `DWMWA_SYSTEMBACKDROP_TYPE` 时，
+/// 同步校准全部已打开主窗的 `dwm_backdrop_cache.mode`，杜绝缓存失步引发的重复写入或材质降级覆盖。
+pub fn record_main_windows_external_dwm_backdrop_mode(mode: DwmBackdropMode) {
+    for &title in MAIN_APP_WINDOW_TITLES {
+        if let Some(hwnd) = find_own_window_by_title(title) {
+            record_external_dwm_backdrop_mode(hwnd, mode);
+        }
+    }
+}
+
+/// 运行期系统显示/主题/辅助功能变更代次追踪器（对齐 `win32_shell::display_or_theme_change_epoch`）
+static LAST_SEEN_ENV_EPOCH: AtomicU64 = AtomicU64::new(0);
+/// 最近一次已被色彩同步回调观测到的 `color_profile_revision`（防止显窗路径先消费代次后漏刷 GPUI 主题）
+static LAST_NOTIFIED_COLOR_REV: AtomicU64 = AtomicU64::new(1);
+
+fn try_consume_env_epoch(tracker: &AtomicU64, current_epoch: u64) -> bool {
+    let mut seen = tracker.load(Ordering::Acquire);
+    loop {
+        if current_epoch == seen {
+            return false;
+        }
+        match tracker.compare_exchange_weak(
+            seen,
+            current_epoch,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => seen = actual,
+        }
+    }
+}
+
+/// 轮询并应用运行期显示拓扑 / HDR / ICC / 高对比度 / 系统透明 / 文本缩放热变更：
+/// - 常规热路径 1 条原子加载指令零系统调用返回 `false`；
+/// - 当 `tools3000_win32_shell::display_or_theme_change_epoch()` 递增时，立即刷新运行期能力快照、
+///   清空并针对 `hwnd` 重载显示器 ICC/HDR/ACM 色彩矩阵、并按目标显示器重同步 `typography` 缩放，返回 `true`。
+pub fn poll_and_apply_runtime_env_changes(hwnd: HWND) -> bool {
+    let current_epoch = tools3000_win32_shell::display_or_theme_change_epoch();
+    if !try_consume_env_epoch(&LAST_SEEN_ENV_EPOCH, current_epoch) {
+        return false;
+    }
+    let _ = tools3000_win32_shell::refresh_runtime_capabilities();
+    let _ = crate::color_management::invalidate_and_resync_hwnd(hwnd);
+    let hmon = unsafe {
+        use windows::Win32::Graphics::Gdi::{
+            MonitorFromPoint, MonitorFromWindow, MONITOR_DEFAULTTOPRIMARY, MONITOR_DEFAULTTONEAREST,
+        };
+        if hwnd.0.is_null() {
+            MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
+        } else {
+            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+        }
+    };
+    let _ = sync_ui_scale_for_hmonitor(hmon);
+    true
+}
+
+/// 按窗口标题单向同步显示器 ICC 色彩空间与运行期环境热变更（维护 `color_management <- window_shell` 单向 DAG，零反依赖）
 pub fn sync_color_profile_for_window_title(expected_title: &str) -> bool {
     let Some(hwnd) = find_own_window_by_title(expected_title) else {
         return false;
     };
-    crate::color_management::sync_to_hwnd(hwnd)
+    let env_changed = poll_and_apply_runtime_env_changes(hwnd);
+    let monitor_changed = if env_changed {
+        false
+    } else {
+        crate::color_management::sync_to_hwnd(hwnd)
+    };
+    let cur_rev = crate::color_management::color_profile_revision();
+    let prev_notified = LAST_NOTIFIED_COLOR_REV.swap(cur_rev, Ordering::AcqRel);
+    env_changed || monitor_changed || prev_notified != cur_rev
+}
+
+/// 统一响应窗口跨屏或激活事件时的广色域 ICC 与运行期环境（高对比度/文本缩放/Win10仿真）热同步：
+/// 当色彩配置、运行期环境或高分屏 UI 缩放发生变化时立即重刷主题并返回 `true`，调用方只需 `cx.notify()`。
+pub fn sync_window_color_and_scale_on_event(
+    expected_title: &str,
+    dark: bool,
+    accent: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let color_changed = sync_color_profile_for_window_title(expected_title);
+    let scale_changed = sync_ui_scale_for_window_title(expected_title);
+    if color_changed || scale_changed {
+        crate::theme_bridge::apply_gpui_theme(dark, accent, Some(window), cx);
+        return true;
+    }
+    false
 }
 
 /// 获取自有 GPUI 窗口的 HWND 整数句柄（供 C++ 1000Hz 全局钩子零锁判定前台与联动）
@@ -335,6 +424,51 @@ pub fn find_own_window_hwnd_u64(expected_title: &str) -> u64 {
     find_own_window_by_title(expected_title)
         .map(|h| h.0 as usize as u64)
         .unwrap_or(0)
+}
+
+/// 计算自有 GPUI 窗口内容舞台在桌面上的物理屏幕矩形（自动跟随显示器 DPI 与用户界面缩放）
+/// 返回 `(hwnd_u64, left, top, right, bottom, is_visible_and_not_minimized)`
+pub fn compute_own_window_stage_screen_rect(
+    expected_title: &str,
+    inset_left_dip: f32,
+    inset_top_dip: f32,
+    inset_right_dip: f32,
+    inset_bottom_dip: f32,
+) -> Option<(u64, i32, i32, i32, i32, bool)> {
+    use windows::Win32::Graphics::Gdi::{ClientToScreen, MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsIconic};
+    let hwnd = find_own_window_by_title(expected_title)?;
+    unsafe {
+        if !IsWindow(hwnd).as_bool() {
+            return None;
+        }
+        let visible = IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool();
+        let mut rc = RECT::default();
+        if GetClientRect(hwnd, &mut rc).is_err() {
+            return None;
+        }
+        let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let (_dev, _work, dpi_scale) = query_monitor_work_and_scale(hmon);
+        let ui_scale = crate::typography::current_ui_scale_factor() as f64;
+        let eff_scale = dpi_scale * ui_scale;
+        let mut tl = POINT {
+            x: rc.left + (inset_left_dip as f64 * eff_scale).round() as i32,
+            y: rc.top + (inset_top_dip as f64 * eff_scale).round() as i32,
+        };
+        let mut br = POINT {
+            x: rc.right - (inset_right_dip as f64 * eff_scale).round() as i32,
+            y: rc.bottom - (inset_bottom_dip as f64 * eff_scale).round() as i32,
+        };
+        if br.x <= tl.x + 80 {
+            br.x = tl.x + 80;
+        }
+        if br.y <= tl.y + 60 {
+            br.y = tl.y + 60;
+        }
+        let _ = ClientToScreen(hwnd, &mut tl);
+        let _ = ClientToScreen(hwnd, &mut br);
+        Some((hwnd.0 as usize as u64, tl.x, tl.y, br.x, br.y, visible))
+    }
 }
 
 /// 设置或取消自有窗口置顶 (`HWND_TOPMOST` / `HWND_NOTOPMOST`)
@@ -429,6 +563,7 @@ pub fn should_auto_dismiss_quicklook(quicklook_title: &str, search_title: &str) 
 /// 强制显现并突破 Windows 前台锁置顶指定标题的自有 GPUI 窗口（自动保持最大化态）
 pub fn reveal_and_focus_own_window(expected_title: &str) -> bool {
     if let Some(hwnd) = find_own_window_by_title(expected_title) {
+        let _ = poll_and_apply_runtime_env_changes(hwnd);
         let want_max = unsafe {
             use windows::Win32::UI::WindowsAndMessaging::IsZoomed;
             IsWindow(hwnd).as_bool() && IsZoomed(hwnd).as_bool()
@@ -441,6 +576,7 @@ pub fn reveal_and_focus_own_window(expected_title: &str) -> bool {
 /// 强制显现并按目标最大化标志置前聚焦指定标题的自有 GPUI 窗口
 pub fn reveal_and_focus_own_window_with_maximize(expected_title: &str, want_maximized: bool) -> bool {
     if let Some(hwnd) = find_own_window_by_title(expected_title) {
+        let _ = poll_and_apply_runtime_env_changes(hwnd);
         return force_foreground_window(hwnd, want_maximized, false);
     }
     false
@@ -514,7 +650,22 @@ pub fn resize_and_center_own_window_dip(
     let phys_h = ((height_dip as f64 * ui_scale * scale).round() as i32).clamp(360.min(max_h), max_h);
     let x = wl + ((wr - wl - phys_w) / 2).max(0);
     let y = wt + ((wb - wt - phys_h) / 2).max(0);
-    apply_window_rect_two_stage(hwnd, x, y, phys_w, phys_h, false, false);
+    if is_window_maximized(hwnd) {
+        // 最大化状态下切换预设尺寸：严禁对 WS_MAXIMIZE 窗口直接 SetWindowPos 缩框，先更新还原矩形再异步 SW_RESTORE
+        let normal_rect =
+            PhysicalRect::new(x, y, x.saturating_add(phys_w), y.saturating_add(phys_h));
+        let _ = update_window_normal_placement_silently(hwnd, normal_rect);
+        unsafe {
+            if IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindowAsync(
+                    hwnd,
+                    windows::Win32::UI::WindowsAndMessaging::SW_RESTORE,
+                );
+            }
+        }
+    } else {
+        apply_window_rect_two_stage(hwnd, x, y, phys_w, phys_h, false, false);
+    }
     true
 }
 
@@ -608,7 +759,7 @@ pub fn exit_compact_topmost_window(expected_title: &str, saved: Option<SavedWind
     true
 }
 
-/// 将到点提醒悬浮卡精确定位在主屏幕工作区右下角（置顶、不抢占用户打字焦点）
+/// 将到点提醒悬浮卡精确定位在主屏幕工作区右下角（置顶、不抢占用户打字焦点，自动跨虚拟桌面迁移与热同步运行期环境）
 pub fn place_bottom_right_toast_window(
     expected_title: &str,
     width_dip: f32,
@@ -617,6 +768,7 @@ pub fn place_bottom_right_toast_window(
     let Some(hwnd) = find_own_window_by_title(expected_title) else {
         return false;
     };
+    let _ = poll_and_apply_runtime_env_changes(hwnd);
     let mut rc = RECT::default();
     let (wl, wt, wr, wb) = if unsafe {
         windows::Win32::UI::WindowsAndMessaging::SystemParametersInfoW(
@@ -645,6 +797,8 @@ pub fn place_bottom_right_toast_window(
     let y = (wb - phys_h - margin).max(wt + margin);
     apply_window_rect_two_stage(hwnd, x, y, phys_w, phys_h, true, true);
     set_window_topmost(hwnd, true);
+    let _ = tools3000_win32_shell::ensure_window_on_current_virtual_desktop(hwnd);
+    let _ = poll_and_apply_runtime_env_changes(hwnd);
     unsafe {
         let _ = ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
     }
@@ -839,6 +993,7 @@ pub fn place_and_focus_popup_window(
     let Some(hwnd) = find_own_window_by_title(expected_title) else {
         return false;
     };
+    let _ = poll_and_apply_runtime_env_changes(hwnd);
     let (anchor_x, anchor_y) = resolve_popup_anchor_point(anchor_x, anchor_y);
     let (mon_wl, mon_wt, mon_wr, mon_wb, mon_scale) =
         cursor_or_point_monitor_work_and_scale(anchor_x, anchor_y);
@@ -1292,9 +1447,14 @@ pub fn sync_ui_scale_for_window_title(expected_title: &str) -> bool {
         return false;
     };
     let prev_bits = current_ui_scale_factor().to_bits();
-    let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
-    let next_factor = sync_ui_scale_for_hmonitor(hmon);
-    next_factor.to_bits() != prev_bits
+    let env_changed = poll_and_apply_runtime_env_changes(hwnd);
+    let next_factor = if env_changed {
+        current_ui_scale_factor()
+    } else {
+        let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        sync_ui_scale_for_hmonitor(hmon)
+    };
+    env_changed || next_factor.to_bits() != prev_bits
 }
 
 /// 切换自有窗口最大化 / 还原状态（支持 F11）：
@@ -1941,5 +2101,19 @@ mod tests {
                 "normal app class must NOT be exempt: {normal}"
             );
         }
+    }
+
+    #[test]
+    fn runtime_env_epoch_tracker_triggers_once_per_epoch_and_null_hwnd_poll_is_idempotent() {
+        let tracker = AtomicU64::new(0);
+        assert!(!try_consume_env_epoch(&tracker, 0));
+        assert!(try_consume_env_epoch(&tracker, 1));
+        assert!(!try_consume_env_epoch(&tracker, 1));
+        assert!(try_consume_env_epoch(&tracker, 2));
+        assert!(!try_consume_env_epoch(&tracker, 2));
+
+        // 连续两次传入空句柄轮询：第一次按当前系统 epoch 同步，第二次恒定零开销幂等返回 false
+        let _ = poll_and_apply_runtime_env_changes(HWND(std::ptr::null_mut()));
+        assert!(!poll_and_apply_runtime_env_changes(HWND(std::ptr::null_mut())));
     }
 }

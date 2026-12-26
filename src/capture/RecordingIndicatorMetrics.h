@@ -5,6 +5,8 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 
 namespace tools3000::capture {
 
@@ -163,6 +165,124 @@ inline int scaledIndicatorMetric(int value, float scale) {
         tools3000::core::dpi::MinUserUiScale,
         tools3000::core::dpi::MaxEffectiveUiScale);
     return (std::max)(1, static_cast<int>(std::lround(static_cast<float>(value) * clamped)));
+}
+
+/// 判定录制指示器是否允许调整窗口宽度（#509）：
+/// - 拖拽中一律禁止调整；
+/// - 收缩时：若鼠标正悬停于指示器、正在按压按钮，或收缩幅度不足 24 DIP，一律拒绝收缩防抽搐/点偏；
+/// - 扩容时：允许平滑扩容以防止最右侧停止按钮被裁切（悬停态配合 shouldRecenterRecordingBarOnResize 锁定左沿不平移）。
+[[nodiscard]] constexpr bool shouldAllowRecordingBarResize(
+    bool isDragging,
+    bool isPointerHovering,
+    bool hasPressedButton,
+    int currentLogicalWidth,
+    int desiredLogicalWidth) noexcept {
+    if (isDragging || desiredLogicalWidth == currentLogicalWidth) {
+        return false;
+    }
+    if (desiredLogicalWidth < currentLogicalWidth) {
+        if (isPointerHovering || hasPressedButton) {
+            return false;
+        }
+        if ((currentLogicalWidth - desiredLogicalWidth) < 24) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// 判定录制指示器改宽时是否允许重算水平居中平移：
+/// 鼠标悬停或按压按钮期间绝对禁止水平平移窗口，确保按钮不漂移逃离光标。
+[[nodiscard]] constexpr bool shouldRecenterRecordingBarOnResize(
+    bool isDragging,
+    bool isPointerHovering,
+    bool hasPressedButton) noexcept {
+    return !isDragging && !isPointerHovering && !hasPressedButton;
+}
+
+/// 判定录制完成态快捷浮岛是否已超时自动隐藏（悬停或按压按钮时暂缓关闭，防临门一脚消失）
+[[nodiscard]] constexpr bool shouldAutoDismissCompletedIndicator(
+    uint32_t elapsedMs,
+    uint32_t autoDismissMs,
+    bool isPointerHovering,
+    bool hasPressedButton) noexcept {
+    if (isPointerHovering || hasPressedButton) {
+        return false;
+    }
+    return elapsedMs > autoDismissMs;
+}
+
+/// 录制指示器 32bpp 预乘透明 DIB 表面生命周期管理（供 UpdateLayeredWindow 与 ID2D1DCRenderTarget 复用）
+inline void releaseLayeredDibHandles(
+    HDC& dc,
+    HBITMAP& dib,
+    HGDIOBJ& oldBmp,
+    void*& bits,
+    int& w,
+    int& h) noexcept {
+    if (dc && oldBmp) {
+        SelectObject(dc, oldBmp);
+        oldBmp = nullptr;
+    }
+    if (dib) {
+        DeleteObject(dib);
+        dib = nullptr;
+    }
+    if (dc) {
+        DeleteDC(dc);
+        dc = nullptr;
+    }
+    bits = nullptr;
+    w = 0;
+    h = 0;
+}
+
+inline bool ensureLayeredDibHandles(
+    int physW,
+    int physH,
+    HDC& dc,
+    HBITMAP& dib,
+    HGDIOBJ& oldBmp,
+    void*& bits,
+    int& w,
+    int& h) noexcept {
+    if (physW <= 0 || physH <= 0 || physW > 16384 || physH > 16384) return false;
+    const size_t totalBytes = static_cast<size_t>(physW) * static_cast<size_t>(physH) * 4u;
+    if (dc && dib && bits && w == physW && h == physH) {
+        std::memset(bits, 0, totalBytes);
+        return true;
+    }
+    releaseLayeredDibHandles(dc, dib, oldBmp, bits, w, h);
+    HDC screenDc = GetDC(nullptr);
+    if (!screenDc) return false;
+    HDC memDc = CreateCompatibleDC(screenDc);
+    if (!memDc) {
+        ReleaseDC(nullptr, screenDc);
+        return false;
+    }
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = physW;
+    bmi.bmiHeader.biHeight = -physH;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* newBits = nullptr;
+    HBITMAP newDib = CreateDIBSection(screenDc, &bmi, DIB_RGB_COLORS, &newBits, nullptr, 0);
+    ReleaseDC(nullptr, screenDc);
+    if (!newDib || !newBits) {
+        if (newDib) DeleteObject(newDib);
+        DeleteDC(memDc);
+        return false;
+    }
+    oldBmp = SelectObject(memDc, newDib);
+    std::memset(newBits, 0, totalBytes);
+    dc = memDc;
+    dib = newDib;
+    bits = newBits;
+    w = physW;
+    h = physH;
+    return true;
 }
 
 } // namespace tools3000::capture

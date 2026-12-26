@@ -9,6 +9,7 @@
 #ifndef TOOLS3000_CORE_HOTKEY_HOTKEYPOLICY_H
 #define TOOLS3000_CORE_HOTKEY_HOTKEYPOLICY_H
 
+#include <array>
 #include <cstdint>
 #include <string_view>
 #include <windows.h>
@@ -362,10 +363,81 @@ inline constexpr bool isMainstreamAppConflictChord(
     }
 }
 
+/// 持久化配置路径单一事实源：用户显式开启底层键盘钩子强制接管的热键名集合
+inline constexpr std::string_view kForceHookHotkeysConfigKey = "/hotkeys/forceHookHotkeys";
+
+/// 纯函数：判断某组合键是否允许开启单条显式「强制钩子接管」(/hotkeys/forceHookHotkeys)。
+/// 严守安全基线与 OS 生命线保护：
+/// - 空键不可接管；
+/// - 绝对不可绕过 HardBlocked（Win+L / Ctrl+Alt+Delete / Alt+Tab / Ctrl+Shift+Esc / Alt+F4 / 保留虚键）；
+/// - 绝对不可绕过不安全裸单字母/数字/空格/标点（仅 allowDangerousCommon=true 时放行已二次确认的纯 Shift+单键）。
+inline constexpr bool canUseForceHookOverride(
+    UINT modifiers,
+    UINT virtualKey,
+    bool isDoubleTap = false,
+    bool allowDangerousCommon = false) noexcept {
+    if (!isDoubleTap && virtualKey == 0) {
+        return false;
+    }
+    if (!isSafeHotkeyChord(modifiers, virtualKey, isDoubleTap, allowDangerousCommon)) {
+        return false;
+    }
+    return classifyHotkeySafety(modifiers, virtualKey, isDoubleTap) != HotkeySafetyLevel::HardBlocked;
+}
+
+/// 纯函数：结合用户显式请求与安全基线，判定该热键绑定时是否应优先走高优底层钩子接管。
+inline constexpr bool shouldPreferForceHookBinding(
+    bool forceHookRequested,
+    UINT modifiers,
+    UINT virtualKey,
+    bool isDoubleTap = false,
+    bool allowDangerousCommon = false) noexcept {
+    return forceHookRequested &&
+           canUseForceHookOverride(modifiers, virtualKey, isDoubleTap, allowDangerousCommon);
+}
+
 /// 有绑定且本应占用系统热键，但 RegisterHotKey 失败，才算外部冲突。
 /// 会话外主动卸下的热键不是冲突。
 inline bool hotkeyLooksExternallyConflicted(bool hasKey, bool armed, bool registered) noexcept {
     return hasKey && armed && !registered;
+}
+
+/// 全局热键期望绑定态判定输入（纯数据，零 Win32 副作用，单一事实源）。
+struct HotkeyDesiredBindInput {
+    bool featureEnabled = false;
+    bool armed = false;
+    bool hasKey = false;
+    bool hasInternalConflict = false;
+    bool suspendedByPause = false;
+    bool suspendedByRemote = false;
+    bool suspendedByFullscreen = false;
+    bool suspendedByCaptureModal = false;
+    bool suspendedByApp = false;
+};
+
+/// 纯函数：判断 5 路正交挂起源中是否存在任一激活项。
+inline constexpr bool hotkeyIsAnySuspended(const HotkeyDesiredBindInput& in) noexcept {
+    return in.suspendedByPause || in.suspendedByRemote ||
+           in.suspendedByFullscreen || in.suspendedByCaptureModal ||
+           in.suspendedByApp;
+}
+
+/// 纯函数：期望状态单一事实源——判定某条热键当前是否理应持有 OS 绑定（RegisterHotKey 或 WH_KEYBOARD_LL）。
+/// 严格守卫全部历史不变量：关闭模块 / 会话外未武装 / 未绑定空键 / 已被同键内部冲突占据 / 任意挂起态均绝不绑定。
+inline constexpr bool hotkeyShouldBeBound(const HotkeyDesiredBindInput& in) noexcept {
+    return in.featureEnabled && in.armed && in.hasKey &&
+           !in.hasInternalConflict && !hotkeyIsAnySuspended(in);
+}
+
+/// 挂起恢复遭遇瞬时 OS 占用 (ERROR_HOTKEY_ALREADY_REGISTERED) 时的有界短退避阶梯（毫秒）。
+/// 最多 3 轮（300ms -> 1200ms -> 3000ms，总窗口 4.5s），稳态 0 轮询、0 新增线程。
+inline constexpr std::array<UINT, 3> kHotkeyReconcileBackoffMs = {300u, 1200u, 3000u};
+
+/// 纯函数：按 0-based 重试序号返回下一次一次性定时器的延迟（毫秒）；超出上限返回 0 表示停止自动重试。
+inline constexpr UINT nextHotkeyReconcileBackoffMs(uint32_t retryAttempt) noexcept {
+    return (retryAttempt < kHotkeyReconcileBackoffMs.size())
+               ? kHotkeyReconcileBackoffMs[retryAttempt]
+               : 0u;
 }
 
 /// 判定在原生录键通道 (WH_KEYBOARD_LL) 下是否应直接截获当前非修饰按键的 KeyDown。

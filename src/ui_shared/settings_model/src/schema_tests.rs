@@ -1890,8 +1890,259 @@
             "wm-qs-lgicons",
             "ocr-compute-backend",
             "ocr-worker-idle",
+            "cap-overlay-renderer",
         ] {
             let def = find_setting_by_id(adv_id).unwrap_or_else(|| panic!("missing {adv_id}"));
             assert_eq!(def.level, SettingLevel::Advanced, "{adv_id} must be Advanced");
         }
+    }
+
+    #[test]
+    fn issue_501_cap_overlay_renderer_advanced_schema_contract() {
+        let def = find_setting_by_id("cap-overlay-renderer")
+            .expect("cap-overlay-renderer must exist");
+        assert_eq!(def.page_id, "capture");
+        assert_eq!(def.tab_id, "screenshot");
+        assert_eq!(def.level, SettingLevel::Advanced);
+        assert_eq!(def.kind, ControlKind::Choice);
+        assert_eq!(def.domain, "capture");
+        assert_eq!(def.field_path, "overlayRenderer");
+        assert_eq!(def.rpc_method, "capture.updateSettings");
+        assert_eq!(default_value(def), json!("auto"));
+        assert!(!def.label_key.is_empty());
+        assert!(!def.desc_key.is_empty());
+
+        let vals: Vec<&str> = def.choices.iter().map(|c| c.value).collect();
+        assert_eq!(vals, vec!["auto", "dcomp", "software"]);
+        for opt in def.choices {
+            assert!(!opt.label_key.is_empty(), "choice {} must bind i18n key", opt.value);
+        }
+
+        let (m, p) = build_domain_update_rpc(def, json!("software")).unwrap();
+        assert_eq!(
+            (m.as_str(), p),
+            ("capture.updateSettings", json!({ "overlayRenderer": "software" }))
+        );
+
+        let domains = HashMap::new();
+        let i18n = SettingsI18n::from_tag("zh-CN");
+
+        // 简洁模式下被折叠（capture/screenshot 待藏项远超最小折叠阈值 2），展开后落入 advanced_items
+        let simple_collapsed = query_settings(
+            &domains,
+            &i18n,
+            &QueryFilter {
+                page_id: "capture",
+                sub_tab: "screenshot",
+                view_mode: SettingsViewMode::Simple,
+                page_advanced_expanded: false,
+                ..Default::default()
+            },
+        );
+        assert!(
+            !simple_collapsed.ordered_visible_items.iter().any(|d| d.id == "cap-overlay-renderer"),
+            "cap-overlay-renderer must stay hidden in Simple mode when collapsed"
+        );
+        assert!(simple_collapsed.hidden_advanced_count >= 3);
+
+        let simple_expanded = query_settings(
+            &domains,
+            &i18n,
+            &QueryFilter {
+                page_id: "capture",
+                sub_tab: "screenshot",
+                view_mode: SettingsViewMode::Simple,
+                page_advanced_expanded: true,
+                ..Default::default()
+            },
+        );
+        assert!(
+            simple_expanded.advanced_items.iter().any(|d| d.id == "cap-overlay-renderer"),
+            "cap-overlay-renderer must appear in advanced_items when expanded"
+        );
+
+        // 简洁模式下改为非默认值（software）时应自动浮现，避免黑箱生效
+        let mut modified_domains = HashMap::new();
+        modified_domains.insert("capture".to_string(), json!({ "overlayRenderer": "software" }));
+        let simple_modified = query_settings(
+            &modified_domains,
+            &i18n,
+            &QueryFilter {
+                page_id: "capture",
+                sub_tab: "screenshot",
+                view_mode: SettingsViewMode::Simple,
+                page_advanced_expanded: false,
+                ..Default::default()
+            },
+        );
+        assert!(
+            simple_modified.primary_items.iter().any(|d| d.id == "cap-overlay-renderer"),
+            "modified cap-overlay-renderer must surface in Simple mode"
+        );
+
+        // 高级模式直显，且全局搜索命中中英文与技术关键词
+        let adv_res = query_settings(
+            &domains,
+            &i18n,
+            &QueryFilter {
+                page_id: "capture",
+                sub_tab: "screenshot",
+                view_mode: SettingsViewMode::Advanced,
+                ..Default::default()
+            },
+        );
+        assert!(
+            adv_res.ordered_visible_items.iter().any(|d| d.id == "cap-overlay-renderer"),
+            "cap-overlay-renderer must be visible in Advanced mode"
+        );
+        for q in ["黑屏", "DirectComposition", "overlayRenderer", "软件"] {
+            let hit = query_settings(
+                &domains,
+                &i18n,
+                &QueryFilter {
+                    search_query: q,
+                    ..Default::default()
+                },
+            );
+            assert!(
+                hit.ordered_visible_items.iter().any(|d| d.id == "cap-overlay-renderer"),
+                "global search '{q}' must find cap-overlay-renderer"
+            );
+        }
+
+        // 16 语种多语言词典契约核验（无空串、非中文无汉字泄漏）
+        for lang in ["zh", "zh-TW", "en", "ja", "ko", "de", "fr", "ar", "ru"] {
+            let loc = SettingsI18n::from_tag(lang);
+            let title = loc.t_or_bilingual(def.label_key, def.fallback_zh, def.fallback_en);
+            let desc = loc.t_or_bilingual(def.desc_key, def.desc_fallback_zh, def.desc_fallback_en);
+            assert!(!title.is_empty(), "empty title for {lang}");
+            assert!(!desc.is_empty(), "empty desc for {lang}");
+            for opt in def.choices {
+                let lbl = loc.t_or_bilingual(opt.label_key, opt.fallback_zh, opt.fallback_en);
+                assert!(!lbl.is_empty(), "empty choice {} for {lang}", opt.value);
+            }
+            if lang != "zh" && lang != "zh-TW" {
+                assert_ne!(title, def.fallback_zh, "non-Chinese locale {lang} leaked zh title");
+            }
+        }
+    }
+
+    #[test]
+    fn issue_518_521_clipboard_placement_modes_and_standard_size_schema_contract() {
+        let pos_mode = find_setting_by_id("clip-pos-mode").expect("clip-pos-mode must exist");
+        let win_w = find_setting_by_id("clip-win-w").expect("clip-win-w must exist");
+        let win_h = find_setting_by_id("clip-win-h").expect("clip-win-h must exist");
+        let lock_bounds = find_setting_by_id("clip-lock-bounds").expect("clip-lock-bounds must exist");
+        let fixed_x = find_setting_by_id("clip-fixed-x").expect("clip-fixed-x must exist");
+        let fixed_y = find_setting_by_id("clip-fixed-y").expect("clip-fixed-y must exist");
+
+        // #521: 4 种显式定位模式（follow_mouse / center / remember_last / fixed）
+        let mode_vals: Vec<&str> = pos_mode.choices.iter().map(|c| c.value).collect();
+        assert_eq!(mode_vals, vec!["follow_mouse", "center", "remember_last", "fixed"]);
+        assert_eq!(pos_mode.level, SettingLevel::Standard);
+
+        // #518: 弹窗宽高提升至 Standard 默认直显，不再藏于高级折叠区
+        assert_eq!(win_w.level, SettingLevel::Standard);
+        assert_eq!(win_h.level, SettingLevel::Standard);
+        assert_eq!(lock_bounds.level, SettingLevel::Standard);
+
+        let domains = HashMap::new();
+        let zh_i18n = SettingsI18n::from_tag("zh-CN");
+        let std_out = query_settings(
+            &domains,
+            &zh_i18n,
+            &QueryFilter {
+                page_id: "clipboard",
+                sub_tab: "behavior",
+                view_mode: SettingsViewMode::Standard,
+                page_advanced_expanded: false,
+                ..Default::default()
+            },
+        );
+        for id in ["clip-pos-mode", "clip-win-w", "clip-win-h", "clip-lock-bounds"] {
+            assert!(
+                std_out.primary_items.iter().any(|d| d.id == id),
+                "{id} must be directly visible in Standard view"
+            );
+        }
+
+        // #521: 在设置页编辑 fixedX / fixedY 自动附带 hasFixedAnchor: true
+        let (mx, px) = build_domain_update_rpc_with_context(&domains, fixed_x, json!(180)).unwrap();
+        assert_eq!((mx.as_str(), px), ("clipboard.updateSettings", json!({"hasFixedAnchor": true, "fixedX": 180})));
+        let (my, py) = build_domain_update_rpc_with_context(&domains, fixed_y, json!(140)).unwrap();
+        assert_eq!((my.as_str(), py), ("clipboard.updateSettings", json!({"hasFixedAnchor": true, "fixedY": 140})));
+
+        // 全语种翻译存在且非中文语种无中文回退泄漏
+        for lang in ["zh", "zh-TW", "en", "ja", "ko", "ru", "pt-BR", "es", "de", "fr", "pl", "tr", "vi", "it", "id", "ar"] {
+            let loc = SettingsI18n::from_tag(lang);
+            let center_opt = pos_mode.choices.iter().find(|c| c.value == "center").unwrap();
+            let center_lbl = loc.t_or_bilingual(center_opt.label_key, center_opt.fallback_zh, center_opt.fallback_en);
+            assert!(!center_lbl.is_empty(), "empty center label for {lang}");
+            for def in [pos_mode, win_w, win_h, lock_bounds] {
+                let lbl = loc.t_or_bilingual(def.label_key, def.fallback_zh, def.fallback_en);
+                let desc = loc.t_or_bilingual(def.desc_key, def.desc_fallback_zh, def.desc_fallback_en);
+                assert!(!lbl.is_empty(), "empty label for {} in {lang}", def.id);
+                assert!(!desc.is_empty(), "empty desc for {} in {lang}", def.id);
+                if lang != "zh" && lang != "zh-TW" {
+                    assert_ne!(desc, def.desc_fallback_zh, "locale {lang} leaked zh desc for {}", def.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn issue_546_srch_def_cat_is_workbench_owned_without_breaking_global_search_or_choices() {
+        let def = find_setting_by_id("srch-def-cat").expect("srch-def-cat must remain in schema");
+        assert!(is_workbench_owned_setting(def.id));
+        assert!(def.choices.len() >= 12);
+
+        let zh_i18n = SettingsI18n::from_tag("zh-CN");
+        let empty_domains = HashMap::new();
+
+        // 1. 常规 search/general 视图下不重复输出静态 srch-def-cat（由工作台统一「呼出搜索默认范围」卡片接管）
+        let gen_out = query_settings(
+            &empty_domains,
+            &zh_i18n,
+            &QueryFilter {
+                page_id: "search",
+                sub_tab: "general",
+                view_mode: SettingsViewMode::Standard,
+                ..Default::default()
+            },
+        );
+        assert!(
+            !gen_out.ordered_visible_items.iter().any(|d| d.id == "srch-def-cat"),
+            "srch-def-cat must be omitted in normal search/general view to prevent duplicate controls"
+        );
+
+        // 2. Ctrl+K 全局搜索仍能精准检索到 srch-def-cat（含新增「常用搜索」「默认范围」关键词）
+        for q in ["默认范围", "常用搜索", "defaultCategory", "defaultPinnedSearchId"] {
+            let hit = query_settings(
+                &empty_domains,
+                &zh_i18n,
+                &QueryFilter {
+                    search_query: q,
+                    ..Default::default()
+                },
+            );
+            assert!(
+                hit.ordered_visible_items.iter().any(|d| d.id == "srch-def-cat"),
+                "global search '{q}' must still find srch-def-cat"
+            );
+        }
+
+        // 3. 「仅看已修改」筛选下若用户改过 defaultCategory 仍可见
+        let mut modified_domains = HashMap::new();
+        modified_domains.insert("search".into(), json!({ "defaultCategory": "doc" }));
+        let mod_out = query_settings(
+            &modified_domains,
+            &zh_i18n,
+            &QueryFilter {
+                page_id: "search",
+                sub_tab: "general",
+                modified_only: true,
+                ..Default::default()
+            },
+        );
+        assert!(mod_out.ordered_visible_items.iter().any(|d| d.id == "srch-def-cat"));
     }

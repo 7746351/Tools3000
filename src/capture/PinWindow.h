@@ -22,6 +22,7 @@
 #include "capture/PinMemoryGovernor.h"
 #include "capture/PinOcrTypes.h"
 #include "capture/PinSessionStore.h"
+#include "capture/PinSnapPolicy.h"
 #include "capture/PinZoomPolicy.h"
 #include "capture/PinBorderChromeWindow.h"
 #include "capture/MarkupEngine.h"
@@ -547,7 +548,7 @@ public:
     /// 退出全部贴图的鼠标穿透状态，确保可靠恢复交互能力
     static void cancelAllClickThrough();
 
-    /// 计算磁性吸附对齐坐标（吸附到屏幕边缘或相邻贴图边缘）
+    /// 计算磁性吸附对齐坐标（默认 6 DIP 上限 10 物理像素，支持 /capture/pinEdgeSnapPx，拖拽中按住 Alt 临时禁用吸附）
     static POINT calculateMagneticSnap(HWND currentHwnd, POINT targetPos, int curW, int curH);
 
     /// 是否存活
@@ -992,6 +993,7 @@ private:
     bool m_busySpinnerTimerActive = false;
     std::vector<TranslationParagraph> m_translatedParagraphs;
     uint64_t m_contentFingerprint = 0; // 当前贴图内容 64-bit 指纹（供 F3 贴图防重复套娃去重）
+    uint64_t m_sidecarSourceFingerprint = 0; // 若由带水印导出版经 Sidecar 无损还原，记录原导出图指纹以维持 F3 去重
     std::vector<MarkupElement> m_markupElements;  // 1:1 原始像素空间下的独立可二次编辑矢量列表
     float m_cardCornerRadius = 0.0f;       // 微晶字签/色卡签基准像素圆角 (0 = 普通直角截图)
     std::wstring m_pinnedSourceText;       // 微晶字签/色卡签原始纯文本，支持零误差一键复制

@@ -1,5 +1,6 @@
 #pragma once
 #include "capture/CaptureBindings.h"
+#include "capture/FloatingGlassBar.h"
 #include "capture/ScrollCapture.h"
 #include "capture/ScrollFilmstripDockPolicy.h"
 #include "capture/CaptureActionShortcutsConfig.h"
@@ -95,6 +96,15 @@ public:
     void postDismissPopoverIfOpen() noexcept;
     bool tryDispatchActiveCropNudgeFromHook(UINT vk, bool shiftHeld) noexcept;
     void clearActiveCropEdgeFromHook() noexcept;
+
+    /// 纯策略判据 (#512)：长截图进行中，用户在底层应用区域按下左键（如拖动滚动条滑块）时，
+    /// 应立即让出自动滚动并无感切换至 30Hz 手动抓帧拼接态，避免与自动滚轮互相拉扯。
+    static constexpr bool shouldPauseAutoScrollOnManualPointerDown(
+        bool isInjected,
+        bool inControlOrPopover,
+        bool inDock) noexcept {
+        return !isInjected && !inControlOrPopover && !inDock;
+    }
 
     HWND dockWindowHandleForTest() const noexcept { return m_dockHwnd; }
     HWND cutLoupeWindowHandleForTest() const noexcept { return m_loupeHwnd; }
@@ -264,6 +274,13 @@ private:
     void destroyStatusBanner() noexcept;
 
     // ── 悬浮控制栏、玻璃 Tooltip 与 Popover (ScrollCaptureOverlayControlBar.cpp) ──
+    static constexpr float kControlShadowPadXDip = 18.0f;
+    static constexpr float kControlShadowPadTopDip = 10.0f;
+    static constexpr float kControlShadowPadBottomDip = 24.0f;
+    int controlShadowPadX() const noexcept { return static_cast<int>(std::ceil(kControlShadowPadXDip * m_dpiScale)); }
+    int controlShadowPadTop() const noexcept { return static_cast<int>(std::ceil(kControlShadowPadTopDip * m_dpiScale)); }
+    int controlShadowPadBottom() const noexcept { return static_cast<int>(std::ceil(kControlShadowPadBottomDip * m_dpiScale)); }
+
     ScrollControlBarLayoutSnapshot rebuildLayout(
         int workWidth, const std::wstring& metricsStr, bool isPausedOrHold, ScrollMode mode);
     void updateControlPlacement(const RECT* thumbScreenRect);
@@ -521,7 +538,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwriteFactory;
     Microsoft::WRL::ComPtr<IDWriteTypography> m_tabularTypography;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_renderTarget;
-    Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_controlRenderTarget;
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_controlRenderTarget;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_dockRenderTarget;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_loupeRenderTarget;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_popoverRenderTarget;
@@ -602,6 +619,9 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_dockBitmap;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_loupeSliceBitmap;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_d2dBitmap;
+    FloatingGlassBar::BackdropCache m_controlBackdropCache;
+    FloatingGlassBar::BackdropCache m_popoverBackdropCache;
+    FloatingGlassBar::BackdropCache m_tooltipBackdropCache;
     LayeredDibCache m_overlayDibCache{};
     LayeredDibCache m_controlDibCache{};
 };

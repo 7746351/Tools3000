@@ -105,7 +105,11 @@ pub fn reconcile_selected_task_in_store(
         return SelectionReconcileAction::CloseWithoutFlush;
     }
     let q = search_query.trim();
-    let effective_view = if !q.is_empty() { LIST_ALL } else { active_view };
+    let effective_view = if !q.is_empty() || active_view == super::overview::LIST_OVERVIEW {
+        LIST_ALL
+    } else {
+        active_view
+    };
     let visible = store.query_tasks(effective_view, q);
     reconcile_selected_task_for_context(Some(sel_id), true, visible.iter().map(|t| t.id.as_str()))
 }
@@ -462,6 +466,9 @@ impl TodoAppView {
         }
 
         let view_changed = self.active_view != target || in_search_mode;
+        if target == super::overview::LIST_OVERVIEW && self.active_view != super::overview::LIST_OVERVIEW {
+            self.overview_state.return_view = self.active_view.clone();
+        }
         self.active_view = target;
         if view_changed {
             self.completed_visible_limit = COMPLETED_PAGE_STEP;
@@ -721,6 +728,17 @@ mod tests {
             SelectionReconcileAction::FlushAndClose
         );
 
+        // 9.5 汇总驾驶舱视图中全库任务均视为有效上下文（保持原位点开详情不误关），删除任务立即 CloseWithoutFlush
+        assert_eq!(
+            reconcile_selected_task_in_store(
+                &store,
+                super::super::overview::LIST_OVERVIEW,
+                "",
+                Some(&task.id)
+            ),
+            SelectionReconcileAction::Keep
+        );
+
         // 10. 删除任务后立即 CloseWithoutFlush（严禁对已删任务写草稿）
         store.delete_task(&task.id).unwrap();
         assert_eq!(
@@ -772,6 +790,7 @@ mod tests {
 
         assert!(!is_task_bound_popover(&ActivePopover::None));
         assert!(!is_task_bound_popover(&ActivePopover::ListMoreMenu));
+        assert!(!is_task_bound_popover(&ActivePopover::BackupMenu));
         assert!(!is_task_bound_popover(&ActivePopover::SidebarListMenu {
             list_id: "l1".to_string(),
             list_name: "清单".to_string(),

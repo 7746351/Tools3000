@@ -1,4 +1,5 @@
 #include "ui/QuickLookWindow.h"
+#include "common/SafePathProbe.h"
 #include "core/i18n/UiI18n.h"
 #include "core/stats/StatsManager.h"
 #include "core/utils/DpiUtils.h"
@@ -14,6 +15,8 @@
 #include "ui/QuickLookNavigation.h"
 #include "ui/QuickLookExplorerSync.h"
 #include "ui/QuickLookLayout.h"
+#include "ui/QuickLookOfficePdfWorker.h"
+#include "ui/QuickLookVideoHost.h"
 #include <wrl/client.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -74,6 +77,24 @@ std::string formatFileSize(uintmax_t bytes) {
     std::ostringstream ss;
     ss << std::fixed << std::setprecision(2) << gb << " GB";
     return ss.str();
+}
+
+std::string formatWin32FileTime(FILETIME ft) {
+    if (ft.dwLowDateTime == 0 && ft.dwHighDateTime == 0) return "-";
+    FILETIME localFt{};
+    SYSTEMTIME st{};
+    if (!FileTimeToLocalFileTime(&ft, &localFt) || !FileTimeToSystemTime(&localFt, &st)) {
+        return "-";
+    }
+    char buf[64]{};
+    std::snprintf(buf, sizeof(buf), "%04u-%02u-%02u %02u:%02u:%02u",
+                  static_cast<unsigned>(st.wYear),
+                  static_cast<unsigned>(st.wMonth),
+                  static_cast<unsigned>(st.wDay),
+                  static_cast<unsigned>(st.wHour),
+                  static_cast<unsigned>(st.wMinute),
+                  static_cast<unsigned>(st.wSecond));
+    return buf;
 }
 
 std::string formatTimePoint(std::filesystem::file_time_type ftime) {
@@ -338,10 +359,60 @@ std::string detectFileTypeByExtension(const std::filesystem::path& p, bool isDir
     return "binary";
 }
 
-json generateFilePreviewPayload(const std::wstring& filePath) {
-    std::error_code ec;
-    std::filesystem::path p(filePath);
-    if (!std::filesystem::exists(p, ec)) {
+json generateFilePreviewPayload(const std::wstring& rawFilePath) {
+    const auto probe = tools3000::common::safe_path::probePathSafe(rawFilePath);
+    const std::wstring& filePath = probe.resolvedPath.empty() ? rawFilePath : probe.resolvedPath;
+    const std::filesystem::path p(filePath);
+    const bool isZh = !isQuickLookEnglishLocale();
+
+    // 1. 网络超时 / 熔断短路：绝不阻塞窗口，直接展示友好元数据说明
+    if (probe.isNetworkFailure()) {
+        const std::string titleUtf8 = tools3000::core::WinUtils::wstringToUtf8(
+            tools3000::core::trWCstrFor(isZh, L"网络路径当前不可达或响应超时", L"Network Path Unreachable or Timed Out"));
+        const std::string bodyUtf8 = tools3000::core::WinUtils::wstringToUtf8(
+            tools3000::core::trWCstrFor(isZh, L"目标网络共享当前离线或响应超时，已触发安全熔断以防止预览窗口卡死。请检查网络连接后重试。", L"The target network share is offline or timed out. Safe circuit-breaker protection stopped the read to keep QuickLook responsive. Please check your network connection and retry."));
+        return {
+            {"exists", true},
+            {"loading", false},
+            {"networkUnavailable", true},
+            {"safeProbeStatus", probe.fromCircuitBreaker ? "circuit_open" : "network_timeout"},
+            {"path", tools3000::core::WinUtils::wstringToUtf8(filePath)},
+            {"name", tools3000::core::WinUtils::wstringToUtf8(p.filename().wstring())},
+            {"extension", extractLowerExtUtf8(p, false)},
+            {"type", "document"},
+            {"isDirectory", false},
+            {"size", 0},
+            {"formattedSize", "-"},
+            {"modified", "-"},
+            {"content", "## " + titleUtf8 + "\n\n" + bodyUtf8}
+        };
+    }
+
+    // 2. 云端按需占位文件（OneDrive / iCloud）：严禁打开文件读取内容（0 触发下载）
+    if (probe.isCloudPlaceholder) {
+        const std::string titleUtf8 = tools3000::core::WinUtils::wstringToUtf8(
+            tools3000::core::trWCstrFor(isZh, L"云端按需文件（未下载到本地）", L"Cloud-Only File (Not Downloaded Locally)"));
+        const std::string bodyUtf8 = tools3000::core::WinUtils::wstringToUtf8(
+            tools3000::core::trWCstrFor(isZh, L"该文件当前仅保存在云端按需存储（OneDrive / iCloud）。为防止快速预览自动触发下载，已跳过内容读取。按 Enter 可使用默认程序下载并打开。", L"This file is currently stored online-only (OneDrive / iCloud). Content reading was skipped to avoid triggering an automatic download. Press Enter to download and open it with the default app."));
+        const uintmax_t sizeBytes = static_cast<uintmax_t>(probe.fileSize);
+        return {
+            {"exists", true},
+            {"loading", false},
+            {"cloudPlaceholder", true},
+            {"safeProbeStatus", "cloud_placeholder"},
+            {"path", tools3000::core::WinUtils::wstringToUtf8(filePath)},
+            {"name", tools3000::core::WinUtils::wstringToUtf8(p.filename().wstring())},
+            {"extension", extractLowerExtUtf8(p, false)},
+            {"type", "document"},
+            {"isDirectory", false},
+            {"size", sizeBytes},
+            {"formattedSize", formatFileSize(sizeBytes)},
+            {"modified", formatWin32FileTime(probe.lastWriteTime)},
+            {"content", "## " + titleUtf8 + "\n\n" + bodyUtf8}
+        };
+    }
+
+    if (!probe.isOk()) {
         return {
             {"exists", false},
             {"path", tools3000::core::WinUtils::wstringToUtf8(filePath)},
@@ -349,16 +420,12 @@ json generateFilePreviewPayload(const std::wstring& filePath) {
         };
     }
 
-    bool isDir = std::filesystem::is_directory(p, ec);
+    std::error_code ec;
+    const bool isDir = probe.isDirectory;
     std::string ext = extractLowerExtUtf8(p, isDir);
     std::string type = detectFileTypeByExtension(p, isDir);
-
-    uintmax_t sizeBytes = 0;
-    if (!isDir) {
-        sizeBytes = std::filesystem::file_size(p, ec);
-    }
-
-    std::string modifiedTime = formatTimePoint(std::filesystem::last_write_time(p, ec));
+    const uintmax_t sizeBytes = isDir ? 0 : static_cast<uintmax_t>(probe.fileSize);
+    const std::string modifiedTime = formatWin32FileTime(probe.lastWriteTime);
 
     json payload = {
         {"exists", true},
@@ -568,6 +635,9 @@ json generateFilePreviewPayload(const std::wstring& filePath) {
             }
         } else if (ext == "dps") {
             auto ppt = tools3000::core::OfficeAndPdfPreview::extractPptxPresentationPreview(filePath, 40);
+            if (!ppt.ok && !ppt.encryptedOrUnsupported) {
+                ppt = tools3000::core::OfficeAndPdfPreview::extractLegacyPptPresentationPreview(filePath, 40);
+            }
             if (ppt.ok) {
                 payload["type"] = "presentation";
                 json slidesJson = json::array();
@@ -590,6 +660,40 @@ json generateFilePreviewPayload(const std::wstring& filePath) {
                     {"slides", std::move(slidesJson)}
                 };
                 payload["truncated"] = ppt.truncated;
+                resolvedLegacy = true;
+            } else if (ppt.encryptedOrUnsupported) {
+                payload["encrypted"] = true;
+                payload["officeFallback"] = true;
+                resolvedLegacy = true;
+            }
+        } else if (ext == "ppt") {
+            auto ppt = tools3000::core::OfficeAndPdfPreview::extractLegacyPptPresentationPreview(filePath, 40);
+            if (ppt.ok) {
+                payload["type"] = "presentation";
+                json slidesJson = json::array();
+                for (const auto& sl : ppt.slides) {
+                    json tablesJson = json::array();
+                    for (const auto& tb : sl.tables) tablesJson.push_back(tb.rows);
+                    slidesJson.push_back({
+                        {"slideNumber", sl.slideNumber},
+                        {"title", sl.title},
+                        {"bodyBlocks", sl.bodyBlocks},
+                        {"tables", std::move(tablesJson)},
+                        {"images", sl.images},
+                        {"notes", sl.notes}
+                    });
+                }
+                payload["presentation"] = {
+                    {"slideAspectRatio", ppt.slideAspectRatio},
+                    {"totalSlideCount", ppt.totalSlideCount},
+                    {"emptyPresentation", ppt.emptyPresentation},
+                    {"slides", std::move(slidesJson)}
+                };
+                payload["truncated"] = ppt.truncated;
+                resolvedLegacy = true;
+            } else if (ppt.encryptedOrUnsupported) {
+                payload["encrypted"] = true;
+                payload["officeFallback"] = true;
                 resolvedLegacy = true;
             }
         } else if (ext == "wps") {
@@ -854,6 +958,19 @@ json generateFilePreviewPayload(const std::wstring& filePath) {
             payload["nativePreviewAvailable"] = true;
             payload["_nativePreviewClsid"] = tools3000::core::WinUtils::wstringToUtf8(clsid);
         }
+    }
+
+    // 探测本机可用的高保真 Office->PDF 静默导出引擎（LibreOffice / PowerPoint / WPS）
+    if (!isDir && isOfficePdfConvertibleExtension(ext) && !payload.value("encrypted", false)) {
+        const std::string pdfEngine = detectAvailableOfficePdfEngineName();
+        if (!pdfEngine.empty()) {
+            payload["officePdfEngine"] = pdfEngine;
+        }
+    }
+
+    // 标记主流视频格式是否支持 Windows 原生 MFPlay 硬解内嵌播放
+    if (!isDir && type == "video") {
+        payload["nativeVideoPlayable"] = isNativeVideoPlayableExtension(ext);
     }
 
     return payload;
@@ -1142,6 +1259,7 @@ void QuickLookWindow::syncGpuiWindowState(
     }
     if (!visible) {
         stopNativePreviewHost();
+        stopVideoPlayback();
     }
 }
 
@@ -1187,10 +1305,19 @@ bool QuickLookWindow::isPinned() const noexcept {
 std::string QuickLookWindow::buildInspectPayloadJson(const std::wstring& filePath, size_t maxTextBytes) {
     const std::wstring normalized = normalizePreviewFilePath(filePath);
     json payload = generateFilePreviewPayload(normalized);
-    if (!payload.value("exists", false)) {
+    if (!payload.value("exists", false) ||
+        payload.value("cloudPlaceholder", false) ||
+        payload.value("networkUnavailable", false)) {
+        if (payload.contains("_nativePreviewClsid")) {
+            payload.erase("_nativePreviewClsid");
+        }
         return payload.dump(-1, ' ', false, json::error_handler_t::replace);
     }
 
+    const std::wstring effectivePath = [&]() -> std::wstring {
+        const std::wstring fromPayload = tools3000::core::WinUtils::utf8ToWstring(payload.value("path", ""));
+        return fromPayload.empty() ? normalized : fromPayload;
+    }();
     const bool isDir = payload.value("isDirectory", false);
     const std::string ext = payload.value("extension", "");
     const std::string type = payload.value("type", "");
@@ -1199,7 +1326,7 @@ std::string QuickLookWindow::buildInspectPayloadJson(const std::wstring& filePat
     // 1. 文件夹升级：从 50 项扩充至 2000 项 + 完整修改时间/扩展名/子目录与文件计数，支持钻取与排序
     if (isDir) {
         std::error_code ec;
-        std::filesystem::path p(normalized);
+        std::filesystem::path p(effectivePath);
         json children = json::array();
         size_t totalDirs = 0;
         size_t totalFiles = 0;
@@ -1240,7 +1367,7 @@ std::string QuickLookWindow::buildInspectPayloadJson(const std::wstring& filePat
     if (!isDir && maxTextBytes > kMaxTextPreviewBytes &&
         (type == "code" || type == "markdown" || type == "csv" || type == "html")) {
         auto decoded = tools3000::core::TextFilePreviewDecoder::readAndDecodeFile(
-            normalized, sizeBytes, maxTextBytes);
+            effectivePath, sizeBytes, maxTextBytes);
         if (decoded.fileOpened && decoded.isReadableText) {
             payload["encoding"] = decoded.encoding;
             payload["truncated"] = decoded.truncated;
@@ -1251,7 +1378,7 @@ std::string QuickLookWindow::buildInspectPayloadJson(const std::wstring& filePat
     // 3. 图片原始宽高快速 WIC 探测（用于 GPUI 初始窗口自适应比例与底栏尺寸展示）
     if (!isDir && type == "image" && ext != "svg") {
         uint32_t iw = 0, ih = 0;
-        if (probeWicImageDimensions(normalized, iw, ih)) {
+        if (probeWicImageDimensions(effectivePath, iw, ih)) {
             payload["imageWidth"] = iw;
             payload["imageHeight"] = ih;
         }
@@ -1259,13 +1386,13 @@ std::string QuickLookWindow::buildInspectPayloadJson(const std::wstring& filePat
 
     // 4. 音视频系统属性元信息（时长 / 码率 / 分辨率 / 艺术家 / 专辑 / 标题）
     if (!isDir && (type == "audio" || type == "video")) {
-        json mm = extractShellMediaMeta(normalized);
+        json mm = extractShellMediaMeta(effectivePath);
         if (!mm.empty()) {
             payload["mediaMeta"] = std::move(mm);
         }
         // 视频同时附加高清首帧缩略图兜底（若未触发 FFmpeg 5 帧探针）
         if (type == "video" && !payload.contains("dataUri")) {
-            auto snap = tools3000::core::DesignAndCadPreview::extractCadOr3dSnapshotPreview(normalized, ext, true);
+            auto snap = tools3000::core::DesignAndCadPreview::extractCadOr3dSnapshotPreview(effectivePath, ext, true);
             if (snap.ok && !snap.dataUri.empty()) {
                 payload["posterDataUri"] = std::move(snap.dataUri);
             }
@@ -1275,13 +1402,13 @@ std::string QuickLookWindow::buildInspectPayloadJson(const std::wstring& filePat
     // 5. 二进制 / 可执行文件 / 快捷方式增强（PE 版本与架构 + LNK 目标 + 4KB 带偏移/ASCII 专业 Hex）
     if (!isDir && type == "binary") {
         if (ext == "exe" || ext == "dll" || ext == "sys" || ext == "ocx" || ext == "scr") {
-            json pe = extractPeVersionInfo(normalized);
+            json pe = extractPeVersionInfo(effectivePath);
             if (!pe.empty()) payload["peInfo"] = std::move(pe);
         } else if (ext == "lnk") {
-            json lnk = extractShellLinkInfo(normalized);
+            json lnk = extractShellLinkInfo(effectivePath);
             if (!lnk.empty()) payload["lnkInfo"] = std::move(lnk);
         }
-        const std::string extHex = readExtendedHexDump(normalized, 4096);
+        const std::string extHex = readExtendedHexDump(effectivePath, 4096);
         if (!extHex.empty()) {
             payload["hexDumpFormatted"] = extHex;
         }
@@ -1296,8 +1423,12 @@ std::string QuickLookWindow::buildInspectPayloadJson(const std::wstring& filePat
 }
 
 std::string QuickLookWindow::probeVideoMediaJson(const std::wstring& filePath) {
+    const auto probePath = tools3000::common::safe_path::probePathSafe(normalizePreviewFilePath(filePath));
+    if (!probePath.isAccessibleFile()) {
+        return R"({"ok":false})";
+    }
     std::stop_source ss;
-    json probe = runIsolatedMediaProbeWorker(normalizePreviewFilePath(filePath), ss.get_token());
+    json probe = runIsolatedMediaProbeWorker(probePath.resolvedPath, ss.get_token());
     if (!probe.is_object() || probe.empty()) {
         return R"({"ok":false})";
     }
@@ -1350,6 +1481,10 @@ bool QuickLookWindow::copyImageToClipboard(const std::wstring& filePath, const s
     std::wstring tempFile;
     if (!dataUri.empty() && writeDataUriToTempImageFile(dataUri, tempFile)) {
         sourceFile = tempFile;
+    } else if (!sourceFile.empty()) {
+        const auto probe = tools3000::common::safe_path::probePathSafe(normalizePreviewFilePath(sourceFile));
+        if (!probe.isAccessibleFile()) return false;
+        sourceFile = probe.resolvedPath;
     }
     if (sourceFile.empty()) return false;
 
@@ -1433,11 +1568,18 @@ bool QuickLookWindow::openWithDialog(const std::wstring& filePath) {
 
 std::string QuickLookWindow::extractArchiveToTempOrFolder(
     const std::wstring& archivePath, const std::string& entryPathUtf8) {
-    const std::wstring normArchive = normalizePreviewFilePath(archivePath);
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(normArchive, ec)) {
+    const auto probe = tools3000::common::safe_path::probePathSafe(normalizePreviewFilePath(archivePath));
+    if (probe.isCloudPlaceholder) {
+        return R"({"ok":false,"error":"cloud_placeholder"})";
+    }
+    if (probe.isNetworkFailure()) {
+        return R"({"ok":false,"error":"network_unavailable"})";
+    }
+    if (!probe.isAccessibleFile()) {
         return R"({"ok":false,"error":"archive_not_found"})";
     }
+    const std::wstring normArchive = probe.resolvedPath;
+    std::error_code ec;
     wchar_t sysDir[MAX_PATH]{};
     if (GetSystemDirectoryW(sysDir, MAX_PATH) == 0) {
         return R"({"ok":false,"error":"tar_unavailable"})";
@@ -1518,6 +1660,148 @@ std::string QuickLookWindow::extractArchiveToTempOrFolder(
     return res.dump();
 }
 
+namespace {
+constexpr wchar_t kQuickLookHostRelayClass[] = L"Tools3000_QLHostRelay";
+constexpr UINT_PTR kQuickLookHostWatchdogTimerId = 0x5201;
+constexpr UINT kQuickLookHostWatchdogIntervalMs = 250;
+} // namespace
+
+LRESULT CALLBACK QuickLookWindow::hostRelayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto* self = reinterpret_cast<QuickLookWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (msg == WM_NCCREATE) {
+        const auto* cs = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+        return TRUE;
+    }
+    if (!self) {
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    switch (msg) {
+        case WM_QUICKLOOK_PREVIEW_HOST_HWND:
+            self->m_nativePreviewHost.handleWorkerHwndMessage(
+                static_cast<uint32_t>(wParam),
+                reinterpret_cast<HWND>(lParam));
+            return 0;
+        case WM_QUICKLOOK_PREVIEW_HOST_STATUS: {
+            bool outReady = false;
+            if (self->m_nativePreviewHost.handleWorkerStatusMessage(
+                    static_cast<uint32_t>(wParam), lParam != 0, outReady)) {
+                if (!outReady) {
+                    self->m_nativeOfficeModeEnabled = false;
+                }
+                self->updateHostWatchdogTimer();
+            }
+            return 0;
+        }
+        case WM_QL_VIDEO_HOST_HWND:
+            self->m_videoHost.handleWorkerHwndMessage(
+                static_cast<uint32_t>(wParam),
+                reinterpret_cast<HWND>(lParam));
+            return 0;
+        case WM_QL_VIDEO_HOST_STATUS: {
+            bool changed = false;
+            if (self->m_videoHost.handleWorkerStatusMessage(
+                    static_cast<uint32_t>(wParam), static_cast<int>(lParam), changed)) {
+                self->syncVideoStateMirror();
+                self->updateHostWatchdogTimer();
+            }
+            return 0;
+        }
+        case WM_QL_VIDEO_HOST_DURATION:
+            self->m_videoHost.handleWorkerDurationMessage(
+                static_cast<uint32_t>(wParam), static_cast<uint64_t>(lParam));
+            self->syncVideoStateMirror();
+            return 0;
+        case WM_QL_VIDEO_HOST_PROGRESS:
+            self->m_videoHost.handleWorkerProgressMessage(wParam, static_cast<uint64_t>(lParam));
+            self->syncVideoStateMirror();
+            return 0;
+        case WM_QL_VIDEO_HOST_DIMENSIONS:
+            self->m_videoHost.handleWorkerDimensionsMessage(
+                static_cast<uint32_t>(wParam),
+                static_cast<uint32_t>(LOWORD(lParam)),
+                static_cast<uint32_t>(HIWORD(lParam)));
+            self->syncVideoStateMirror();
+            return 0;
+        case WM_QL_VIDEO_HOST_CLICK:
+            (void)self->m_videoHost.handleWorkerClickMessage(static_cast<uint32_t>(wParam));
+            self->syncVideoStateMirror();
+            return 0;
+        case WM_TIMER:
+            if (wParam == kQuickLookHostWatchdogTimerId) {
+                const uint64_t now = GetTickCount64();
+                if (self->m_nativePreviewHost.pollHealthAndTimeout(now)) {
+                    self->m_nativeOfficeModeEnabled = false;
+                }
+                if (self->m_videoHost.pollHealthAndTimeout(now)) {
+                    self->syncVideoStateMirror();
+                }
+                self->updateHostWatchdogTimer();
+                return 0;
+            }
+            break;
+        default:
+            break;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+HWND QuickLookWindow::ensureHostRelayWindow() {
+    if (m_hostRelayHwnd && IsWindow(m_hostRelayHwnd)) {
+        return m_hostRelayHwnd;
+    }
+    HINSTANCE hInst = GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = &QuickLookWindow::hostRelayWndProc;
+    wc.hInstance = hInst;
+    wc.lpszClassName = kQuickLookHostRelayClass;
+    RegisterClassExW(&wc);
+
+    m_hostRelayHwnd = CreateWindowExW(
+        0, kQuickLookHostRelayClass, L"", 0,
+        0, 0, 0, 0,
+        HWND_MESSAGE, nullptr, hInst, this);
+    return m_hostRelayHwnd;
+}
+
+void QuickLookWindow::destroyHostRelayWindow() {
+    if (m_hostRelayHwnd && IsWindow(m_hostRelayHwnd)) {
+        if (m_hostWatchdogTimerActive) {
+            KillTimer(m_hostRelayHwnd, kQuickLookHostWatchdogTimerId);
+            m_hostWatchdogTimerActive = false;
+        }
+        DestroyWindow(m_hostRelayHwnd);
+    }
+    m_hostRelayHwnd = nullptr;
+    m_hostWatchdogTimerActive = false;
+}
+
+void QuickLookWindow::updateHostWatchdogTimer() {
+    if (!m_hostRelayHwnd || !IsWindow(m_hostRelayHwnd)) {
+        m_hostWatchdogTimerActive = false;
+        return;
+    }
+    const bool needTimer = m_nativePreviewHost.isActive() || m_videoHost.isActive();
+    if (needTimer && !m_hostWatchdogTimerActive) {
+        SetTimer(m_hostRelayHwnd, kQuickLookHostWatchdogTimerId, kQuickLookHostWatchdogIntervalMs, nullptr);
+        m_hostWatchdogTimerActive = true;
+    } else if (!needTimer && m_hostWatchdogTimerActive) {
+        KillTimer(m_hostRelayHwnd, kQuickLookHostWatchdogTimerId);
+        m_hostWatchdogTimerActive = false;
+    }
+}
+
+void QuickLookWindow::syncVideoStateMirror() {
+    const QuickLookVideoHostState snap = m_videoHost.snapshotState();
+    {
+        std::lock_guard<std::mutex> lock(m_videoStateMutex);
+        m_videoStateMirror = snap;
+    }
+    m_gpuiMediaPlaying.store(snap.active && snap.playing, std::memory_order_release);
+}
+
 void QuickLookWindow::setOfficeNativeViewModeForHwnd(HWND hostHwnd, bool enabled, const std::wstring& filePath) {
     m_nativeOfficeModeEnabled = enabled;
     if (!enabled || !hostHwnd || !IsWindow(hostHwnd)) {
@@ -1525,10 +1809,23 @@ void QuickLookWindow::setOfficeNativeViewModeForHwnd(HWND hostHwnd, bool enabled
         stopNativePreviewHost();
         return;
     }
-    const std::wstring norm = normalizePreviewFilePath(filePath);
+    stopVideoPlayback();
+    const auto probe = tools3000::common::safe_path::probePathSafe(normalizePreviewFilePath(filePath));
+    if (!probe.isAccessibleFile()) {
+        m_gpuiNativeHostHwnd = nullptr;
+        stopNativePreviewHost();
+        return;
+    }
+    const std::wstring norm = probe.resolvedPath;
     const std::string ext = extractLowerExtUtf8(std::filesystem::path(norm), false);
     const std::wstring clsid = queryShellPreviewHandlerClsid(L"." + tools3000::core::WinUtils::utf8ToWstring(ext));
     if (clsid.empty()) {
+        m_gpuiNativeHostHwnd = nullptr;
+        stopNativePreviewHost();
+        return;
+    }
+    HWND relayHwnd = ensureHostRelayWindow();
+    if (!relayHwnd) {
         m_gpuiNativeHostHwnd = nullptr;
         stopNativePreviewHost();
         return;
@@ -1558,10 +1855,141 @@ void QuickLookWindow::setOfficeNativeViewModeForHwnd(HWND hostHwnd, bool enabled
     ClientToScreen(hostHwnd, &tl);
     ClientToScreen(hostHwnd, &br);
     const RECT screenRc{tl.x, tl.y, br.x, br.y};
-    (void)m_nativePreviewHost.startPreview(hostHwnd, norm, clsid, screenRc, isQuickLookDarkTheme());
+    (void)m_nativePreviewHost.startPreview(relayHwnd, norm, clsid, screenRc, isQuickLookDarkTheme(), hostHwnd);
+    updateHostWatchdogTimer();
 }
 
+void QuickLookWindow::syncNativeHostViewportScreenRect(
+    HWND ownerHwnd, int left, int top, int right, int bottom, bool visible) {
+    if (ownerHwnd && IsWindow(ownerHwnd)) {
+        m_gpuiNativeHostHwnd = ownerHwnd;
+    }
+    const RECT rc{left, top, right, bottom};
+    if (m_nativePreviewHost.isActive()) {
+        m_nativePreviewHost.syncScreenRect(rc, visible && m_nativeOfficeModeEnabled);
+    }
+    if (m_videoHost.isActive()) {
+        m_videoHost.syncScreenRect(rc, visible);
+    }
+}
 
+std::string QuickLookWindow::convertOfficeToPdfJson(const std::wstring& filePath) {
+    const std::wstring norm = normalizePreviewFilePath(filePath);
+    const OfficePdfConvertResult res = convertOfficeFileToCachedPdf(norm, 15000);
+    json out = {
+        {"ok", res.ok},
+        {"unsupportedNoEngine", res.unsupportedNoEngine},
+        {"encrypted", res.encrypted},
+        {"timedOut", res.timedOut},
+        {"fromCache", res.fromCache},
+        {"engineName", res.engineName},
+        {"pdfPath", tools3000::core::WinUtils::wstringToUtf8(res.pdfPath)},
+        {"error", res.error}
+    };
+    if (res.ok && !res.pdfPath.empty()) {
+        auto firstPage = tools3000::core::OfficeAndPdfPreview::renderPdfSinglePage(res.pdfPath, 0, 1440);
+        if (firstPage.ok) {
+            out["totalPageCount"] = firstPage.totalPageCount;
+            out["firstPageDataUri"] = std::move(firstPage.pageDataUri);
+        } else {
+            out["ok"] = false;
+            out["error"] = "pdf_render_failed";
+        }
+    }
+    return out.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+void QuickLookWindow::startVideoPlaybackForHwnd(
+    HWND ownerHwnd,
+    const std::wstring& filePath,
+    const RECT& screenRect,
+    bool autoPlay,
+    uint32_t volumePct,
+    bool muted) {
+    stopNativePreviewHost();
+    stopVideoPlayback();
+
+    const auto probe = tools3000::common::safe_path::probePathSafe(normalizePreviewFilePath(filePath));
+    if (!probe.isAccessibleFile()) {
+        std::lock_guard<std::mutex> lock(m_videoStateMutex);
+        m_videoStateMirror = QuickLookVideoHostState{};
+        m_videoStateMirror.failed = true;
+        return;
+    }
+    const std::wstring norm = probe.resolvedPath;
+    HWND relayHwnd = ensureHostRelayWindow();
+    if (!relayHwnd) return;
+
+    const uint32_t sid = m_videoHost.startPlayback(
+        relayHwnd, ownerHwnd, norm, screenRect, autoPlay, volumePct, muted);
+    if (sid == 0) {
+        std::lock_guard<std::mutex> lock(m_videoStateMutex);
+        m_videoStateMirror = QuickLookVideoHostState{};
+        m_videoStateMirror.failed = true;
+    } else {
+        syncVideoStateMirror();
+    }
+    updateHostWatchdogTimer();
+}
+
+void QuickLookWindow::stopVideoPlayback() {
+    m_videoHost.stop();
+    syncVideoStateMirror();
+    updateHostWatchdogTimer();
+}
+
+void QuickLookWindow::controlVideoPlayback(
+    const std::string& action, uint64_t seekMs, uint32_t volumePct, bool muted) {
+    if (action == "play") {
+        m_videoHost.play();
+    } else if (action == "pause") {
+        m_videoHost.pause();
+    } else if (action == "toggle") {
+        m_videoHost.togglePlayPause();
+    } else if (action == "seek") {
+        m_videoHost.seekMs(seekMs);
+    } else if (action == "volume") {
+        m_videoHost.setVolumePct(volumePct);
+    } else if (action == "mute") {
+        m_videoHost.setMuted(muted);
+    } else if (action == "show") {
+        m_videoHost.setVisible(true);
+    } else if (action == "hide") {
+        m_videoHost.setVisible(false);
+    } else if (action == "stop") {
+        stopVideoPlayback();
+        return;
+    }
+    syncVideoStateMirror();
+}
+
+std::string QuickLookWindow::getVideoPlaybackStateJson() const {
+    QuickLookVideoHostState snap{};
+    {
+        std::lock_guard<std::mutex> lock(m_videoStateMutex);
+        snap = m_videoStateMirror;
+    }
+    json out = {
+        {"sessionId", snap.sessionId},
+        {"active", snap.active},
+        {"ready", snap.ready},
+        {"failed", snap.failed},
+        {"ended", snap.ended},
+        {"playing", snap.playing},
+        {"muted", snap.muted},
+        {"volumePct", snap.volumePct},
+        {"positionMs", snap.positionMs},
+        {"durationMs", snap.durationMs},
+        {"videoWidth", snap.videoWidth},
+        {"videoHeight", snap.videoHeight}
+    };
+    return out.dump();
+}
+
+bool QuickLookWindow::isOwnedByActiveNativeHost(HWND hwnd) const noexcept {
+    return m_nativePreviewHost.isOwnedByActiveWorker(hwnd) ||
+           m_videoHost.isOwnedByActiveWorker(hwnd);
+}
 
 QuickLookWindow& QuickLookWindow::instance() {
     static QuickLookWindow inst;
@@ -1570,10 +1998,14 @@ QuickLookWindow& QuickLookWindow::instance() {
 
 QuickLookWindow::~QuickLookWindow() {
     stopNativePreviewHost();
+    stopVideoPlayback();
+    destroyHostRelayWindow();
 }
 
 void QuickLookWindow::stopNativePreviewHost() {
     m_nativePreviewHost.stop();
+    m_nativeOfficeModeEnabled = false;
+    updateHostWatchdogTimer();
 }
 
 void QuickLookWindow::stepSiblingAsync(int delta) {
@@ -1584,6 +2016,7 @@ void QuickLookWindow::stepSiblingAsync(int delta) {
 
 void QuickLookWindow::show(const std::wstring& filePath, HINSTANCE /*hInstance*/) {
     const std::wstring normalizedPath = normalizePreviewFilePath(filePath);
+    cancelPendingOfficePdfConversions();
     const bool wasAlreadyVisible = isVisible();
     // 在抢占前台焦点前捕获来源资源管理器/桌面根窗口，用于视图顺序对齐与切图高亮双向联动
     {
@@ -1634,7 +2067,9 @@ void QuickLookWindow::show(const std::wstring& filePath, HINSTANCE /*hInstance*/
 
 void QuickLookWindow::previewFile(const std::wstring& filePath) {
     const std::wstring normalizedPath = normalizePreviewFilePath(filePath);
+    cancelPendingOfficePdfConversions();
     stopNativePreviewHost();
+    stopVideoPlayback();
     m_currentNativePreviewClsid.clear();
     m_nativeOfficeAvailableForCurrent = false;
     {
@@ -1657,7 +2092,9 @@ void QuickLookWindow::previewFile(const std::wstring& filePath) {
 }
 
 void QuickLookWindow::hide() {
+    cancelPendingOfficePdfConversions();
     stopNativePreviewHost();
+    stopVideoPlayback();
     m_gpuiNativeHostHwnd = nullptr;
     m_currentNativePreviewClsid.clear();
     m_nativeOfficeAvailableForCurrent = false;
@@ -1710,6 +2147,7 @@ bool QuickLookWindow::isForegroundActive() const noexcept {
 
 void QuickLookWindow::destroy() {
     hide();
+    destroyHostRelayWindow();
     m_gpuiHwnd.store(0, std::memory_order_release);
 }
 

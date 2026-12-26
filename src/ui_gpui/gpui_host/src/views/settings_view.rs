@@ -47,7 +47,7 @@ use tools3000_settings_model::{
 };
 use tools3000_todo_engine::{
     detect_microsoft_todo_local_dbs, import_from_file, import_from_microsoft_todo_sqlite,
-    today_iso_date, DetectedMicrosoftTodoDb, QuickAddParams, TodoStore, LIST_MY_DAY,
+    today_iso_date, DetectedMicrosoftTodoDb, TodoStore,
 };
 
 use crate::assets_icons::{lucide_svg, nav_icon_name};
@@ -88,10 +88,11 @@ use self::settings_domain_sync::parse_invalidated_domains_payload;
 #[allow(unused_imports)]
 pub use self::settings_hotkey::{
     classify_global_hotkey_safety, detect_solo_modifier, extract_shift_only_typing_key,
-    format_recorded_hotkey_ex, is_reserved_or_invalid_hotkey_token,
-    is_valid_recorded_hotkey_combo, parse_recorded_hotkey_ex, HotkeySafetyTier,
-    RecordedHotkeyOutcome,
+    is_reserved_or_invalid_hotkey_token, is_valid_recorded_hotkey_combo,
+    parse_recorded_hotkey_ex, HotkeySafetyTier, RecordedHotkeyOutcome,
 };
+#[cfg(test)]
+pub use self::settings_hotkey::format_recorded_hotkey_ex;
 use self::settings_hotkey::{
     advance_double_modifier_tap, compute_recording_pause_state,
     inline_hotkey_allows_system_combos, inline_hotkey_supports_double_modifier_tap,
@@ -104,6 +105,8 @@ mod pages_system;
 use pages_system::{is_bare_single_key_hotkey, sided_space_hotkey_suggestion};
 #[path = "stats_studio.rs"]
 mod stats_studio;
+#[path = "stats_policy_bar.rs"]
+mod stats_policy_bar;
 #[path = "settings_media/mod.rs"]
 mod pages_media;
 #[path = "settings_control/mod.rs"]
@@ -244,6 +247,7 @@ pub(super) enum ActiveModal {
         hotkey_name: String,
     },
     DataDirMigration(settings_modals::DataDirMigrationModalState),
+    AutoThemeRegistryConfirm(pages_system::auto_theme::AutoThemeRegistryConfirmModalState),
 }
 
 /// 精确规范化 WindowManager 动作名（严格对齐 C++ WindowKitController 蛇形协议）
@@ -940,12 +944,14 @@ pub struct SettingsAppView {
     pub(super) todo_counts: (usize, usize, usize, usize), // (my_day, important, planned, completed)
     pub(super) todo_detected_ms_dbs: Vec<DetectedMicrosoftTodoDb>,
     pub(super) todo_last_import_summary: Option<String>,
+    pub(super) todo_last_export_path: Option<std::path::PathBuf>,
     pub(super) todo_importing: bool,
 
     // ── 截图/贴图/录屏/历史/OCR/剪贴板 ──
     pub(super) pin_group_state: Value,
     pub(super) saved_regions: Vec<Value>,
     pub(super) rec_capabilities: Value,
+    pub(super) editable_layers_stats: Value,
     pub(super) editing_pin_group_id: Option<i64>,
     pub(super) history_items: Vec<Value>,
     pub(super) history_filter: String,
@@ -1016,6 +1022,8 @@ pub struct SettingsAppView {
     pub(super) stats_total: Value,
     pub(super) stats_lock_states: Value,
     pub(super) stats_clear_confirm: bool,
+    pub(super) stats_enabled: bool,
+    pub(super) stats_count_key_repeat: bool,
     pub(super) perf_profile: Value,
     pub(super) perf_metrics: Value,
     pub(super) system_info: Value,
@@ -1034,6 +1042,7 @@ pub struct SettingsAppView {
     pub(super) choice_dropdown_anchors: std::rc::Rc<std::cell::RefCell<HashMap<&'static str, Bounds<Pixels>>>>,
     pub(super) choice_dropdown_scroll_handle: ScrollHandle,
     pub(super) choice_dropdown_highlight_idx: Option<usize>,
+    facet_portal_host: settings_choice_dropdown::FacetPortalHost,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -1088,24 +1097,30 @@ impl SettingsAppView {
                 && (key.eq_ignore_ascii_case("b") || key.eq_ignore_ascii_case("k")))
                 || is_ui_scale_shortcut
                 || key.eq_ignore_ascii_case("escape");
-            let (is_recording, should_handle, feedback_form_active, choice_dd_key) = weak_self
+            let (is_recording, should_handle, feedback_form_active, choice_dd_key, fb_lightbox_key) = weak_self
                 .upgrade()
                 .map(|ent| {
                     let s = ent.read(cx);
                     let rec = s.recording_hotkey.is_some() || s.inline_hotkey_target.is_some();
-                    let modal_esc = (s.active_modal.is_some() || s.gesture_editor_open || s.wf_create_open)
+                    let modal_esc = (s.active_modal.is_some() || s.gesture_editor_open || s.wf_create_open || s.te_form_open)
                         && key.eq_ignore_ascii_case("escape");
                     let fb_form = !rec
                         && matches!(s.active_modal, Some(ActiveModal::Feedback))
                         && s.feedback_result.is_none()
                         && !s.ui_flags.get("fb_preview_open").copied().unwrap_or(false);
                     let dd_active = !rec && s.should_intercept_choice_dropdown_key(key);
-                    (rec, rec || modal_esc || is_global_shortcut, fb_form, dd_active)
+                    let lb_active = !rec && s.should_intercept_feedback_lightbox_key(key);
+                    (rec, rec || modal_esc || is_global_shortcut, fb_form, dd_active, lb_active)
                 })
-                .unwrap_or((false, false, false, false));
+                .unwrap_or((false, false, false, false, false));
 
             if choice_dd_key {
                 let _ = weak_self.update(cx, |this, cx| { this.handle_choice_dropdown_key_down(key, window, cx); });
+                cx.stop_propagation();
+                return;
+            }
+            if fb_lightbox_key {
+                let _ = weak_self.update(cx, |this, cx| { this.handle_feedback_lightbox_key_down(key, cx); });
                 cx.stop_propagation();
                 return;
             }
@@ -1387,6 +1402,7 @@ impl SettingsAppView {
                 "oneCommander": true,
                 "arke": true,
                 "directoryOpus": true,
+                "xyplorer": true,
                 "desktop360": true,
                 "contextMenuPreview": false,
             }),
@@ -1470,10 +1486,12 @@ impl SettingsAppView {
             todo_counts: (0, 0, 0, 0),
             todo_detected_ms_dbs: Vec::new(),
             todo_last_import_summary: None,
+            todo_last_export_path: None,
             todo_importing: false,
             pin_group_state: json!({}),
             saved_regions: Vec::new(),
             rec_capabilities: json!({}),
+            editable_layers_stats: json!({}),
             editing_pin_group_id: None,
             history_items: Vec::new(),
             history_filter: String::new(),
@@ -1538,6 +1556,8 @@ impl SettingsAppView {
             stats_total: json!({}),
             stats_lock_states: json!({}),
             stats_clear_confirm: false,
+            stats_enabled: true,
+            stats_count_key_repeat: false,
             perf_profile: json!({}),
             perf_metrics: json!({}),
             system_info: json!({}),
@@ -1554,6 +1574,7 @@ impl SettingsAppView {
             choice_dropdown_anchors: std::rc::Rc::new(std::cell::RefCell::new(HashMap::new())),
             choice_dropdown_scroll_handle: ScrollHandle::new(),
             choice_dropdown_highlight_idx: None,
+            facet_portal_host: settings_choice_dropdown::FacetPortalHost::new(),
             _subscriptions: subs,
         };
         view.refresh_todo_local_state();
@@ -1704,6 +1725,7 @@ impl SettingsAppView {
             || self.active_modal.is_some()
             || self.gesture_editor_open
             || self.wf_create_open
+            || self.te_form_open
             || self.feedback_submitting
     }
 
@@ -1974,6 +1996,7 @@ impl SettingsAppView {
             if prev_page == "window_manager" {
                 pages_wm_tabs::clear_ws_app_icon_cache();
             }
+            if prev_page == "text_expander" { self.te_form_open = false; }
             self.text_inputs.clear();
             self.text_input_placeholders.clear();
             self.page_anim_seq = self.page_anim_seq.wrapping_add(1);
@@ -2478,59 +2501,6 @@ impl SettingsAppView {
         self.todo_detected_ms_dbs = detect_microsoft_todo_local_dbs();
     }
 
-    pub(super) fn quick_add_todo_task(&mut self, title: &str, cx: &mut Context<Self>) {
-        let trimmed = title.trim();
-        if trimmed.is_empty() {
-            return;
-        }
-        match TodoStore::open(TodoStore::default_data_dir()) {
-            Ok(mut store) => {
-                let res = store.add_task(QuickAddParams {
-                    title: trimmed.to_string(),
-                    list_id: LIST_MY_DAY.to_string(),
-                    in_my_day: true,
-                    ..Default::default()
-                });
-                match res {
-                    Ok(_) => {
-                        self.refresh_todo_local_state();
-                        self.toast_text = Some((
-                            fmt_bilingual(
-                                "已添加至「我的一天」：{{title}}",
-                                "Added to My Day: {{title}}",
-                                &[("title", trimmed)],
-                            ),
-                            false,
-                        ));
-                    }
-                    Err(e) => {
-                        let es = e.to_string();
-                        self.toast_text = Some((
-                            fmt_bilingual(
-                                "写入待办失败：{{err}}",
-                                "Failed to save task: {{err}}",
-                                &[("err", es.as_str())],
-                            ),
-                            true,
-                        ));
-                    }
-                }
-            }
-            Err(e) => {
-                let es = e.to_string();
-                self.toast_text = Some((
-                    fmt_bilingual(
-                        "无法打开待办存储：{{err}}",
-                        "Failed to open To Do storage: {{err}}",
-                        &[("err", es.as_str())],
-                    ),
-                    true,
-                ));
-            }
-        }
-        cx.notify();
-    }
-
     pub(super) fn import_ms_todo_local_db(&mut self, idx: usize, cx: &mut Context<Self>) {
         let Some(db) = self.todo_detected_ms_dbs.get(idx).cloned() else {
             return;
@@ -2819,6 +2789,12 @@ impl SettingsAppView {
         self.fetch_rpc_into("_view_mode", "config.get", json!({ "key": "/settings/viewMode" }), cx);
         self.fetch_rpc_into("_hotkey_exclusions", "hotkey.getExclusions", json!({}), cx);
         self.fetch_rpc_into("_changelog_state", "app.getChangelogState", json!({}), cx);
+        self.fetch_rpc_into(
+            pages_system::STAR_PROMPT_UI_KEY,
+            "app.getStarPromptState",
+            json!({}),
+            cx,
+        );
         self.fetch_rpc_into("_onboarding_done", "config.get", json!({ "key": "/app/onboardingCompleted" }), cx);
         self.fetch_rpc_into("_stats_layout_pref", "config.get", json!({ "key": "/stats/keyboardLayout" }), cx);
         self.fetch_rpc_into("_stats_palette_pref", "config.get", json!({ "key": "/stats/heatmapPalette" }), cx);
@@ -2868,6 +2844,7 @@ impl SettingsAppView {
             }
             "capture" => {
                 self.fetch_rpc_into("capture", "capture.getSettings", json!({}), cx);
+                self.fetch_rpc_into("_editable_layers_stats", "capture.getEditableLayersStats", json!({}), cx);
                 self.fetch_rpc_into("recording", "recording.getSettings", json!({}), cx);
                 self.fetch_rpc_into("ocr", "ocr.getSettings", json!({}), cx);
                 self.fetch_rpc_into("_rec_caps", "recording.getCapabilities", json!({}), cx);
@@ -2958,6 +2935,7 @@ impl SettingsAppView {
                 self.fetch_rpc_into("_remote_state", "remote.getState", json!({}), cx);
             }
             "stats" => {
+                self.fetch_rpc_into("_stats_settings", "stats.getSettings", json!({}), cx);
                 self.fetch_rpc_into("_stats_today", "stats.getToday", json!({}), cx);
                 let days = match self.stats_range {
                     "year" => 366,
@@ -3059,35 +3037,6 @@ pub(super) fn plan_process_icon_batches(
         pending.push(norm);
     }
     pending.chunks(MAX_BATCH).map(|c| c.to_vec()).collect()
-}
-
-/// 统计当前反馈弹窗已附加截图数量（与 settings_modals.rs 的 `fb_screenshots_json` / `fb_screenshot_uri` 协议对齐）
-fn count_feedback_screenshots_from_strings(ui_strings: &HashMap<String, String>) -> usize {
-    if let Some(raw_json) = ui_strings
-        .get("fb_screenshots_json")
-        .map(String::as_str)
-        .filter(|s| !s.trim().is_empty())
-    {
-        if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(raw_json) {
-            return arr
-                .iter()
-                .filter(|item| {
-                    item.get("dataUri")
-                        .and_then(Value::as_str)
-                        .is_some_and(|s| !s.trim().is_empty())
-                })
-                .count()
-                .min(5);
-        }
-    }
-    if ui_strings
-        .get("fb_screenshot_uri")
-        .is_some_and(|s| !s.trim().is_empty())
-    {
-        1
-    } else {
-        0
-    }
 }
 
 /// 解析 C++ stats.getHistory 返回的 JSON Object (`{ "YYYY-MM-DD": DailyStats }`) 为按日期升序数组
@@ -3276,6 +3225,9 @@ impl SettingsAppView {
                         self.active_modal = Some(ActiveModal::WhatsNew);
                     }
                 }
+                pages_system::STAR_PROMPT_UI_KEY => {
+                    self.ui_values.insert(pages_system::STAR_PROMPT_UI_KEY.into(), v);
+                }
                 settings_modals::FB_HISTORY_DOMAIN_KEY => {
                     self.ui_flags.remove(settings_modals::FB_HISTORY_REFRESHING_KEY);
                     let has_items = v
@@ -3406,6 +3358,9 @@ impl SettingsAppView {
                 "_rec_caps" => {
                     self.rec_capabilities = v;
                 }
+                "_editable_layers_stats" => {
+                    self.editable_layers_stats = v;
+                }
                 "_history" => {
                     if let Some(arr) = v.as_array() {
                         self.history_items = arr.clone();
@@ -3492,6 +3447,14 @@ impl SettingsAppView {
                 }
                 "_remote_state" => {
                     self.remote_state = v;
+                }
+                "_stats_settings" => {
+                    if let Some(en) = v.get("enabled").and_then(Value::as_bool) {
+                        self.stats_enabled = en;
+                    }
+                    if let Some(rep) = v.get("countKeyRepeat").and_then(Value::as_bool) {
+                        self.stats_count_key_repeat = rep;
+                    }
                 }
                 "_stats_today" => {
                     self.stats_today = v;
@@ -4193,6 +4156,7 @@ impl SettingsAppView {
             .entry(def.domain.to_string())
             .or_insert_with(|| json!({}));
         write_dotted_value(dom, def.field_path, normalized.clone());
+        pages_media::sync_clipboard_optimistic_fields(dom, def, &normalized);
 
         // 全局「相邻分区窗口间距」变更时乐观同步各布局的 gap，
         // 让同页的显示器实时预览与布局缩略图无需等待后端刷新即可立即呈现新像素间距
@@ -5249,11 +5213,9 @@ impl SettingsAppView {
             }
             return;
         }
-        // 1.65 动作流可拖动居中编辑弹窗打开时按 Esc 优雅关闭（保留底层列表滚动位置）
-        if self.wf_create_open && key == "escape" {
-            self.close_workflow_editor_modal(window, cx);
-            return;
-        }
+        // 1.65 动作流 / 快捷短语可拖动居中编辑弹窗打开时按 Esc 优雅关闭（保留底层列表滚动位置）
+        if self.wf_create_open && key == "escape" { self.close_workflow_editor_modal(window, cx); return; }
+        if self.te_form_open && key == "escape" { self.close_text_expander_modal(cx); return; }
         // 2. 模态窗打开时按 Esc 立即关闭，Onboarding 支持左右方向键切步
         if let Some(modal) = self.active_modal.clone() {
             if key == "escape" {
@@ -6543,6 +6505,11 @@ impl SettingsAppView {
                     .child(wrapped_control),
             )
         };
+        if def.id == "cap-keep-editable-layers" {
+            shell = shell
+                .gap(px(10.0))
+                .child(self.render_capture_editable_layers_cache_strip(pal, cx));
+        }
         shell.into_any_element()
     }
 
@@ -7030,6 +6997,7 @@ impl SettingsAppView {
 impl Render for SettingsAppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::theme_bridge::sync_window_rem_size(window);
+        self.facet_portal_host.clear_frame_portal();
         // 按当前激活页面与模态窗按需懒建输入控件，并自动淘汰非活跃页的输入实体与订阅
         self.ensure_inputs_for_active_context(window, cx);
         // 若导航刚触发了清空搜索（如全局搜索态下点击左侧菜单/IPC 跳页），先同步重置输入实体，避免旧文本反写覆盖
@@ -7180,6 +7148,10 @@ impl Render for SettingsAppView {
             .pt(px(14.0))
             .pb(px(48.0))
             .gap(px(16.0))
+            .when_some(
+                if !searching { self.render_nav_return_banner(pal, cx) } else { None },
+                |c, el| c.child(el),
+            )
             // 搜索命中已停用模块一键启用卡片（扁平无套盒，全面支持 RTL）
             .when(!disabled_hit_pages.is_empty(), |col| {
                 col.child(
@@ -7272,6 +7244,15 @@ impl Render for SettingsAppView {
             .when_some(workbench_el, |c, el| c.child(el))
             .children(bottom_section_cards)
             .when_some(wm_snap_excluded_tail, |c, el| c.child(el))
+            // 价值兑现后的非模态 GitHub Star 轻横幅（零弹窗打断、零红点、点击即全局收敛）
+            .when_some(
+                if !searching && !self.modified_only {
+                    self.render_settings_star_prompt_banner(pal, cx)
+                } else {
+                    None
+                },
+                |c, el| c.child(el),
+            )
             // 仅看已修改态下本页已全部恢复默认时的友好空态引导（避免留下空白画布）
             .when(
                 !searching
@@ -7879,7 +7860,7 @@ impl Render for SettingsAppView {
             )
             // 4. 顶栏语言 / 外观与材质实体浮卡层（严防 Mica 透字重影，与模态窗互斥）
             .when_some(
-                if self.active_modal.is_none() && !self.gesture_editor_open && !self.wf_create_open {
+                if self.active_modal.is_none() && !self.gesture_editor_open && !self.wf_create_open && !self.te_form_open {
                     self.render_topbar_popover_overlay(
                         pal,
                         f32::from(viewport_w),
@@ -7891,9 +7872,9 @@ impl Render for SettingsAppView {
                 },
                 |root, pop_el| root.child(pop_el),
             )
-            // 4.5 设置项 >=7 项顶层浮层下拉菜单 Portal（0 布局抖动 / 0 裁切 / 常驻纤细滚动条）
+            // 4.5 设置项下拉器 / 全站声明式筛选菜单顶层 Portal（0 布局抖动 / 0 裁切 / 自动翻转）
             .when_some(
-                self.render_choice_dropdown_overlay(pal, f32::from(viewport_w), f32::from(viewport_h), cx),
+                self.render_inline_dropdown_overlays(pal, f32::from(viewport_w), f32::from(viewport_h), cx),
                 |root, dd_el| root.child(dd_el),
             )
             // 5. 手势规则新建 / 编辑居中悬浮模态窗（独立于列表滚动条，随时点击即在屏幕正中呈现）
@@ -7905,14 +7886,15 @@ impl Render for SettingsAppView {
                 },
                 |root, gst_modal_el| root.child(gst_modal_el),
             )
-            // 5.5 动作流新建 / 编辑 / 复制改写可拖动居中悬浮模态窗（独立于列表滚动条，保留底层浏览位置）
+            // 5.5 动作流 / 快捷短语可拖动居中悬浮编辑模态窗（独立于列表滚动条，保留底层浏览位置）
             .when_some(
                 if self.active_modal.is_none() {
                     self.render_workflow_editor_modal(pal, window, cx)
+                        .or_else(|| self.render_text_expander_editor_modal(pal, window, cx))
                 } else {
                     None
                 },
-                |root, wf_modal_el| root.child(wf_modal_el),
+                |root, modal_el| root.child(modal_el),
             )
             // 6. 全局内嵌模态窗层 (Onboarding / Feedback / WhatsNew / Confirm / WindowPicker / HotkeyExclusion)
             .when_some(self.render_active_modal(pal, window, cx), |root, modal_el| {
@@ -8169,25 +8151,5 @@ mod tests {
         assert_eq!(batches[0].len(), 64);
         assert_eq!(batches[1].len(), 7); // 1 (code.exe) + 70 (app_0..69) = 71 -> 64 + 7
         assert_eq!(batches[0][0], "code.exe");
-    }
-
-    #[test]
-    fn feedback_screenshot_counter_handles_multi_and_legacy_keys() {
-        let mut map = HashMap::new();
-        assert_eq!(count_feedback_screenshots_from_strings(&map), 0);
-
-        map.insert("fb_screenshot_uri".into(), "data:image/png;base64,AA==".into());
-        assert_eq!(count_feedback_screenshots_from_strings(&map), 1);
-
-        map.insert(
-            "fb_screenshots_json".into(),
-            json!([
-                {"name": "1.png", "size": 10, "dataUri": "data:image/png;base64,AA=="},
-                {"name": "2.png", "size": 10, "dataUri": "data:image/png;base64,BB=="},
-                {"name": "empty.png", "size": 0, "dataUri": ""}
-            ])
-            .to_string(),
-        );
-        assert_eq!(count_feedback_screenshots_from_strings(&map), 2);
     }
 }

@@ -27,6 +27,7 @@ export function parseArgs(argv) {
     notesFile: '',
     makeLatest: true,
     preRelease: false,
+    allowUnsignedManifest: false,
     assets: [],
   };
   for (let i = 0; i < argv.length; i++) {
@@ -37,6 +38,7 @@ export function parseArgs(argv) {
       case '--title': opts.title = argv[++i]; break;
       case '--notes-file': opts.notesFile = argv[++i]; break;
       case '--no-latest': opts.makeLatest = false; break;
+      case '--allow-unsigned-manifest': opts.allowUnsignedManifest = true; break;
       case '--prerelease':
         opts.preRelease = true;
         opts.makeLatest = false;
@@ -63,6 +65,17 @@ export function buildDraftUpdatePayload({ tag, title, notesBody, preRelease }) {
     draft: true,
     prerelease: Boolean(preRelease),
   };
+}
+
+/**
+ * 解析当前发布通道模式，便于日志与 CI 审计清晰区分：
+ *   - beta-prerelease          : prerelease=true, make_latest="false"
+ *   - stable-rollout-no-latest : prerelease=false, make_latest="false"（灰度放量或非主架构）
+ *   - stable-latest            : prerelease=false, make_latest="true"（正式全量）
+ */
+export function resolveReleaseMode({ preRelease, makeLatest }) {
+  if (preRelease) return 'beta-prerelease';
+  return makeLatest ? 'stable-latest' : 'stable-rollout-no-latest';
 }
 
 /**
@@ -139,12 +152,27 @@ function resolveGitHubToken() {
   return out;
 }
 
-function guessContentType(fileName) {
+export function guessContentType(fileName) {
   const ext = path.extname(fileName).toLowerCase();
   if (ext === '.exe') return 'application/vnd.microsoft.portable-executable';
   if (ext === '.zip') return 'application/zip';
-  if (ext === '.txt' || ext === '.sha256') return 'text/plain; charset=utf-8';
+  if (ext === '.txt' || ext === '.sha256' || ext === '.sig') return 'text/plain; charset=utf-8';
   return 'application/octet-stream';
+}
+
+/**
+ * 发布前资产完整性门禁：若资产列表包含 SHA256SUMS.txt，则必须同步携带 SHA256SUMS.txt.sig，
+ * 防止在 GitHub Immutable Release 转正锁定后无法补传 Ed25519 签名而阻断全量应用内自动更新。
+ */
+export function validateRequiredReleaseAssets(assetNames, { allowUnsignedManifest = false } = {}) {
+  const normalized = new Set((assetNames || []).map((name) => path.basename(String(name || '')).toLowerCase()));
+  if (normalized.has('sha256sums.txt') && !normalized.has('sha256sums.txt.sig') && !allowUnsignedManifest) {
+    throw new Error(
+      '发布前安全拦截：资产列表包含 SHA256SUMS.txt 但缺少 SHA256SUMS.txt.sig（Ed25519 清单签名）。' +
+      'Immutable GitHub Release 转正后将永久锁定无法补传，并导致应用内自动更新验签失败！' +
+      '请先运行 `node scripts/sign-release-manifest.mjs sign` 生成签名文件并一并传入 --asset。',
+    );
+  }
 }
 
 function hasGhCli() {
@@ -156,22 +184,44 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function ghApi(url, { token, method = 'GET', body = undefined, headers = {} } = {}) {
-  const res = await fetch(url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'Tools3000-Release-Publisher/1.1',
-      ...headers,
-    },
-    body,
-  });
-  const text = await res.text();
-  let json = null;
-  try { json = text ? JSON.parse(text) : null; } catch {}
-  return { ok: res.ok, status: res.status, json, text };
+async function ghApi(url, { token, method = 'GET', body = undefined, headers = {}, maxAttempts = 4 } = {}) {
+  const canRetry = !body || typeof body === 'string' || Buffer.isBuffer(body) || body instanceof Uint8Array;
+  const attempts = canRetry ? Math.max(1, maxAttempts) : 1;
+  let lastError = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'Tools3000-Release-Publisher/1.2',
+          ...headers,
+        },
+        body,
+      });
+      const text = await res.text();
+      let json = null;
+      try { json = text ? JSON.parse(text) : null; } catch {}
+      if (!res.ok && attempt < attempts && (res.status === 429 || res.status >= 500)) {
+        const delayMs = attempt * 2000;
+        console.warn(`[WARN] GitHub API ${method} ${url} 返回 HTTP ${res.status}，${delayMs}ms 后执行第 ${attempt + 1}/${attempts} 次重试...`);
+        await sleep(delayMs);
+        continue;
+      }
+      return { ok: res.ok, status: res.status, json, text };
+    } catch (err) {
+      lastError = err;
+      if (attempt < attempts) {
+        const delayMs = attempt * 2000;
+        console.warn(`[WARN] GitHub API ${method} ${url} 网络瞬断 (${err?.message || err})，${delayMs}ms 后执行第 ${attempt + 1}/${attempts} 次重试...`);
+        await sleep(delayMs);
+        continue;
+      }
+    }
+  }
+  throw lastError || new Error(`GitHub API ${method} ${url} 请求失败`);
 }
 
 async function uploadAssetViaGhCli({ repo, tag, asset, proxyUrl, token }) {
@@ -226,6 +276,11 @@ async function main() {
     if (!st.isFile() || st.size <= 0) throw new Error(`资产文件无效或为空: ${abs}`);
     return { abs, name: path.basename(abs), size: st.size };
   });
+
+  validateRequiredReleaseAssets(
+    localAssets.map((a) => a.name),
+    { allowUnsignedManifest: opts.allowUnsignedManifest },
+  );
 
   const token = resolveGitHubToken();
   const apiBase = `https://api.github.com/repos/${opts.repo}`;
@@ -366,7 +421,11 @@ async function main() {
     preRelease: opts.preRelease,
     makeLatest: opts.makeLatest,
   });
-  console.log(`[INFO] [Step 3/3] 原子发布并锁定 ${opts.tag} (draft=false, prerelease=${pubPayload.prerelease}, make_latest=${pubPayload.make_latest})...`);
+  const releaseMode = resolveReleaseMode({
+    preRelease: opts.preRelease,
+    makeLatest: opts.makeLatest,
+  });
+  console.log(`[INFO] [Step 3/3] 原子发布并锁定 ${opts.tag} (mode=${releaseMode}, draft=false, prerelease=${pubPayload.prerelease}, make_latest=${pubPayload.make_latest})...`);
   const pubRes = await ghApi(`${apiBase}/releases/${draft.id}`, {
     token,
     method: 'PATCH',
@@ -398,7 +457,7 @@ async function main() {
   if (Boolean(finalCheck.json.prerelease) !== Boolean(opts.preRelease)) {
     throw new Error(`发布后线上 prerelease 标志不匹配: expected=${opts.preRelease}, actual=${finalCheck.json.prerelease}`);
   }
-  console.log(`[OK] GitHub Release ${opts.tag} 原子发布并验真成功: ${finalCheck.json.html_url} (prerelease=${finalCheck.json.prerelease}, assets=${finalCheck.json.assets.length}, immutable=${finalCheck.json.immutable})`);
+  console.log(`[OK] GitHub Release ${opts.tag} 原子发布并验真成功: ${finalCheck.json.html_url} (mode=${releaseMode}, prerelease=${finalCheck.json.prerelease}, make_latest=${pubPayload.make_latest}, assets=${finalCheck.json.assets.length}, immutable=${finalCheck.json.immutable})`);
 }
 
 const isEntrypoint =

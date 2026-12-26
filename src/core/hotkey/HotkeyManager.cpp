@@ -59,6 +59,24 @@ bool isForeignHotkeyThread(DWORD ownerThreadId) noexcept {
     return ownerThreadId != 0 && ownerThreadId != GetCurrentThreadId();
 }
 
+std::string formatHotkeyNameListSample(const std::vector<std::string>& names, size_t maxItems = 8) {
+    if (names.empty()) {
+        return "<none>";
+    }
+    std::string out;
+    const size_t limit = (std::min)(names.size(), maxItems);
+    for (size_t i = 0; i < limit; ++i) {
+        if (i > 0) {
+            out += ", ";
+        }
+        out += names[i];
+    }
+    if (names.size() > maxItems) {
+        out += " ... (+" + std::to_string(names.size() - maxItems) + " more)";
+    }
+    return out;
+}
+
 /// 判定是否为需要强制由 WH_KEYBOARD_LL 原子接管的系统保留空格组合键：
 /// - Alt+Space：Windows 窗口系统菜单保留键；
 /// - Ctrl+Space（含 Ctrl+Shift+Space）：Windows IME/TSF 输入法切换保留键。
@@ -238,6 +256,7 @@ bool HotkeyManager::bindEntryOsHotkeyLocked(
     const std::string& name,
     const HotkeyCallback& callback,
     bool preferHook,
+    bool forceHook,
     bool& outUseHook) {
     outUseHook = false;
     if (def.isEmpty()) {
@@ -253,6 +272,21 @@ bool HotkeyManager::bindEntryOsHotkeyLocked(
     const bool forceHookForSide = def.hasSideConstraint();
     const bool forceHookForWin = (static_cast<UINT>(def.modifiers) & static_cast<UINT>(ModKey::Win)) != 0;
     const bool forceHookForShiftChord = isDangerousShiftChord(static_cast<UINT>(def.modifiers), def.virtualKey, def.isDoubleTap());
+    const bool allowDangerous =
+        forceHookForShiftChord || isConfirmedDangerousHotkeyLocked(name, def);
+    const bool effectiveForceHook = shouldPreferForceHookBinding(
+        forceHook,
+        static_cast<UINT>(def.modifiers),
+        def.virtualKey,
+        def.isDoubleTap(),
+        allowDangerous);
+    if (effectiveForceHook) {
+        KeyboardHook::instance().registerHookHotkey(
+            id, def, name, callback, /*highPriority=*/true, allowDuringFullscreen);
+        KeyboardHook::instance().install();
+        outUseHook = true;
+        return true;
+    }
     if ((preferHook || forceHookForSpace || forceHookForSide || forceHookForWin || forceHookForShiftChord) && !def.isDoubleTap()) {
         KeyboardHook::instance().registerHookHotkey(id, def, name, callback, false, allowDuringFullscreen);
         KeyboardHook::instance().install();
@@ -271,6 +305,330 @@ bool HotkeyManager::bindEntryOsHotkeyLocked(
         outUseHook = true;
     }
     return ok;
+}
+
+void HotkeyManager::unbindEntryOsHotkeyLocked(HotkeyEntry& entry) {
+    if (entry.registered) {
+        if (entry.useHook) {
+            KeyboardHook::instance().unregisterHookHotkey(entry.id);
+        } else if (m_hwnd) {
+            UnregisterHotKey(m_hwnd, entry.id);
+        }
+    }
+    m_idToName.erase(entry.id);
+    entry.registered = false;
+    entry.useHook = false;
+}
+
+void HotkeyManager::cancelReconcileTimerLocked() {
+    if (m_reconcileTimerArmed) {
+        if (m_hwnd && IsWindow(m_hwnd)) {
+            KillTimer(m_hwnd, TIMER_ID_RECONCILE_RETRY);
+        }
+        m_reconcileTimerArmed = false;
+    }
+    m_reconcileRetryAttempt = 0;
+}
+
+bool HotkeyManager::scheduleNextReconcileTimerLocked() {
+    if (m_reconcileTimerArmed) {
+        return true;
+    }
+    if (!m_hwnd || !IsWindow(m_hwnd)) {
+        return false;
+    }
+    const UINT delayMs = nextHotkeyReconcileBackoffMs(m_reconcileRetryAttempt);
+    if (delayMs == 0u) {
+        return false;
+    }
+    if (SetTimer(m_hwnd, TIMER_ID_RECONCILE_RETRY, delayMs, nullptr) == 0) {
+        return false;
+    }
+    m_reconcileTimerArmed = true;
+    ++m_reconcileRetryAttempt;
+    return true;
+}
+
+HotkeyReconcileSummary HotkeyManager::reconcileAllEntriesLocked(
+    const char* reason,
+    bool scheduleRetryOnFailure,
+    bool resetBackoff,
+    bool logAllFailures) {
+    const char* reasonTag = (reason && reason[0] != '\0') ? reason : "reconcile";
+    const bool isPausedNow = m_paused.load(std::memory_order_relaxed);
+    const bool isRemoteNow = m_remoteSuspended.load(std::memory_order_relaxed);
+    const auto fsScope = static_cast<FullscreenSuspendScope>(
+        m_fullscreenSuspendScope.load(std::memory_order_relaxed));
+    const bool anyFullscreenActive = (fsScope != FullscreenSuspendScope::None);
+
+    std::unordered_map<std::string, size_t> keyUsage;
+    std::unordered_set<std::string> activeBoundKeyStrings;
+    keyUsage.reserve(m_hotkeys.size());
+    activeBoundKeyStrings.reserve(m_hotkeys.size());
+    for (const auto& [name, entry] : m_hotkeys) {
+        (void)name;
+        if (!entry.featureEnabled || entry.def.isEmpty()) {
+            continue;
+        }
+        const std::string keyStr = entry.def.toString();
+        ++keyUsage[keyStr];
+        if (entry.registered) {
+            activeBoundKeyStrings.insert(keyStr);
+        }
+    }
+
+    HotkeyReconcileSummary summary{};
+    std::vector<std::string> failedNames;
+    std::vector<std::string> recoveredNames;
+    bool anyPendingAutoRebindStillFailed = false;
+    bool anyNewRestoreFailure = false;
+    DWORD lastFailedError = 0;
+
+    for (auto& [name, entry] : m_hotkeys) {
+        if (!entry.featureEnabled || !entry.armed || entry.def.isEmpty()) {
+            if (entry.registered) {
+                unbindEntryOsHotkeyLocked(entry);
+            }
+            entry.suspendedByPause = false;
+            entry.suspendedByRemote = false;
+            entry.suspendedByFullscreen = false;
+            entry.suspendedByCaptureModal = false;
+            entry.suspendedByApp = false;
+            entry.pendingAutoRebind = false;
+            continue;
+        }
+
+        const bool wasAnySuspended =
+            entry.suspendedByPause || entry.suspendedByRemote ||
+            entry.suspendedByFullscreen || entry.suspendedByCaptureModal ||
+            entry.suspendedByApp;
+        const bool wasSuspendedByApp = entry.suspendedByApp;
+        const bool wantPause = isPausedNow;
+        const bool wantRemote = isRemoteNow;
+        const bool wantFs = shouldSuspendForFullscreenLocked(name, entry.def);
+        const bool wantCaptureModal = shouldSuspendForCaptureModalLocked(entry);
+        const bool wantApp = shouldSuspendForAppLocked(name);
+        const bool wantAnySuspend = wantPause || wantRemote || wantFs || wantCaptureModal || wantApp;
+
+        if (wantAnySuspend) {
+            const bool wasRegistered = entry.registered;
+            if (wasRegistered) {
+                const std::string keyStr = entry.def.toString();
+                unbindEntryOsHotkeyLocked(entry);
+                activeBoundKeyStrings.erase(keyStr);
+                if (wantApp && !wasSuspendedByApp) {
+                    LOG_INFO("[HotkeyExclusion] Yielded hotkey to foreground app: name={}, def={}, app={}",
+                             name, keyStr, m_activeForegroundProcessLower);
+                }
+            }
+            if (wasRegistered || wasAnySuspended || entry.pendingAutoRebind) {
+                entry.suspendedByPause = wantPause;
+                entry.suspendedByRemote = wantRemote;
+                entry.suspendedByFullscreen = wantFs;
+                entry.suspendedByCaptureModal = wantCaptureModal;
+                entry.suspendedByApp = wantApp;
+            }
+            entry.pendingAutoRebind = false;
+            continue;
+        }
+
+        entry.suspendedByPause = false;
+        entry.suspendedByRemote = false;
+        entry.suspendedByFullscreen = false;
+        entry.suspendedByCaptureModal = false;
+        entry.suspendedByApp = false;
+
+        if (entry.registered) {
+            entry.pendingAutoRebind = false;
+            if (entry.useHook) {
+                KeyboardHook::instance().setHookHotkeyAllowDuringFullscreen(entry.id, anyFullscreenActive);
+            }
+            continue;
+        }
+
+        const std::string keyStr = entry.def.toString();
+        const auto usageIt = keyUsage.find(keyStr);
+        const bool hasDuplicateInManager = (usageIt != keyUsage.end() && usageIt->second > 1);
+        const bool hasBoundSibling = activeBoundKeyStrings.contains(keyStr);
+        const bool hasExternalDoubleTap = !checkExternalDoubleTapConflictLocked(entry.def).empty();
+        const bool blockedByInternalConflict =
+            hasExternalDoubleTap || (hasDuplicateInManager && hasBoundSibling);
+
+        const HotkeyDesiredBindInput desired{
+            entry.featureEnabled,
+            entry.armed,
+            !entry.def.isEmpty(),
+            blockedByInternalConflict,
+            entry.suspendedByPause,
+            entry.suspendedByRemote,
+            entry.suspendedByFullscreen,
+            entry.suspendedByCaptureModal,
+            entry.suspendedByApp,
+        };
+        if (!hotkeyShouldBeBound(desired)) {
+            entry.pendingAutoRebind = false;
+            continue;
+        }
+
+        ++summary.attempted;
+        SetLastError(ERROR_SUCCESS);
+        bool useHook = false;
+        const bool ok = bindEntryOsHotkeyLocked(
+            entry.id, entry.def, name, entry.callback, entry.preferHook, entry.forceHook, useHook);
+        entry.registered = ok;
+        entry.useHook = useHook;
+        if (ok) {
+            m_idToName[entry.id] = name;
+            activeBoundKeyStrings.insert(keyStr);
+            if (useHook) {
+                KeyboardHook::instance().setHookHotkeyAllowDuringFullscreen(entry.id, anyFullscreenActive);
+            }
+            const bool recoveredFromConflict = entry.pendingAutoRebind || !wasAnySuspended;
+            entry.pendingAutoRebind = false;
+            ++summary.recovered;
+            if (recoveredFromConflict) {
+                recoveredNames.push_back(name + "(" + keyStr + ")");
+            }
+            if (wasSuspendedByApp) {
+                LOG_INFO("[HotkeyExclusion] Restored hotkey after leaving excluded app: name={}, def={}",
+                         name, keyStr);
+            }
+        } else {
+            const DWORD err = GetLastError();
+            if (err != 0) {
+                lastFailedError = err;
+            }
+            ++summary.failed;
+            if (wasAnySuspended) {
+                entry.pendingAutoRebind = true;
+                anyNewRestoreFailure = true;
+            }
+            if (entry.pendingAutoRebind) {
+                anyPendingAutoRebindStillFailed = true;
+            }
+            if (wasAnySuspended || entry.pendingAutoRebind || logAllFailures) {
+                failedNames.push_back(name + "(" + keyStr + ")");
+            }
+        }
+    }
+
+    if (!recoveredNames.empty()) {
+        LOG_INFO("[HotkeyReconcile] Recovered OS hotkeys: reason={}, recovered={}, names={}",
+                 reasonTag, recoveredNames.size(), formatHotkeyNameListSample(recoveredNames));
+    }
+
+    if (!anyPendingAutoRebindStillFailed) {
+        cancelReconcileTimerLocked();
+        if (logAllFailures && !failedNames.empty()) {
+            LOG_WARN("[HotkeyReconcile] Hotkeys remain externally occupied: reason={}, failed={}, err={}, names={}",
+                     reasonTag, failedNames.size(), lastFailedError, formatHotkeyNameListSample(failedNames));
+        }
+        return summary;
+    }
+
+    if (resetBackoff) {
+        cancelReconcileTimerLocked();
+    }
+
+    if (scheduleRetryOnFailure) {
+        if (m_reconcileTimerArmed) {
+            summary.retryScheduled = true;
+        } else {
+            const uint32_t nextAttemptIndex = m_reconcileRetryAttempt;
+            const UINT nextDelayMs = nextHotkeyReconcileBackoffMs(nextAttemptIndex);
+            if (scheduleNextReconcileTimerLocked()) {
+                summary.retryScheduled = true;
+                if (anyNewRestoreFailure || logAllFailures) {
+                    LOG_WARN("[HotkeyReconcile] Transient OS bind failure during restore, scheduled retry: reason={}, failed={}, recovered={}, err={}, attempt={}/{}, nextDelayMs={}, names={}",
+                             reasonTag,
+                             summary.failed,
+                             summary.recovered,
+                             lastFailedError,
+                             nextAttemptIndex + 1,
+                             kHotkeyReconcileBackoffMs.size(),
+                             nextDelayMs,
+                             formatHotkeyNameListSample(failedNames));
+                } else {
+                    LOG_DEBUG("[HotkeyReconcile] Retry pending external release: reason={}, failed={}, err={}, attempt={}/{}, nextDelayMs={}",
+                              reasonTag,
+                              summary.failed,
+                              lastFailedError,
+                              nextAttemptIndex + 1,
+                              kHotkeyReconcileBackoffMs.size(),
+                              nextDelayMs);
+                }
+            } else {
+                cancelReconcileTimerLocked();
+                for (auto& [name, entry] : m_hotkeys) {
+                    (void)name;
+                    entry.pendingAutoRebind = false;
+                }
+                LOG_WARN("[HotkeyReconcile] Bounded retries exhausted; hotkeys remain externally occupied: reason={}, failed={}, err={}, names={}",
+                         reasonTag,
+                         failedNames.size(),
+                         lastFailedError,
+                         formatHotkeyNameListSample(failedNames));
+            }
+        }
+    } else if (logAllFailures && !failedNames.empty()) {
+        LOG_WARN("[HotkeyReconcile] Hotkeys remain externally occupied: reason={}, failed={}, err={}, names={}",
+                 reasonTag, failedNames.size(), lastFailedError, formatHotkeyNameListSample(failedNames));
+    }
+
+    return summary;
+}
+
+HotkeyReconcileSummary HotkeyManager::handleReconcileTimer() {
+    const DWORD ownerThreadId = m_ownerThreadId.load(std::memory_order_acquire);
+    if (isForeignHotkeyThread(ownerThreadId)) {
+        return dispatchToHotkeyThread<HotkeyReconcileSummary>(
+            ownerThreadId, "handleReconcileTimer", HotkeyReconcileSummary{},
+            [this]() { return handleReconcileTimer(); });
+    }
+
+    std::lock_guard lock(m_mutex);
+    if (m_hwnd && IsWindow(m_hwnd)) {
+        KillTimer(m_hwnd, TIMER_ID_RECONCILE_RETRY);
+    }
+    m_reconcileTimerArmed = false;
+
+    bool hasPending = false;
+    for (const auto& [name, entry] : m_hotkeys) {
+        (void)name;
+        if (entry.pendingAutoRebind) {
+            hasPending = true;
+            break;
+        }
+    }
+    if (!hasPending) {
+        m_reconcileRetryAttempt = 0;
+        return {};
+    }
+
+    return reconcileAllEntriesLocked(
+        "reconcile_timer",
+        /*scheduleRetryOnFailure=*/true,
+        /*resetBackoff=*/false,
+        /*logAllFailures=*/false);
+}
+
+HotkeyReconcileSummary HotkeyManager::reconcileHotkeys(const char* reason, bool scheduleRetryOnFailure) {
+    const DWORD ownerThreadId = m_ownerThreadId.load(std::memory_order_acquire);
+    const std::string reasonCopy = (reason && reason[0] != '\0') ? std::string(reason) : std::string("manual");
+    if (isForeignHotkeyThread(ownerThreadId)) {
+        return dispatchToHotkeyThread<HotkeyReconcileSummary>(
+            ownerThreadId, "reconcileHotkeys", HotkeyReconcileSummary{},
+            [this, reasonCopy, scheduleRetryOnFailure]() {
+                return reconcileHotkeys(reasonCopy.c_str(), scheduleRetryOnFailure);
+            });
+    }
+
+    std::lock_guard lock(m_mutex);
+    return reconcileAllEntriesLocked(
+        reasonCopy.c_str(),
+        scheduleRetryOnFailure,
+        /*resetBackoff=*/scheduleRetryOnFailure,
+        /*logAllFailures=*/true);
 }
 
 bool HotkeyManager::isSingleFunctionKey(const HotkeyDef& def) {
@@ -294,65 +652,14 @@ void HotkeyManager::setPaused(bool paused) {
         return;
     }
 
+    reconcileAllEntriesLocked(
+        paused ? "pause_suspend" : "pause_restore",
+        /*scheduleRetryOnFailure=*/!paused,
+        /*resetBackoff=*/!paused,
+        /*logAllFailures=*/false);
     if (paused) {
-        for (auto& [name, entry] : m_hotkeys) {
-            if (entry.registered) {
-                if (entry.useHook) {
-                    KeyboardHook::instance().unregisterHookHotkey(entry.id);
-                } else if (m_hwnd) {
-                    UnregisterHotKey(m_hwnd, entry.id);
-                }
-                m_idToName.erase(entry.id);
-                entry.registered = false;
-                entry.useHook = false;
-                entry.suspendedByPause = true;
-            } else if (entry.suspendedByFullscreen || entry.suspendedByRemote || entry.suspendedByCaptureModal) {
-                entry.suspendedByPause = true;
-            }
-        }
         LOG_INFO("Hotkey silent recording mode activated: OS hotkeys temporarily unregistered");
     } else {
-        const bool remoteSuspended = m_remoteSuspended.load(std::memory_order_relaxed);
-        for (auto& [name, entry] : m_hotkeys) {
-            if (!entry.featureEnabled || !entry.armed || entry.def.isEmpty()) {
-                entry.suspendedByPause = false;
-                continue;
-            }
-            const bool fsSuspended = shouldSuspendForFullscreenLocked(name, entry.def);
-            if (fsSuspended || remoteSuspended) {
-                if (entry.suspendedByPause) {
-                    entry.suspendedByPause = false;
-                    if (fsSuspended) entry.suspendedByFullscreen = true;
-                    if (remoteSuspended) entry.suspendedByRemote = true;
-                }
-                continue;
-            }
-            if (shouldSuspendForCaptureModalLocked(entry)) {
-                if (entry.suspendedByPause) {
-                    entry.suspendedByPause = false;
-                    entry.suspendedByCaptureModal = true;
-                }
-                continue;
-            }
-            if (entry.registered) {
-                entry.suspendedByPause = false;
-                continue;
-            }
-            if (!entry.suspendedByPause) {
-                continue;
-            }
-            entry.suspendedByPause = false;
-            if (entry.suspendedByApp || entry.suspendedByCaptureModal) {
-                continue;
-            }
-            bool useHook = false;
-            const bool ok = bindEntryOsHotkeyLocked(entry.id, entry.def, name, entry.callback, entry.preferHook, useHook);
-            entry.registered = ok;
-            entry.useHook = useHook;
-            if (ok) {
-                m_idToName[entry.id] = name;
-            }
-        }
         LOG_INFO("Hotkey silent recording mode deactivated: OS hotkeys restored");
     }
 }
@@ -437,74 +744,11 @@ void HotkeyManager::syncFullscreenSuspensionLocked() {
     const auto scope = static_cast<FullscreenSuspendScope>(
         m_fullscreenSuspendScope.load(std::memory_order_relaxed));
     const bool anyFullscreenActive = (scope != FullscreenSuspendScope::None);
-    const bool isPausedNow = m_paused.load(std::memory_order_relaxed);
-    const bool remoteSuspendedNow = m_remoteSuspended.load(std::memory_order_relaxed);
-
-    for (auto& [name, entry] : m_hotkeys) {
-        if (!entry.featureEnabled || !entry.armed || entry.def.isEmpty()) {
-            entry.suspendedByFullscreen = false;
-            continue;
-        }
-        const bool wantSuspend = shouldSuspendForFullscreenLocked(name, entry.def);
-        if (wantSuspend) {
-            if (entry.registered) {
-                if (entry.useHook) {
-                    KeyboardHook::instance().unregisterHookHotkey(entry.id);
-                } else if (m_hwnd) {
-                    UnregisterHotKey(m_hwnd, entry.id);
-                }
-                m_idToName.erase(entry.id);
-                entry.registered = false;
-                entry.useHook = false;
-                entry.suspendedByFullscreen = true;
-            } else if (entry.suspendedByPause || entry.suspendedByRemote ||
-                       entry.suspendedByCaptureModal || entry.suspendedByApp ||
-                       entry.suspendedByFullscreen) {
-                entry.suspendedByFullscreen = true;
-            }
-            continue;
-        }
-
-        const bool wasSuspendedByFs = entry.suspendedByFullscreen;
-        entry.suspendedByFullscreen = false;
-
-        if (entry.registered) {
-            if (entry.useHook) {
-                KeyboardHook::instance().setHookHotkeyAllowDuringFullscreen(entry.id, anyFullscreenActive);
-            }
-            continue;
-        }
-        if (!wasSuspendedByFs) {
-            continue;
-        }
-        if (remoteSuspendedNow) {
-            entry.suspendedByRemote = true;
-            continue;
-        }
-        if (isPausedNow) {
-            entry.suspendedByPause = true;
-            continue;
-        }
-        if (shouldSuspendForCaptureModalLocked(entry)) {
-            entry.suspendedByCaptureModal = true;
-            continue;
-        }
-        if (entry.suspendedByApp || shouldSuspendForAppLocked(name)) {
-            entry.suspendedByApp = true;
-            continue;
-        }
-        bool useHook = false;
-        const bool ok = bindEntryOsHotkeyLocked(entry.id, entry.def, name, entry.callback, entry.preferHook, useHook);
-        entry.registered = ok;
-        entry.useHook = useHook;
-        if (ok) {
-            m_idToName[entry.id] = name;
-            if (useHook) {
-                KeyboardHook::instance().setHookHotkeyAllowDuringFullscreen(entry.id, anyFullscreenActive);
-            }
-        }
-    }
-
+    reconcileAllEntriesLocked(
+        anyFullscreenActive ? "fullscreen_sync" : "fullscreen_restore",
+        /*scheduleRetryOnFailure=*/true,
+        /*resetBackoff=*/!anyFullscreenActive,
+        /*logAllFailures=*/false);
     KeyboardHook::instance().setFullscreenSuspended(anyFullscreenActive);
 }
 
@@ -737,6 +981,132 @@ void HotkeyManager::syncUserFullscreenExemptFromConfig() {
     setUserFullscreenExemptHotkeys(std::move(exemptHotkeys));
 }
 
+void HotkeyManager::setForceHookHotkeys(std::unordered_set<std::string> names) {
+    const DWORD ownerThreadId = m_ownerThreadId.load(std::memory_order_acquire);
+    if (isForeignHotkeyThread(ownerThreadId)) {
+        dispatchToHotkeyThread(ownerThreadId, "setForceHookHotkeys",
+                               [this, names = std::move(names)]() mutable {
+                                   setForceHookHotkeys(std::move(names));
+                               });
+        return;
+    }
+
+    std::lock_guard lock(m_mutex);
+    if (m_forceHookHotkeys == names) {
+        return;
+    }
+    const auto previousSet = std::move(m_forceHookHotkeys);
+    m_forceHookHotkeys = std::move(names);
+
+    bool anyEntryAffected = false;
+    for (auto& [name, entry] : m_hotkeys) {
+        const bool wasForced = previousSet.contains(name);
+        const bool nowForced = m_forceHookHotkeys.contains(name);
+        entry.forceHook = nowForced;
+        if (wasForced != nowForced) {
+            anyEntryAffected = true;
+            if (entry.registered) {
+                unbindEntryOsHotkeyLocked(entry);
+            }
+            entry.pendingAutoRebind = false;
+        }
+    }
+
+    if (anyEntryAffected) {
+        reconcileAllEntriesLocked(
+            "force_hook_batch_sync",
+            /*scheduleRetryOnFailure=*/false,
+            /*resetBackoff=*/false,
+            /*logAllFailures=*/false);
+    }
+    LOG_INFO("[ForceHook] Updated force-hook hotkey set: count={}", m_forceHookHotkeys.size());
+}
+
+bool HotkeyManager::setForceHookHotkey(const std::string& name, bool enabled) {
+    if (name.empty()) {
+        return false;
+    }
+    const DWORD ownerThreadId = m_ownerThreadId.load(std::memory_order_acquire);
+    if (isForeignHotkeyThread(ownerThreadId)) {
+        return dispatchToHotkeyThread<bool>(
+            ownerThreadId, "setForceHookHotkey", false,
+            [this, name, enabled]() { return setForceHookHotkey(name, enabled); });
+    }
+
+    std::lock_guard lock(m_mutex);
+    auto entryIt = m_hotkeys.find(name);
+    if (enabled && entryIt != m_hotkeys.end() && !entryIt->second.def.isEmpty()) {
+        const bool allowDangerous = isConfirmedDangerousHotkeyLocked(name, entryIt->second.def);
+        if (!canUseForceHookOverride(
+                static_cast<UINT>(entryIt->second.def.modifiers),
+                entryIt->second.def.virtualKey,
+                entryIt->second.def.isDoubleTap(),
+                allowDangerous)) {
+            LOG_WARN("[ForceHook] Rejected unsafe or hard-blocked hotkey for force-hook override: name={}, def={}",
+                     name, entryIt->second.def.toString());
+            return false;
+        }
+    }
+
+    bool changed = false;
+    if (enabled) {
+        changed = m_forceHookHotkeys.insert(name).second;
+    } else {
+        changed = (m_forceHookHotkeys.erase(name) > 0);
+    }
+
+    if (entryIt != m_hotkeys.end()) {
+        auto& entry = entryIt->second;
+        const bool entryFlagChanged = (entry.forceHook != enabled);
+        entry.forceHook = enabled;
+        if (changed || entryFlagChanged) {
+            // 先解除旧绑定（开启时从冲突或标准注册切换为高优钩子；关闭时立即卸载钩子回退标准 RegisterHotKey）
+            if (entry.registered) {
+                unbindEntryOsHotkeyLocked(entry);
+            }
+            entry.pendingAutoRebind = false;
+            reconcileAllEntriesLocked(
+                enabled ? "force_hook_enable" : "force_hook_disable",
+                /*scheduleRetryOnFailure=*/false,
+                /*resetBackoff=*/false,
+                /*logAllFailures=*/false);
+        }
+    }
+
+    if (changed) {
+        LOG_INFO("[ForceHook] Updated force-hook override: name={}, enabled={}", name, enabled);
+    }
+    return true;
+}
+
+bool HotkeyManager::isForceHookHotkey(const std::string& name) const {
+    std::lock_guard lock(m_mutex);
+    return m_forceHookHotkeys.contains(name);
+}
+
+std::unordered_set<std::string> HotkeyManager::getForceHookHotkeys() const {
+    std::lock_guard lock(m_mutex);
+    return m_forceHookHotkeys;
+}
+
+void HotkeyManager::syncForceHookHotkeysFromConfig() {
+    auto& cfg = ConfigManager::instance();
+    std::unordered_set<std::string> forcedHotkeys;
+    if (const auto rawForced = cfg.get<nlohmann::json>(
+            std::string(kForceHookHotkeysConfigKey), nlohmann::json::array());
+        rawForced.is_array()) {
+        for (const auto& item : rawForced) {
+            if (item.is_string()) {
+                const std::string val = item.get<std::string>();
+                if (!val.empty()) {
+                    forcedHotkeys.insert(val);
+                }
+            }
+        }
+    }
+    setForceHookHotkeys(std::move(forcedHotkeys));
+}
+
 void HotkeyManager::setRemoteSuspended(bool suspended) {
     const DWORD ownerThreadId = m_ownerThreadId.load(std::memory_order_acquire);
     if (isForeignHotkeyThread(ownerThreadId)) {
@@ -753,70 +1123,14 @@ void HotkeyManager::setRemoteSuspended(bool suspended) {
         return;
     }
 
+    reconcileAllEntriesLocked(
+        suspended ? "remote_suspend" : "remote_restore",
+        /*scheduleRetryOnFailure=*/!suspended,
+        /*resetBackoff=*/!suspended,
+        /*logAllFailures=*/false);
     if (suspended) {
-        for (auto& [name, entry] : m_hotkeys) {
-            if (entry.registered) {
-                if (entry.useHook) {
-                    KeyboardHook::instance().unregisterHookHotkey(entry.id);
-                } else if (m_hwnd) {
-                    UnregisterHotKey(m_hwnd, entry.id);
-                }
-                m_idToName.erase(entry.id);
-                entry.registered = false;
-                entry.useHook = false;
-                entry.suspendedByRemote = true;
-            } else if (entry.suspendedByPause || entry.suspendedByFullscreen || entry.suspendedByCaptureModal) {
-                entry.suspendedByRemote = true;
-            }
-        }
         LOG_INFO("[RemoteMaster] Local global hotkeys temporarily suspended for remote client");
     } else {
-        const bool isPausedNow = m_paused.load(std::memory_order_relaxed);
-        for (auto& [name, entry] : m_hotkeys) {
-            if (!entry.featureEnabled || !entry.armed || entry.def.isEmpty()) {
-                entry.suspendedByRemote = false;
-                continue;
-            }
-            if (shouldSuspendForFullscreenLocked(name, entry.def)) {
-                if (entry.suspendedByRemote) {
-                    entry.suspendedByRemote = false;
-                    entry.suspendedByFullscreen = true;
-                }
-                continue;
-            }
-            if (isPausedNow) {
-                if (entry.suspendedByRemote) {
-                    entry.suspendedByRemote = false;
-                    entry.suspendedByPause = true;
-                }
-                continue;
-            }
-            if (shouldSuspendForCaptureModalLocked(entry)) {
-                if (entry.suspendedByRemote) {
-                    entry.suspendedByRemote = false;
-                    entry.suspendedByCaptureModal = true;
-                }
-                continue;
-            }
-            if (entry.registered) {
-                entry.suspendedByRemote = false;
-                continue;
-            }
-            if (!entry.suspendedByRemote) {
-                continue;
-            }
-            entry.suspendedByRemote = false;
-            if (entry.suspendedByApp || entry.suspendedByCaptureModal) {
-                continue;
-            }
-            bool useHook = false;
-            const bool ok = bindEntryOsHotkeyLocked(entry.id, entry.def, name, entry.callback, entry.preferHook, useHook);
-            entry.registered = ok;
-            entry.useHook = useHook;
-            if (ok) {
-                m_idToName[entry.id] = name;
-            }
-        }
         LOG_INFO("[RemoteMaster] Local global hotkeys restored after leaving remote client");
     }
 }
@@ -832,52 +1146,12 @@ bool HotkeyManager::shouldSuspendForCaptureModalLocked(const HotkeyEntry& entry)
 }
 
 void HotkeyManager::syncCaptureModalSuspensionLocked() {
-    const bool isPausedNow = m_paused.load(std::memory_order_relaxed);
-    const bool remoteNow = m_remoteSuspended.load(std::memory_order_relaxed);
-    for (auto& [name, entry] : m_hotkeys) {
-        if (!entry.featureEnabled || !entry.armed || entry.def.isEmpty()) {
-            entry.suspendedByCaptureModal = false;
-            continue;
-        }
-        const bool wantSuspend = shouldSuspendForCaptureModalLocked(entry);
-        if (wantSuspend) {
-            if (entry.registered) {
-                if (entry.useHook) {
-                    KeyboardHook::instance().unregisterHookHotkey(entry.id);
-                } else if (m_hwnd) {
-                    UnregisterHotKey(m_hwnd, entry.id);
-                }
-                m_idToName.erase(entry.id);
-                entry.registered = false;
-                entry.useHook = false;
-            }
-            entry.suspendedByCaptureModal = true;
-        } else if (entry.suspendedByCaptureModal) {
-            entry.suspendedByCaptureModal = false;
-            if (shouldSuspendForFullscreenLocked(name, entry.def)) {
-                entry.suspendedByFullscreen = true;
-                continue;
-            }
-            if (remoteNow) {
-                entry.suspendedByRemote = true;
-                continue;
-            }
-            if (isPausedNow) {
-                entry.suspendedByPause = true;
-                continue;
-            }
-            if (entry.suspendedByApp || shouldSuspendForAppLocked(name)) {
-                entry.suspendedByApp = true;
-                continue;
-            }
-            if (entry.registered) continue;
-            bool useHook = false;
-            const bool ok = bindEntryOsHotkeyLocked(entry.id, entry.def, name, entry.callback, entry.preferHook, useHook);
-            entry.registered = ok;
-            entry.useHook = useHook;
-            if (ok) m_idToName[entry.id] = name;
-        }
-    }
+    const bool modalActive = m_captureModalSuspended.load(std::memory_order_relaxed);
+    reconcileAllEntriesLocked(
+        modalActive ? "capture_modal_sync" : "capture_modal_restore",
+        /*scheduleRetryOnFailure=*/true,
+        /*resetBackoff=*/!modalActive,
+        /*logAllFailures=*/false);
 }
 
 void HotkeyManager::setCaptureModalSuspended(bool suspended) {
@@ -1033,50 +1307,11 @@ bool HotkeyManager::shouldSuspendForAppLocked(const std::string& name) const {
 }
 
 void HotkeyManager::syncAppExclusionsLocked() {
-    const bool isPausedNow = m_paused.load(std::memory_order_relaxed);
-    const bool remoteNow = m_remoteSuspended.load(std::memory_order_relaxed);
-
-    for (auto& [name, entry] : m_hotkeys) {
-        if (!entry.featureEnabled || !entry.armed || entry.def.isEmpty()) {
-            entry.suspendedByApp = false;
-            continue;
-        }
-        const bool shouldSuspend = shouldSuspendForAppLocked(name);
-        if (shouldSuspend == entry.suspendedByApp) {
-            continue;
-        }
-        entry.suspendedByApp = shouldSuspend;
-
-        if (shouldSuspend) {
-            if (entry.registered) {
-                if (entry.useHook) {
-                    KeyboardHook::instance().unregisterHookHotkey(entry.id);
-                } else if (m_hwnd) {
-                    UnregisterHotKey(m_hwnd, entry.id);
-                }
-                m_idToName.erase(entry.id);
-                entry.registered = false;
-                entry.useHook = false;
-                LOG_INFO("[HotkeyExclusion] Yielded hotkey to foreground app: name={}, def={}, app={}",
-                         name, entry.def.toString(), m_activeForegroundProcessLower);
-            }
-        } else {
-            if (isPausedNow || shouldSuspendForFullscreenLocked(name, entry.def) || remoteNow ||
-                entry.suspendedByCaptureModal || shouldSuspendForCaptureModalLocked(entry) ||
-                entry.registered) {
-                continue;
-            }
-            bool useHook = false;
-            const bool ok = bindEntryOsHotkeyLocked(entry.id, entry.def, name, entry.callback, entry.preferHook, useHook);
-            entry.registered = ok;
-            entry.useHook = useHook;
-            if (ok) {
-                m_idToName[entry.id] = name;
-                LOG_INFO("[HotkeyExclusion] Restored hotkey after leaving excluded app: name={}, def={}",
-                         name, entry.def.toString());
-            }
-        }
-    }
+    reconcileAllEntriesLocked(
+        "app_exclusion",
+        /*scheduleRetryOnFailure=*/true,
+        /*resetBackoff=*/false,
+        /*logAllFailures=*/false);
 }
 
 void HotkeyManager::setGlobalExcludedApps(const std::vector<std::string>& apps) {
@@ -1232,6 +1467,9 @@ void HotkeyManager::initialize(HWND messageWindow) {
     if (messageWindow) ownerThreadId = GetWindowThreadProcessId(messageWindow, nullptr);
     if (ownerThreadId == 0) ownerThreadId = GetCurrentThreadId();
     m_ownerThreadId.store(ownerThreadId, std::memory_order_release);
+    KeyboardHook::instance().setPaused(false);
+    KeyboardHook::instance().setFullscreenSuspended(false);
+    KeyboardHook::instance().setRemoteSuspended(false);
     LOG_INFO("快捷键管理器已初始化");
 }
 
@@ -1242,6 +1480,7 @@ void HotkeyManager::shutdown() {
         return;
     }
     std::lock_guard lock(m_mutex);
+    cancelReconcileTimerLocked();
     m_paused.store(false, std::memory_order_release);
     m_fullscreenSuspended.store(false, std::memory_order_release);
     m_fullscreenSuspendScope.store(static_cast<int>(FullscreenSuspendScope::None), std::memory_order_release);
@@ -1272,6 +1511,7 @@ void HotkeyManager::shutdown() {
     m_disabledFeatureHotkeys.clear();
     m_fullscreenExemptHotkeys.clear();
     m_userFullscreenExemptHotkeys.clear();
+    m_forceHookHotkeys.clear();
     m_activeForegroundProcessLower.clear();
     m_hwnd = nullptr;
     m_ownerThreadId.store(0, std::memory_order_release);
@@ -1327,6 +1567,7 @@ bool HotkeyManager::registerHotkey(const std::string& name, const HotkeyDef& def
     }
 
     const bool featureEnabled = !m_disabledFeatureHotkeys.contains(name);
+    const bool forceHook = m_forceHookHotkeys.contains(name);
 
     int id = generateId();
     if (def.isEmpty()) {
@@ -1337,6 +1578,7 @@ bool HotkeyManager::registerHotkey(const std::string& name, const HotkeyDef& def
         emptyEntry.callback = std::move(callback);
         emptyEntry.featureEnabled = featureEnabled;
         emptyEntry.preferHook = preferHook;
+        emptyEntry.forceHook = forceHook;
         m_hotkeys.emplace(name, std::move(emptyEntry));
         LOG_INFO("快捷键已禁用: name={}", name);
         return true;
@@ -1352,6 +1594,7 @@ bool HotkeyManager::registerHotkey(const std::string& name, const HotkeyDef& def
         disabledEntry.armed = true;
         disabledEntry.featureEnabled = false;
         disabledEntry.preferHook = preferHook;
+        disabledEntry.forceHook = forceHook;
         m_hotkeys.emplace(name, std::move(disabledEntry));
         LOG_INFO("Hotkey registered in feature-disabled state (deferred OS bind): name={}, def={}",
                  name, def.toString());
@@ -1375,6 +1618,7 @@ bool HotkeyManager::registerHotkey(const std::string& name, const HotkeyDef& def
         suspendedEntry.registered = false;
         suspendedEntry.armed = true;
         suspendedEntry.preferHook = preferHook;
+        suspendedEntry.forceHook = forceHook;
         suspendedEntry.suspendedByFullscreen = fsSuspend;
         suspendedEntry.suspendedByRemote = m_remoteSuspended.load(std::memory_order_relaxed);
         suspendedEntry.suspendedByCaptureModal = captureModalSuspend;
@@ -1386,8 +1630,11 @@ bool HotkeyManager::registerHotkey(const std::string& name, const HotkeyDef& def
     if (m_paused.load(std::memory_order_relaxed)) {
         const bool forceHookForWin = (static_cast<UINT>(def.modifiers) & static_cast<UINT>(ModKey::Win)) != 0;
         const bool forceHookForShiftChord = isDangerousShiftChord(static_cast<UINT>(def.modifiers), def.virtualKey, def.isDoubleTap());
-        bool canReg = (preferHook || isSystemReservedSpaceHotkey(def) || def.hasSideConstraint() ||
-                       forceHookForWin || forceHookForShiftChord) && !def.isDoubleTap();
+        const bool effectiveForceHook = shouldPreferForceHookBinding(
+            forceHook, static_cast<UINT>(def.modifiers), def.virtualKey, def.isDoubleTap(), effectiveAllowDangerous);
+        bool canReg = effectiveForceHook ||
+                      ((preferHook || isSystemReservedSpaceHotkey(def) || def.hasSideConstraint() ||
+                        forceHookForWin || forceHookForShiftChord) && !def.isDoubleTap());
         if (!canReg && !def.isDoubleTap() && m_hwnd && IsWindow(m_hwnd)) {
             UINT mods = static_cast<UINT>(def.modifiers) | MOD_NOREPEAT;
             if (RegisterHotKey(m_hwnd, id, mods, def.virtualKey) != FALSE) {
@@ -1404,13 +1651,14 @@ bool HotkeyManager::registerHotkey(const std::string& name, const HotkeyDef& def
         pausedEntry.name = name;
         pausedEntry.callback = std::move(callback);
         pausedEntry.preferHook = preferHook;
+        pausedEntry.forceHook = forceHook;
         pausedEntry.suspendedByPause = canReg;
         m_hotkeys.emplace(name, std::move(pausedEntry));
         return canReg;
     }
 
     bool useHook = false;
-    const bool registered = bindEntryOsHotkeyLocked(id, def, name, callback, preferHook, useHook);
+    const bool registered = bindEntryOsHotkeyLocked(id, def, name, callback, preferHook, forceHook, useHook);
     if (registered && useHook) {
         LOG_INFO("快捷键由底层键盘钩子引擎接管注册成功: name={}, def={}", name, def.toString());
     }
@@ -1429,6 +1677,7 @@ bool HotkeyManager::registerHotkey(const std::string& name, const HotkeyDef& def
         : UiI18n::trUtf8("已被第三方软件或系统快捷键占用", "Occupied by a third-party app or system shortcut");
     entry.useHook = useHook;
     entry.preferHook = preferHook;
+    entry.forceHook = forceHook;
     m_hotkeys[name] = std::move(entry);
 
     if (!registered) {
@@ -1548,6 +1797,7 @@ bool HotkeyManager::rebindHotkey(const std::string& name, const HotkeyDef& newDe
         it->second.suspendedByPause = false;
         it->second.suspendedByApp = false;
         it->second.suspendedByCaptureModal = false;
+        it->second.pendingAutoRebind = false;
         syncConfirmedMemoryOnSuccess();
         LOG_INFO("Hotkey rebound without OS bind (featureEnabled={}, armed={}): name={}, {} -> {}",
                  featureEnabled, armed, name, oldDef.toString(), newDef.toString());
@@ -1567,6 +1817,7 @@ bool HotkeyManager::rebindHotkey(const std::string& name, const HotkeyDef& newDe
         it->second.suspendedByCaptureModal = shouldSuspendForCaptureModalLocked(it->second);
         it->second.suspendedByApp = shouldSuspendForAppLocked(name);
         it->second.suspendedByPause = false;
+        it->second.pendingAutoRebind = false;
         syncConfirmedMemoryOnSuccess();
         LOG_INFO("快捷键重绑定成功: name={}, {} → {}", name, oldDef.toString(), newDef.toString());
         return true;
@@ -1575,8 +1826,11 @@ bool HotkeyManager::rebindHotkey(const std::string& name, const HotkeyDef& newDe
     if (m_paused.load(std::memory_order_relaxed)) {
         const bool forceHookForWin = (static_cast<UINT>(newDef.modifiers) & static_cast<UINT>(ModKey::Win)) != 0;
         const bool forceHookForShiftChord = isDangerousShiftChord(static_cast<UINT>(newDef.modifiers), newDef.virtualKey, newDef.isDoubleTap());
-        bool canReg = (it->second.preferHook || isSystemReservedSpaceHotkey(newDef) ||
-                       newDef.hasSideConstraint() || forceHookForWin || forceHookForShiftChord) && !newDef.isDoubleTap();
+        const bool effectiveForceHook = shouldPreferForceHookBinding(
+            it->second.forceHook, static_cast<UINT>(newDef.modifiers), newDef.virtualKey, newDef.isDoubleTap(), effectiveAllowDangerous);
+        bool canReg = effectiveForceHook ||
+                      ((it->second.preferHook || isSystemReservedSpaceHotkey(newDef) ||
+                        newDef.hasSideConstraint() || forceHookForWin || forceHookForShiftChord) && !newDef.isDoubleTap());
         if (!canReg && !newDef.isDoubleTap() && m_hwnd && IsWindow(m_hwnd)) {
             UINT mods = static_cast<UINT>(newDef.modifiers) | MOD_NOREPEAT;
             if (RegisterHotKey(m_hwnd, it->second.id, mods, newDef.virtualKey) != FALSE) {
@@ -1605,7 +1859,7 @@ bool HotkeyManager::rebindHotkey(const std::string& name, const HotkeyDef& newDe
     // 注册新的
     bool useHook = false;
     const bool registered = bindEntryOsHotkeyLocked(
-        it->second.id, newDef, name, it->second.callback, it->second.preferHook, useHook);
+        it->second.id, newDef, name, it->second.callback, it->second.preferHook, it->second.forceHook, useHook);
     if (registered && useHook) {
         LOG_INFO("快捷键由底层键盘钩子引擎接管重绑定成功: name={}, def={}", name, newDef.toString());
     }
@@ -1619,7 +1873,7 @@ bool HotkeyManager::rebindHotkey(const std::string& name, const HotkeyDef& newDe
             if (oldUseHook) {
                 const bool oldAllowFs = !shouldSuspendForFullscreenLocked(name, oldDef);
                 KeyboardHook::instance().registerHookHotkey(
-                    it->second.id, oldDef, name, it->second.callback, /*highPriority=*/false, oldAllowFs);
+                    it->second.id, oldDef, name, it->second.callback, it->second.forceHook, oldAllowFs);
                 KeyboardHook::instance().install();
                 it->second.registered = true;
                 it->second.useHook = true;
@@ -1644,6 +1898,7 @@ bool HotkeyManager::rebindHotkey(const std::string& name, const HotkeyDef& newDe
     it->second.suspendedByRemote = false;
     it->second.suspendedByPause = false;
     it->second.suspendedByCaptureModal = false;
+    it->second.pendingAutoRebind = false;
     m_idToName[it->second.id] = name;
     syncConfirmedMemoryOnSuccess();
     return true;
@@ -1659,23 +1914,15 @@ bool HotkeyManager::clearHotkey(const std::string& name) {
     std::lock_guard lock(m_mutex);
     auto it = m_hotkeys.find(name);
     if (it == m_hotkeys.end()) return false;
-    if (it->second.registered) {
-        if (it->second.useHook) {
-            KeyboardHook::instance().unregisterHookHotkey(it->second.id);
-        } else if (m_hwnd) {
-            UnregisterHotKey(m_hwnd, it->second.id);
-        }
-    }
-    m_idToName.erase(it->second.id);
+    unbindEntryOsHotkeyLocked(it->second);
     m_confirmedDangerousHotkeys.erase(name);
     it->second.def = {};
-    it->second.registered = false;
-    it->second.useHook = false;
     it->second.suspendedByFullscreen = false;
     it->second.suspendedByRemote = false;
     it->second.suspendedByPause = false;
     it->second.suspendedByApp = false;
     it->second.suspendedByCaptureModal = false;
+    it->second.pendingAutoRebind = false;
     LOG_INFO("快捷键已禁用: name={}", name);
     return true;
 }
@@ -1711,15 +1958,9 @@ bool HotkeyManager::setHotkeyArmed(const std::string& name, bool armed) {
         it->second.suspendedByPause = false;
         it->second.suspendedByApp = false;
         it->second.suspendedByCaptureModal = false;
+        it->second.pendingAutoRebind = false;
         if (it->second.registered) {
-            if (it->second.useHook) {
-                KeyboardHook::instance().unregisterHookHotkey(it->second.id);
-            } else if (m_hwnd) {
-                UnregisterHotKey(m_hwnd, it->second.id);
-            }
-            m_idToName.erase(it->second.id);
-            it->second.registered = false;
-            it->second.useHook = false;
+            unbindEntryOsHotkeyLocked(it->second);
             LOG_INFO("快捷键已卸下，交还给前台应用: name={}, def={}", name, it->second.def.toString());
         }
         return true;
@@ -1747,7 +1988,7 @@ bool HotkeyManager::setHotkeyArmed(const std::string& name, bool armed) {
 
     bool useHook = false;
     const bool ok = bindEntryOsHotkeyLocked(
-        it->second.id, it->second.def, name, it->second.callback, it->second.preferHook, useHook);
+        it->second.id, it->second.def, name, it->second.callback, it->second.preferHook, it->second.forceHook, useHook);
 
     it->second.registered = ok;
     it->second.useHook = useHook;
@@ -1788,15 +2029,9 @@ bool HotkeyManager::applyHotkeyFeatureEnabledLocked(const std::string& name, boo
         entry.suspendedByPause = false;
         entry.suspendedByApp = false;
         entry.suspendedByCaptureModal = false;
+        entry.pendingAutoRebind = false;
         if (entry.registered) {
-            if (entry.useHook) {
-                KeyboardHook::instance().unregisterHookHotkey(entry.id);
-            } else if (m_hwnd) {
-                UnregisterHotKey(m_hwnd, entry.id);
-            }
-            m_idToName.erase(entry.id);
-            entry.registered = false;
-            entry.useHook = false;
+            unbindEntryOsHotkeyLocked(entry);
             LOG_INFO("[HotkeyFeatureSync] Unbound OS hotkey while feature disabled: name={}, def={}",
                      name, entry.def.toString());
         }
@@ -1839,7 +2074,7 @@ bool HotkeyManager::applyHotkeyFeatureEnabledLocked(const std::string& name, boo
 
     bool useHook = false;
     const bool ok = bindEntryOsHotkeyLocked(
-        entry.id, entry.def, name, entry.callback, entry.preferHook, useHook);
+        entry.id, entry.def, name, entry.callback, entry.preferHook, entry.forceHook, useHook);
     entry.registered = ok;
     entry.useHook = useHook;
     entry.suspendedByFullscreen = false;
@@ -1907,37 +2142,12 @@ bool HotkeyManager::setHotkeyScope(const std::string& name, const std::string& s
     }
     it->second.scope = scope.empty() ? std::string("global") : scope;
     // 若在截图模态期间动态调整作用域为 recording（不挂起）或 global（需挂起），立即同步绑定态
-    if (m_captureModalSuspended.load(std::memory_order_relaxed) &&
-        it->second.featureEnabled && it->second.armed && !it->second.def.isEmpty()) {
-        const bool wantSuspend = shouldSuspendForCaptureModalLocked(it->second);
-        if (wantSuspend && !it->second.suspendedByCaptureModal) {
-            if (it->second.registered) {
-                if (it->second.useHook) {
-                    KeyboardHook::instance().unregisterHookHotkey(it->second.id);
-                } else if (m_hwnd) {
-                    UnregisterHotKey(m_hwnd, it->second.id);
-                }
-                m_idToName.erase(it->second.id);
-                it->second.registered = false;
-                it->second.useHook = false;
-            }
-            it->second.suspendedByCaptureModal = true;
-        } else if (!wantSuspend && it->second.suspendedByCaptureModal) {
-            it->second.suspendedByCaptureModal = false;
-            if (!m_paused.load(std::memory_order_relaxed) &&
-                !shouldSuspendForFullscreenLocked(name, it->second.def) &&
-                !m_remoteSuspended.load(std::memory_order_relaxed) &&
-                !it->second.suspendedByApp && !it->second.registered) {
-                bool useHook = false;
-                const bool ok = bindEntryOsHotkeyLocked(
-                    it->second.id, it->second.def, name, it->second.callback, it->second.preferHook, useHook);
-                it->second.registered = ok;
-                it->second.useHook = useHook;
-                if (ok) {
-                    m_idToName[it->second.id] = name;
-                }
-            }
-        }
+    if (m_captureModalSuspended.load(std::memory_order_relaxed)) {
+        reconcileAllEntriesLocked(
+            "scope_change",
+            /*scheduleRetryOnFailure=*/true,
+            /*resetBackoff=*/false,
+            /*logAllFailures=*/false);
     }
     return true;
 }
@@ -2018,8 +2228,13 @@ HotkeyConflictInfo HotkeyManager::checkConflict(const HotkeyDef& def, const std:
         return {false, "none", ""};
     }
 
-    // 2. 针对系统保留特殊键（单功能键 F1~F24、Alt+Space、Win+* 及已确认纯 Shift+单键），底层键盘钩子合法兜底，不误报外部冲突
-    if (canFallbackToHook(def, allowDangerousCommon)) {
+    // 2. 针对系统保留特殊键（单功能键 F1~F24、Alt+Space、Win+* 及已确认纯 Shift+单键），
+    //    或该热键已由用户显式开启单条强制钩子接管，底层键盘钩子合法接管，不误报外部冲突
+    const bool currentForceHook =
+        !currentName.empty() && m_forceHookHotkeys.contains(currentName) &&
+        canUseForceHookOverride(
+            static_cast<UINT>(def.modifiers), def.virtualKey, def.isDoubleTap(), allowDangerousCommon);
+    if (currentForceHook || canFallbackToHook(def, allowDangerousCommon)) {
         return {false, "none", ""};
     }
 
@@ -2038,6 +2253,30 @@ HotkeyConflictInfo HotkeyManager::checkConflict(const HotkeyDef& def, const std:
     }
 
     return {false, "none", ""};
+}
+
+bool HotkeyManager::probeExternalHotkeyOccupied(const HotkeyDef& def) const {
+    const DWORD ownerThreadId = m_ownerThreadId.load(std::memory_order_acquire);
+    if (isForeignHotkeyThread(ownerThreadId)) {
+        return dispatchToHotkeyThread<bool>(
+            ownerThreadId, "probeExternalHotkeyOccupied", false,
+            [this, def]() { return probeExternalHotkeyOccupied(def); });
+    }
+    if (def.isEmpty() || def.isDoubleTap()) {
+        return false;
+    }
+    std::lock_guard lock(m_mutex);
+    if (!m_hwnd || !IsWindow(m_hwnd)) {
+        return false;
+    }
+    const UINT mods = static_cast<UINT>(def.modifiers) | MOD_NOREPEAT;
+    constexpr int PROBE_HOTKEY_ID = 0xBEEF;
+    SetLastError(ERROR_SUCCESS);
+    if (RegisterHotKey(m_hwnd, PROBE_HOTKEY_ID, mods, def.virtualKey) != FALSE) {
+        UnregisterHotKey(m_hwnd, PROBE_HOTKEY_ID);
+        return false;
+    }
+    return GetLastError() == ERROR_HOTKEY_ALREADY_REGISTERED;
 }
 
 void HotkeyManager::handleHotkeyMessage(WPARAM wParam) {
@@ -2107,6 +2346,7 @@ std::vector<HotkeyEntry> HotkeyManager::getAllHotkeys() const {
             continue;
         }
         HotkeyEntry item = entry;
+        item.forceHook = m_forceHookHotkeys.contains(name);
         item.userFullscreenExempt = m_userFullscreenExemptHotkeys.contains(name);
         item.fullscreenExempt = item.userFullscreenExempt || m_fullscreenExemptHotkeys.contains(name);
         if (const auto exIt = m_perHotkeyExcludedApps.find(name); exIt != m_perHotkeyExcludedApps.end()) {

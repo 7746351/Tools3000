@@ -186,6 +186,31 @@ std::vector<ShortcutAvoidObstacle> collectShortcutHintAvoidObstacles(
 
 void CaptureRenderer::updateShortcutHintAvoidance(const CaptureState& state) {
     if (!ShortcutHintOverlay::instance().isVisible() || !m_renderTarget) return;
+    // 自由拉框拖拽期间提示窗处于隐藏态，无需在热路径计算或跨窗同步避让
+    if (state.dragging) return;
+
+    // 连续拖拽标注框/选区/圆角/工具栏期间对第二分层窗避让同步做 60ms 节流，
+    // 杜绝每帧鼠标微移触发 SetWindowPos / UpdateLayeredWindow 拖慢 60~240Hz 拖拽跟手度 (#506/#513/#514)
+    const bool isContinuousDrag =
+        state.isManipulating || state.isAdjustingSelection || state.isMarking ||
+        state.isAdjustingCornerRadius || state.isDraggingToolbar;
+    int64_t nowQpc = 0;
+    if (isContinuousDrag) {
+        LARGE_INTEGER li{};
+        QueryPerformanceCounter(&li);
+        nowQpc = li.QuadPart;
+        if (m_lastShortcutAvoidQpc > 0 && nowQpc > m_lastShortcutAvoidQpc) {
+            static const double kInvFreqMs = []() noexcept {
+                LARGE_INTEGER freq{};
+                QueryPerformanceFrequency(&freq);
+                return (freq.QuadPart > 0) ? (1000.0 / static_cast<double>(freq.QuadPart)) : 0.0;
+            }();
+            const double elapsedMs = static_cast<double>(nowQpc - m_lastShortcutAvoidQpc) * kInvFreqMs;
+            if (elapsedMs < 60.0) {
+                return;
+            }
+        }
+    }
 
     const POINT org = state.resolveLogicalOrigin(m_hwnd);
     const float scale = std::clamp(state.dpiScale > 0.0f ? state.dpiScale : 1.0f, 1.0f, 5.0f);
@@ -201,6 +226,12 @@ void CaptureRenderer::updateShortcutHintAvoidance(const CaptureState& state) {
     }
     m_lastShortcutAvoidRects = std::move(obstacleRects);
     m_hasLastShortcutAvoidRects = true;
+    if (nowQpc == 0) {
+        LARGE_INTEGER li{};
+        QueryPerformanceCounter(&li);
+        nowQpc = li.QuadPart;
+    }
+    m_lastShortcutAvoidQpc = nowQpc;
     ShortcutHintOverlay::instance().updateAvoidance(obstacles);
 }
 
@@ -309,42 +340,17 @@ void CaptureRenderer::drawRecordModeDock(CaptureState& state) {
     const float dockR = 12.0f * scale;
     const float segR = 8.5f * scale;
 
-    // 柔和外阴影 + 微晶毛玻璃底座
-    ComPtr<ID2D1SolidColorBrush> shadowBrush, bgBrush, borderBrush, activeBg, hoverBg, textNorm, textActive, iconMuted;
-    m_renderTarget->CreateSolidColorBrush(D2D1::ColorF(0.02f, 0.04f, 0.09f, 0.34f), shadowBrush.GetAddressOf());
-    const bool isDark = m_cachedHudDark;
-    m_renderTarget->CreateSolidColorBrush(
-        isDark ? D2D1::ColorF(0.09f, 0.11f, 0.16f, 0.92f) : D2D1::ColorF(0.99f, 0.99f, 1.0f, 0.94f),
-        bgBrush.GetAddressOf());
-    m_renderTarget->CreateSolidColorBrush(
-        isDark ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.16f) : D2D1::ColorF(0.06f, 0.09f, 0.16f, 0.14f),
-        borderBrush.GetAddressOf());
-    m_renderTarget->CreateSolidColorBrush(D2D1::ColorF(0.23f, 0.51f, 0.96f, 0.96f), activeBg.GetAddressOf());
-    m_renderTarget->CreateSolidColorBrush(
-        isDark ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.10f) : D2D1::ColorF(0.06f, 0.09f, 0.16f, 0.07f),
-        hoverBg.GetAddressOf());
-    m_renderTarget->CreateSolidColorBrush(
-        isDark ? D2D1::ColorF(0.91f, 0.94f, 0.98f, 0.95f) : D2D1::ColorF(0.09f, 0.13f, 0.21f, 0.95f),
-        textNorm.GetAddressOf());
-    m_renderTarget->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.98f), textActive.GetAddressOf());
-    m_renderTarget->CreateSolidColorBrush(
-        isDark ? D2D1::ColorF(0.75f, 0.81f, 0.90f, 0.90f) : D2D1::ColorF(0.28f, 0.34f, 0.44f, 0.90f),
-        iconMuted.GetAddressOf());
+    // 统一复用 FloatingGlassBar 微晶玻璃透光与双层光学扩散投影，与 F1 截图工具栏 100% 视觉同源
+    const bool isDark = FloatingGlassBar::isEffectiveDarkMode();
+    FloatingGlassBar::drawGlassPanel(m_renderTarget.Get(), dockRect, dockR, isDark, scale);
 
-    if (shadowBrush) {
-        D2D1_RECT_F sh = dockRect;
-        sh.left -= 2.0f * scale;
-        sh.right += 2.0f * scale;
-        sh.top += 3.0f * scale;
-        sh.bottom += 6.0f * scale;
-        m_renderTarget->FillRoundedRectangle(D2D1::RoundedRect(sh, dockR + 2.0f * scale, dockR + 2.0f * scale), shadowBrush.Get());
-    }
-    if (bgBrush) {
-        m_renderTarget->FillRoundedRectangle(D2D1::RoundedRect(dockRect, dockR, dockR), bgBrush.Get());
-    }
-    if (borderBrush) {
-        m_renderTarget->DrawRoundedRectangle(D2D1::RoundedRect(dockRect, dockR, dockR), borderBrush.Get(), 1.0f * scale);
-    }
+    ComPtr<ID2D1SolidColorBrush> activeBg, hoverBg, textNorm, textActive, iconMuted;
+    const auto pal = FloatingGlassBar::resolveThemePalette();
+    m_renderTarget->CreateSolidColorBrush(pal.accent, activeBg.GetAddressOf());
+    m_renderTarget->CreateSolidColorBrush(pal.hoverBg, hoverBg.GetAddressOf());
+    m_renderTarget->CreateSolidColorBrush(pal.primaryText, textNorm.GetAddressOf());
+    m_renderTarget->CreateSolidColorBrush(pal.onAccent, textActive.GetAddressOf());
+    m_renderTarget->CreateSolidColorBrush(pal.iconDefault, iconMuted.GetAddressOf());
 
     auto drawSeg = [&](int idx, const D2D1_RECT_F& r, const std::wstring& lbl, bool active, bool hasChev) {
         const bool hovered = (state.recordModeDock.hoveredIndex == idx);

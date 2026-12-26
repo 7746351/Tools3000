@@ -18,6 +18,7 @@
 #include "core/i18n/UiI18n.h"
 #include "capture/PinWindowInternal.h"
 #include "capture/CaptureFilenameTemplate.h"
+#include "capture/MarkupSidecarStore.h"
 #include "capture/WatermarkRenderer.h"
 #include "capture/ScreenCapture.h"
 #include "capture/ClipboardUtils.h"
@@ -2182,13 +2183,32 @@ void PinWindow::cancelAllClickThrough() {
 
 // 将 cv::Mat 以标准底向上 CF_DIB 与 PNG 写入剪贴板（贴图外发复制出口自动按配置压印企业/品牌水印，不影响内存原图 OCR）
 namespace pin_detail {
-bool copyImageToClipboard(const cv::Mat& image, HWND ownerHwnd) {
+bool copyImageToClipboard(const cv::Mat& image,
+                          HWND ownerHwnd,
+                          const cv::Mat* cleanBaseImage,
+                          const std::vector<MarkupElement>* markupElements) {
     if (image.empty()) return false;
-    const cv::Mat exported = WatermarkRenderer::applyGlobalCaptureWatermarkIfEnabled(image);
-    return ClipboardUtils::copyImageToClipboard(exported, L"", ownerHwnd);
+    const cv::Mat wm = WatermarkRenderer::applyGlobalCaptureWatermarkIfEnabled(image);
+    const cv::Mat& exported = wm.empty() ? image : wm;
+    bool replaceSameBase = false;
+    std::string baseKey;
+    if (cleanBaseImage && !cleanBaseImage->empty() && markupElements && !markupElements->empty()) {
+        baseKey = MarkupSidecarStore::resolveBaseGroupKey(*cleanBaseImage, *markupElements, replaceSameBase);
+    }
+    const bool ok = ClipboardUtils::copyImageToClipboard(
+        exported, L"", ownerHwnd, nullptr, 0, 0, nullptr, std::nullopt, baseKey, replaceSameBase);
+    if (ok && !baseKey.empty()) {
+        (void)MarkupSidecarStore::saveSidecarAndPruneIfReplaceBase(
+            exported, *cleanBaseImage, *markupElements, replaceSameBase);
+    }
+    return ok;
 }
 
-bool savePinnedImage(HWND owner, const cv::Mat& image, std::string_view noteUtf8) {
+bool savePinnedImage(HWND owner,
+                     const cv::Mat& image,
+                     std::string_view noteUtf8,
+                     const cv::Mat* cleanBaseImage,
+                     const std::vector<MarkupElement>* markupElements) {
     if (image.empty()) return false;
     const bool zh = tools3000::core::isUiLanguageChinese();
 
@@ -2254,6 +2274,12 @@ bool savePinnedImage(HWND owner, const cv::Mat& image, std::string_view noteUtf8
         file.write(reinterpret_cast<const char*>(encoded.data()),
                    static_cast<std::streamsize>(encoded.size()));
         if (!file) throw std::runtime_error("write failed");
+        if (cleanBaseImage && !cleanBaseImage->empty() && markupElements && !markupElements->empty()) {
+            const cv::Mat& keyImg = exported.empty() ? image : exported;
+            (void)MarkupSidecarStore::saveSidecarAndPruneIfReplaceBase(
+                keyImg, *cleanBaseImage, *markupElements,
+                MarkupSidecarStore::isReplaceBaseClipboardPolicy());
+        }
         LOG_INFO("贴图已保存: {}", tools3000::core::WinUtils::wstringToUtf8(path.wstring()));
         tools3000::core::EventBus::instance().publish(
             tools3000::core::ShowToastEvent{tools3000::core::trWCstrFor(zh, L"贴图已保存", L"Pinned image saved")});
@@ -2580,8 +2606,20 @@ std::shared_ptr<PinWindow> PinWindow::createWithAutoFit(
             preferredRegion->y + preferredRegion->height / 2
         };
     }
+    cv::Mat restoredDisplay;
+    cv::Mat restoredCleanBase;
+    std::vector<MarkupElement> restoredElements;
+    bool restoredFromSidecar = false;
+    if (origin == PinSpawnOrigin::ClipboardImage ||
+        origin == PinSpawnOrigin::CaptureHistory ||
+        origin == PinSpawnOrigin::ImageFile) {
+        restoredFromSidecar = MarkupSidecarStore::restoreCleanPinFromSidecar(
+            image, restoredDisplay, restoredCleanBase, restoredElements);
+    }
+    const cv::Mat& effectiveImage = restoredFromSidecar ? restoredDisplay : image;
+
     const PinAutoFitResult fit = resolveAutoFitForMonitor(
-        image.cols, image.rows, &monitorRefPt, origin);
+        effectiveImage.cols, effectiveImage.rows, &monitorRefPt, origin);
     const CaptureRegion* effectiveRegion = fit.fitted ? nullptr : preferredRegion;
     const int effectivePadX = fit.fitted ? 0 : padX;
     const int effectivePadY = fit.fitted ? 0 : padY;
@@ -2600,15 +2638,19 @@ std::shared_ptr<PinWindow> PinWindow::createWithAutoFit(
             fit.targetWidth, fit.targetHeight, &cursorPt, effectiveRegion, effectivePadX, effectivePadY);
     }
     auto pin = create(
-        image, spawnPos.x, spawnPos.y,
+        effectiveImage, spawnPos.x, spawnPos.y,
         /*cardCornerRadius=*/0.0f, /*sourceText=*/{},
-        /*cleanBaseImage=*/{}, /*markupElements=*/{},
+        /*cleanBaseImage=*/restoredFromSidecar ? restoredCleanBase : cv::Mat{},
+        /*markupElements=*/restoredFromSidecar ? std::move(restoredElements) : std::vector<MarkupElement>{},
         /*autoStartLiveOcr=*/true, /*precomputedTextBlocks=*/{},
         fit.scale, activateOnShow);
+    if (pin && restoredFromSidecar) {
+        pin->m_sidecarSourceFingerprint = PinPasteCoordinator::computeContentFingerprint(image, {});
+    }
     if (pin && fit.fitted) {
         pin->showAutoFitHudBadge();
         LOG_INFO("PinWindow: auto-fitted oversized pin ({}x{} -> {}x{}, scale={:.3f})",
-                 image.cols, image.rows, fit.targetWidth, fit.targetHeight, fit.scale);
+                 effectiveImage.cols, effectiveImage.rows, fit.targetWidth, fit.targetHeight, fit.scale);
     }
     return pin;
 }
@@ -2674,51 +2716,36 @@ void PinWindow::fitToCurrentMonitor() {
 }
 
 POINT PinWindow::calculateMagneticSnap(HWND currentHwnd, POINT targetPos, int curW, int curH) {
-    POINT res = targetPos;
+    // 拖拽中按住 Alt (VK_MENU) 临时禁用磁性吸附，实现 1px 自由精调定位 (#517)
+    const bool altHeld = (GetKeyState(VK_MENU) & 0x8000) != 0;
+    if (altHeld) {
+        return targetPos;
+    }
+
+    const int configuredDip = tools3000::core::ConfigManager::instance().get<int>(
+        PinSnapConstants::kEdgeSnapConfigKey,
+        PinSnapConstants::kDefaultEdgeSnapDip);
     const HMONITOR monitor = MonitorFromPoint(targetPos, MONITOR_DEFAULTTONEAREST);
     const RECT work = tools3000::core::dpi::workArea(monitor);
     const float scale = tools3000::core::WinUtils::getUiScaleForMonitor(monitor);
-    const int snapDist = tools3000::core::dpi::scaleMetric(12, scale);
+    const int snapDist = computeMagneticSnapDistancePx(configuredDip, scale, altHeld);
+    if (snapDist <= 0) {
+        return targetPos;
+    }
 
-    // 1. 吸附到当前显示器工作区四边
-    if (std::abs(res.x - work.left) <= snapDist) res.x = work.left;
-    else if (std::abs(res.x + curW - work.right) <= snapDist) res.x = work.right - curW;
-
-    if (std::abs(res.y - work.top) <= snapDist) res.y = work.top;
-    else if (std::abs(res.y + curH - work.bottom) <= snapDist) res.y = work.bottom - curH;
-
-    // 2. 吸附到其他贴图窗口边缘
+    std::vector<RECT> otherPins;
+    otherPins.reserve(s_instances.size());
     for (const auto& pin : s_instances) {
         if (!pin || !pin->isAlive() || pin->m_hwnd == currentHwnd) continue;
         if (!IsWindowVisible(pin->m_hwnd)) continue;
 
         RECT otherRc{};
-        GetWindowRect(pin->m_hwnd, &otherRc);
-
-        // X 轴吸附：左对齐、右对齐、左贴右、右贴左
-        if (std::abs(res.x - otherRc.left) <= snapDist) {
-            res.x = otherRc.left;
-        } else if (std::abs(res.x + curW - otherRc.right) <= snapDist) {
-            res.x = otherRc.right - curW;
-        } else if (std::abs(res.x - otherRc.right) <= snapDist) {
-            res.x = otherRc.right;
-        } else if (std::abs(res.x + curW - otherRc.left) <= snapDist) {
-            res.x = otherRc.left - curW;
-        }
-
-        // Y 轴吸附：顶对齐、底对齐、顶贴底、底贴顶
-        if (std::abs(res.y - otherRc.top) <= snapDist) {
-            res.y = otherRc.top;
-        } else if (std::abs(res.y + curH - otherRc.bottom) <= snapDist) {
-            res.y = otherRc.bottom - curH;
-        } else if (std::abs(res.y - otherRc.bottom) <= snapDist) {
-            res.y = otherRc.bottom;
-        } else if (std::abs(res.y + curH - otherRc.top) <= snapDist) {
-            res.y = otherRc.top - curH;
+        if (GetWindowRect(pin->m_hwnd, &otherRc)) {
+            otherPins.push_back(otherRc);
         }
     }
 
-    return res;
+    return applyMagneticSnap(targetPos, curW, curH, work, otherPins, snapDist);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2995,6 +3022,9 @@ std::shared_ptr<PinWindow> PinWindow::pasteNextHistoryOrClipboard() {
             if (inst->m_contentFingerprint != 0ULL) {
                 activeFps.insert(inst->m_contentFingerprint);
             }
+            if (inst->m_sidecarSourceFingerprint != 0ULL) {
+                activeFps.insert(inst->m_sidecarSourceFingerprint);
+            }
             if (!inst->m_cleanBaseImage.empty()) {
                 const uint64_t baseFp = PinPasteCoordinator::computeContentFingerprint(
                     inst->m_cleanBaseImage, inst->m_pinnedSourceText);
@@ -3021,6 +3051,8 @@ std::shared_ptr<PinWindow> PinWindow::pasteNextHistoryOrClipboard() {
                 ? 0ULL
                 : PinPasteCoordinator::computeContentFingerprint(inst->m_cleanBaseImage, inst->m_pinnedSourceText);
             if (inst->m_contentFingerprint == d.candidate.contentFingerprint ||
+                (inst->m_sidecarSourceFingerprint != 0ULL &&
+                 inst->m_sidecarSourceFingerprint == d.candidate.contentFingerprint) ||
                 (baseFp != 0ULL && baseFp == d.candidate.contentFingerprint)) {
                 existingPin = inst;
                 break;
@@ -3067,25 +3099,38 @@ std::shared_ptr<PinWindow> PinWindow::pasteNextHistoryOrClipboard() {
         }
     }
 
+    cv::Mat restoredDisplay;
+    cv::Mat restoredCleanBase;
+    std::vector<MarkupElement> restoredElements;
+    const bool restoredFromSidecar = !d.candidate.isGeneratedCard && !d.candidate.image.empty() &&
+        MarkupSidecarStore::restoreCleanPinFromSidecar(
+            d.candidate.image, restoredDisplay, restoredCleanBase, restoredElements);
+    const cv::Mat& effectiveImg = restoredFromSidecar ? restoredDisplay : d.candidate.image;
+
     const PinSpawnOrigin origin = d.candidate.isGeneratedCard
         ? PinSpawnOrigin::TextCard
         : (d.candidate.isFromClipboard ? PinSpawnOrigin::ClipboardImage : PinSpawnOrigin::CaptureHistory);
     POINT cursorPt{};
     GetCursorPos(&cursorPt);
     const PinAutoFitResult fit = resolveAutoFitForMonitor(
-        d.candidate.image.cols, d.candidate.image.rows, &cursorPt, origin);
+        effectiveImg.cols, effectiveImg.rows, &cursorPt, origin);
     POINT finalSpawnPos = d.spawnPos;
     if (fit.fitted) {
         finalSpawnPos = calculateSmartSpawnPosition(fit.targetWidth, fit.targetHeight, &cursorPt);
     }
 
-    auto pin = create(d.candidate.image, finalSpawnPos.x, finalSpawnPos.y,
+    auto pin = create(effectiveImg, finalSpawnPos.x, finalSpawnPos.y,
                       d.candidate.cardCornerRadius, d.candidate.sourceText,
-                      {}, {}, true, std::move(preBlocks), fit.scale);
+                      restoredFromSidecar ? restoredCleanBase : cv::Mat{},
+                      restoredFromSidecar ? std::move(restoredElements) : std::vector<MarkupElement>{},
+                      true, std::move(preBlocks), fit.scale);
+    if (pin && restoredFromSidecar) {
+        pin->m_sidecarSourceFingerprint = d.candidate.contentFingerprint;
+    }
     if (pin && fit.fitted) {
         pin->showAutoFitHudBadge();
         LOG_INFO("PinWindow: auto-fitted pasted pin ({}x{} -> {}x{}, scale={:.3f})",
-                 d.candidate.image.cols, d.candidate.image.rows,
+                 effectiveImg.cols, effectiveImg.rows,
                  fit.targetWidth, fit.targetHeight, fit.scale);
     }
 
