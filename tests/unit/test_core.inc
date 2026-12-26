@@ -7166,6 +7166,7 @@ TEST(UiI18nTest, CustomLanguagePackValidationOverrideExtensionAndHotReload) {
 
 #include "core/translate/TranslationService.h"
 
+#ifndef TOOLS3000_OFFLINE_BUILD
 TEST(TranslationServiceTest, ProtocolParsersLanguageRoutingAndDpapiRoundTrip) {
     using namespace tools3000::core::translate;
 
@@ -7441,6 +7442,7 @@ TEST(TranslationServiceTest, ProtocolParsersLanguageRoutingAndDpapiRoundTrip) {
     EXPECT_FALSE(missingDeepL.success);
     EXPECT_EQ(missingDeepL.errorCode, "missing_api_key");
 }
+#endif // TOOLS3000_OFFLINE_BUILD: online-only contract test disabled in offline build
 
 TEST(TranslationServiceTest, LiveNetworkFreeChannelsSmokeWhenEnabled) {
     using namespace tools3000::core::translate;
@@ -15479,6 +15481,7 @@ TEST(TranslateTier2Test, DictionaryEligibilityJsonParseAndVaultPersistenceExport
     std::filesystem::remove_all(tmpVaultDir, ec);
 }
 
+#ifndef TOOLS3000_OFFLINE_BUILD
 TEST(TranslateTier2Test, VlmVisionOcrPayloadAndSelectionTriggerPolicies) {
     using namespace tools3000::core::translate;
     using namespace tools3000::ui;
@@ -15509,6 +15512,7 @@ TEST(TranslateTier2Test, VlmVisionOcrPayloadAndSelectionTriggerPolicies) {
     EXPECT_FALSE(SelectionTranslateTrigger::isTripleSpaceDetected({1000, 1400, 1900}, 650));
     EXPECT_FALSE(SelectionTranslateTrigger::isTripleSpaceDetected({0, 100, 200}, 650));
 }
+#endif // TOOLS3000_OFFLINE_BUILD: online-only contract test disabled in offline build
 
 TEST(LuaEngineTest, T3kPrimaryNamespaceAliasesAndHotLoopPerformance) {
     auto& lua = tools3000::core::LuaEngine::instance();
@@ -16857,6 +16861,7 @@ TEST(StatsManagerTest, MonthlyFeatureUsageWhitelistIsolationAndCatalogV4Serializ
     EXPECT_TRUE(stats.getMonthlyUsedFeatures("2026-12").empty());
 }
 
+#ifndef TOOLS3000_OFFLINE_BUILD
 TEST(UpdateCheckerTest, Slot4PrefInsightLowEntropyAndCatalogV5Contracts) {
     using tools3000::core::ConfigManager;
     using tools3000::core::PrefInsightSnapshot;
@@ -17067,6 +17072,7 @@ TEST(UpdateCheckerTest, Slot4PrefInsightLowEntropyAndCatalogV5Contracts) {
     EXPECT_FALSE(optOutPreview["slots"]["pref"].value("active", true));
     EXPECT_EQ(optOutPreview["slots"]["pref"].value("url", ""), "");
 }
+#endif // TOOLS3000_OFFLINE_BUILD: online-only contract test disabled in offline build
 
 TEST(SmartScrollControllerTest, BrowserWheelPulseFallbackPolicyMatrix) {
     using namespace tools3000::core;
@@ -18550,6 +18556,7 @@ TEST(TranslationProfilesTest, LegacyMigrationCredentialIsolationAndSanitizedExpo
     }
 }
 
+#ifndef TOOLS3000_OFFLINE_BUILD
 TEST(LlmCompletionClientTest, ProfileSelectionFiltersTranslationOnlyAndAllowsLocalOllamaOrByok) {
     using namespace tools3000::core::translate;
 
@@ -18593,6 +18600,7 @@ TEST(LlmCompletionClientTest, ProfileSelectionFiltersTranslationOnlyAndAllowsLoc
     EXPECT_EQ(claudeSpec.profileId, claude.id);
     EXPECT_EQ(claudeSpec.model, "claude-3-5-haiku-latest");
 }
+#endif // TOOLS3000_OFFLINE_BUILD: online-only contract test disabled in offline build
 
 TEST(LlmCompletionClientTest, ExtractAndParseTodoAiResponsesRobustly) {
     using namespace tools3000::core::translate;
@@ -18956,6 +18964,7 @@ TEST(TranslationProfileStoreTest, Issue382SingleEnabledProfileNeverRevivesDisabl
     EXPECT_EQ(loaded.compareEngines[0], "builtin_index_translate");
 }
 
+#ifndef TOOLS3000_OFFLINE_BUILD
 TEST(TranslationProfileStoreTest, Issue447ActiveProfileRoundTripAndEmptyFreeAutoPersistence) {
     using namespace tools3000::core;
     using namespace tools3000::core::translate;
@@ -19086,7 +19095,9 @@ TEST(TranslationProfileStoreTest, Issue447ActiveProfileRoundTripAndEmptyFreeAuto
         EXPECT_EQ(TranslationService::findProfileById(after, "custom_claude")->apiKey, pClaude.apiKey);
     }
 }
+#endif // TOOLS3000_OFFLINE_BUILD: online-only contract test disabled in offline build
 
+#ifndef TOOLS3000_OFFLINE_BUILD
 TEST(TranslationProfileStoreTest, Issue447BridgeLegacyProviderSwitchAlignsActiveProfileAndNeverBouncesBack) {
     using namespace tools3000::core::translate;
 
@@ -19286,6 +19297,7 @@ TEST(TranslationProfileStoreTest, Issue447BridgeLegacyProviderSwitchAlignsActive
     }
     EXPECT_TRUE(deepseekKeyStillIntact);
 }
+#endif // TOOLS3000_OFFLINE_BUILD: online-only contract test disabled in offline build
 
 TEST(KeyboardHookTextExpanderConsumeTest, SyncConsumesTabEnterAndPairedKeyUpWithoutEatingSpace) {
     using namespace tools3000::core;
@@ -24175,6 +24187,7 @@ TEST(UpdateCheckerTest, ChannelIpcBackupDirTrayTooltipAndFeedbackBetaTag) {
     EXPECT_NE(preview.githubIssueUrl.find("labels=bug%2Cbeta"), std::string::npos);
 }
 
+#ifndef TOOLS3000_OFFLINE_BUILD
 TEST(UpdateCheckerTest, LoopbackGatewayBetaDownloadEd25519AndHaltRevocationE2E) {
     using namespace tools3000::core;
 
@@ -24449,6 +24462,7 @@ TEST(UpdateCheckerTest, LoopbackGatewayBetaDownloadEd25519AndHaltRevocationE2E) 
     })) << UpdateChecker::instance().getStateJsonString();
     EXPECT_FALSE(std::filesystem::exists(stagedZip, ec));
 }
+#endif // TOOLS3000_OFFLINE_BUILD: online-only contract test disabled in offline build
 
 #include "core/update/StarPromptPolicy.h"
 
@@ -24552,6 +24566,7 @@ TEST(StarPromptPolicyTest, EnforcesValueMomentNegativeCooldownOfflineAndLifetime
     }
 }
 
+#ifndef TOOLS3000_OFFLINE_BUILD
 TEST(StarPromptPolicyTest, StarPromptIpcAndLocalEngagementPersistenceEndToEnd) {
     using namespace tools3000::core;
     const auto tmpDir =
@@ -24640,6 +24655,7 @@ TEST(StarPromptPolicyTest, StarPromptIpcAndLocalEngagementPersistenceEndToEnd) {
     EXPECT_FALSE(s4.value("shouldShowBanner", true));
     EXPECT_EQ(s4.value("state", ""), "completed");
 }
+#endif // TOOLS3000_OFFLINE_BUILD: online-only contract test disabled in offline build
 
 #include "test_i18n_overlay_v1722.inc"
 #include "test_auto_theme_v1722.inc"
