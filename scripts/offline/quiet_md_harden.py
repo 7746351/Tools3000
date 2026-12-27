@@ -99,16 +99,18 @@ fn _offline_disabled_curl_proxy_original() -> Option<CurlProxy> {""" % MARKER,
     #    endpoints point to a dead loopback. Scan the whole tree (release notes and
     #    bundled docs are embedded into the binary by build.rs), skipping vendor/tests.
     url_re = re.compile(r"https://([A-Za-z0-9.-]*quiet\.md)")
-    skip_dirs = {".git", "target", "vendor", "tests", "node_modules"}
-    text_exts = (".rs", ".md", ".html", ".htm", ".js", ".mjs", ".json", ".toml", ".txt", ".css", ".yml", ".yaml")
+    skip_dirs = {".git", "target", "vendor", "node_modules"}
+    # Any UTF-8 text file is eligible: embedded templates (.excalidraw, .jsonl,
+    # extensionless docs, etc.) are compiled into the binary by include_str!/build.rs.
     rewritten = 0
+    changed_files = 0
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in skip_dirs]
         for fn in filenames:
-            if not fn.lower().endswith(text_exts):
-                continue
             fp = os.path.join(dirpath, fn)
             try:
+                if os.path.getsize(fp) > 5 * 1024 * 1024:
+                    continue
                 with open(fp, "r", encoding="utf-8") as f:
                     s = f.read()
             except (UnicodeDecodeError, OSError):
@@ -118,6 +120,8 @@ fn _offline_disabled_curl_proxy_original() -> Option<CurlProxy> {""" % MARKER,
                 with open(fp, "w", encoding="utf-8", newline="\n") as f:
                     f.write(ns)
                 rewritten += n
+                changed_files += 1
+                print("  rewrote %d URL(s) in %s" % (n, os.path.relpath(fp, root)))
 
     with open(os.path.join(root, "OFFLINE_BUILD.txt"), "w", encoding="utf-8") as f:
         f.write(
