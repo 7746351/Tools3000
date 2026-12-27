@@ -1,6 +1,8 @@
 name: Build Offline quiet-md (v0.2.17)
 
 on:
+  push:
+    branches: ['fork/offline-only-1.7.18']
   workflow_dispatch:
 
 permissions:
