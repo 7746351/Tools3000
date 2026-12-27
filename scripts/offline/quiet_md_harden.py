@@ -38,6 +38,10 @@ def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: quiet_md_harden.py <quiet-md-src-dir>")
     root = os.path.abspath(sys.argv[1])
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except Exception:
+        pass
     curl = os.path.join(root, "src", "curl.rs")
     if not os.path.isfile(curl):
         raise RuntimeError("not a quiet-md source tree: " + root)
