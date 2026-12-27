@@ -21,7 +21,8 @@ MARKER = "TOOLS3000_OFFLINE_BUILD"
 
 
 def patch(path, old, new, required=True):
-    with open(path, "r", encoding="utf-8", newline="") as f:
+    # Universal newlines: GitHub Actions checks out CRLF on windows-latest.
+    with open(path, "r", encoding="utf-8") as f:
         s = f.read()
     if old not in s:
         if required:
