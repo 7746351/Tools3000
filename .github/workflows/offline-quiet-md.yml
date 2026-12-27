@@ -36,6 +36,9 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Setup MSVC Developer Command Prompt (Windows SDK rc.exe)
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Build offline quiet_md.exe
         working-directory: quiet-md-src
         run: cargo build --release --bin quiet_md --features embed-xiaolai
