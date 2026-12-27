@@ -95,24 +95,29 @@ fn _offline_disabled_curl_proxy_original() -> Option<CurlProxy> {""" % MARKER,
             sig + "\n    // %s: offline build disables background network tasks.\n    let _ = cx;\n    return;\n" % MARKER,
         )
 
-    # 5. Even if any non-curl HTTP client remains, quiet.md endpoints point to a dead loopback.
+    # 5. Even if any non-curl HTTP client or embedded asset keeps a link, quiet.md
+    #    endpoints point to a dead loopback. Scan the whole tree (release notes and
+    #    bundled docs are embedded into the binary by build.rs), skipping vendor/tests.
     url_re = re.compile(r"https://([A-Za-z0-9.-]*quiet\.md)")
+    skip_dirs = {".git", "target", "vendor", "tests", "node_modules"}
+    text_exts = (".rs", ".md", ".html", ".htm", ".js", ".mjs", ".json", ".toml", ".txt", ".css", ".yml", ".yaml")
     rewritten = 0
-    for base in ("src", "crates"):
-        for dirpath, _, filenames in os.walk(os.path.join(root, base)):
-            if "vendor" in dirpath.split(os.sep):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        for fn in filenames:
+            if not fn.lower().endswith(text_exts):
                 continue
-            for fn in filenames:
-                if not fn.endswith(".rs"):
-                    continue
-                fp = os.path.join(dirpath, fn)
+            fp = os.path.join(dirpath, fn)
+            try:
                 with open(fp, "r", encoding="utf-8") as f:
                     s = f.read()
-                ns, n = url_re.subn(r"http://127.0.0.1:0/_offline/\1", s)
-                if n:
-                    with open(fp, "w", encoding="utf-8", newline="\n") as f:
-                        f.write(ns)
-                    rewritten += n
+            except (UnicodeDecodeError, OSError):
+                continue
+            ns, n = url_re.subn(r"http://127.0.0.1:0/_offline/\1", s)
+            if n:
+                with open(fp, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(ns)
+                rewritten += n
 
     with open(os.path.join(root, "OFFLINE_BUILD.txt"), "w", encoding="utf-8") as f:
         f.write(

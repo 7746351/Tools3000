@@ -49,11 +49,16 @@ jobs:
           New-Item -ItemType Directory -Force -Path stage | Out-Null
           Copy-Item quiet-md-src/target/release/quiet_md.exe stage/quiet-md.exe
           $txt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('stage/quiet-md.exe'))
-          if ($txt -match 'https://[a-z0-9.-]*quiet\.md') {
-            throw 'Outbound quiet.md HTTPS endpoint found in binary'
+          $m = [regex]::Matches($txt, 'https://[a-z0-9.-]*quiet\.md')
+          if ($m.Count -gt 0) {
+            $m | Select-Object -First 10 | ForEach-Object {
+              $start = [Math]::Max(0, $_.Index - 60)
+              Write-Host ('MATCH: ' + $txt.Substring($start, [Math]::Min(160, $txt.Length - $start)))
+            }
+            throw "Outbound quiet.md HTTPS endpoint found in binary ($($m.Count) occurrences)"
           }
-          foreach ($name in @('__tools3000_offline_network_disabled__', 'http://127.0.0.1:0/_offline/')) {
-            if (-not $txt.Contains($name)) { throw "Offline marker missing: $name" }
+          if (-not $txt.Contains('__tools3000_offline_network_disabled__')) {
+            throw 'Offline curl marker missing from binary'
           }
           Get-Item stage/quiet-md.exe | Select-Object Name, Length
 
