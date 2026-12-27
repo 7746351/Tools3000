@@ -1,0 +1,60 @@
+name: Build Offline quiet-md (v0.2.17)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Offline quiet-md Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Tools3000 offline scripts
+        uses: actions/checkout@v4
+        with:
+          path: tools3000
+
+      - name: Checkout quiet-md v0.2.17 (MIT)
+        uses: actions/checkout@v4
+        with:
+          repository: s1dashu/quiet-md
+          ref: v0.2.17
+          path: quiet-md-src
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Apply offline hardening
+        run: python tools3000/scripts/offline/quiet_md_harden.py quiet-md-src
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build offline quiet_md.exe
+        working-directory: quiet-md-src
+        run: cargo build --release --bin quiet_md --features embed-xiaolai
+
+      - name: Stage & verify no outbound endpoints
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path stage | Out-Null
+          Copy-Item quiet-md-src/target/release/quiet_md.exe stage/quiet-md.exe
+          $txt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('stage/quiet-md.exe'))
+          if ($txt -match 'https://[a-z0-9.-]*quiet\.md') {
+            throw 'Outbound quiet.md HTTPS endpoint found in binary'
+          }
+          foreach ($name in @('__tools3000_offline_network_disabled__', 'http://127.0.0.1:0/_offline/')) {
+            if (-not $txt.Contains($name)) { throw "Offline marker missing: $name" }
+          }
+          Get-Item stage/quiet-md.exe | Select-Object Name, Length
+
+      - name: Upload offline quiet-md artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: quiet-md-0.2.17-offline-win-x64
+          path: stage/quiet-md.exe
+          if-no-files-found: error
